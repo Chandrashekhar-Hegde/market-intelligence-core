@@ -26,7 +26,10 @@ impl Scheme {
     /// The plan a direct investor should hold: no distributor commission, growth (no payouts).
     pub fn direct_growth(&self) -> bool {
         let text = format!("{} {} {}", self.name, self.plan, self.option).to_ascii_lowercase();
-        text.contains("direct") && text.contains("growth") && !text.contains("idcw") && !text.contains("unclaimed")
+        text.contains("direct")
+            && text.contains("growth")
+            && !text.contains("idcw")
+            && !text.contains("unclaimed")
     }
 }
 
@@ -40,16 +43,36 @@ pub fn parse_nav_all(text: &str) -> Vec<Scheme> {
     let mut category = String::new();
     let mut out = Vec::new();
     for line in text.lines().map(str::trim) {
-        if let Some(rest) = line.strip_prefix("Open Ended Schemes").or_else(|| line.strip_prefix("Close Ended Schemes")).or_else(|| line.strip_prefix("Interval Fund Schemes")) {
-            category = rest.trim().trim_start_matches('(').trim_end_matches(')').trim().to_string();
+        if let Some(rest) = line
+            .strip_prefix("Open Ended Schemes")
+            .or_else(|| line.strip_prefix("Close Ended Schemes"))
+            .or_else(|| line.strip_prefix("Interval Fund Schemes"))
+        {
+            category = rest
+                .trim()
+                .trim_start_matches('(')
+                .trim_end_matches(')')
+                .trim()
+                .to_string();
             continue;
         }
         let f: Vec<&str> = line.split(';').collect();
         if f.len() < 8 {
             continue;
         }
-        let (Ok(code), Ok(nav), Some(d)) = (f[0].parse::<u32>(), f[6].parse::<f64>(), date(f[7])) else { continue };
-        out.push(Scheme { code, name: f[3].to_string(), category: category.clone(), plan: f[4].to_string(), option: f[5].to_string(), nav, date: d });
+        let (Ok(code), Ok(nav), Some(d)) = (f[0].parse::<u32>(), f[6].parse::<f64>(), date(f[7]))
+        else {
+            continue;
+        };
+        out.push(Scheme {
+            code,
+            name: f[3].to_string(),
+            category: category.clone(),
+            plan: f[4].to_string(),
+            option: f[5].to_string(),
+            nav,
+            date: d,
+        });
     }
     out
 }
@@ -73,11 +96,18 @@ async fn get(http: &reqwest::Client, url: &str) -> Result<String, ProviderError>
         .header("User-Agent", "Mozilla/5.0 (daily NAV files only)")
         .send()
         .await
-        .map_err(|e| ProviderError::Unavailable(format!("amfi: {e}")))?;
+        .map_err(|e| {
+            ProviderError::Unavailable(format!("amfi: {e} ({:?})", std::error::Error::source(&e)))
+        })?;
     if !resp.status().is_success() {
-        return Err(ProviderError::Unavailable(format!("amfi: status {}", resp.status())));
+        return Err(ProviderError::Unavailable(format!(
+            "amfi: status {}",
+            resp.status()
+        )));
     }
-    resp.text().await.map_err(|e| ProviderError::Unavailable(format!("amfi: {e}")))
+    resp.text()
+        .await
+        .map_err(|e| ProviderError::Unavailable(format!("amfi: {e}")))
 }
 
 pub async fn nav_all(http: &reqwest::Client) -> Result<Vec<Scheme>, ProviderError> {
@@ -85,7 +115,10 @@ pub async fn nav_all(http: &reqwest::Client) -> Result<Vec<Scheme>, ProviderErro
 }
 
 /// NAVs on `day`, or on the nearest earlier business day with data (up to a week back).
-pub async fn nav_on(http: &reqwest::Client, day: NaiveDate) -> Result<HashMap<u32, f64>, ProviderError> {
+pub async fn nav_on(
+    http: &reqwest::Client,
+    day: NaiveDate,
+) -> Result<HashMap<u32, f64>, ProviderError> {
     for back in 0..7 {
         let d = day - chrono::Days::new(back);
         let ds = d.format("%d-%b-%Y");
@@ -94,7 +127,9 @@ pub async fn nav_on(http: &reqwest::Client, day: NaiveDate) -> Result<HashMap<u3
             return Ok(navs);
         }
     }
-    Err(ProviderError::Unavailable(format!("amfi: no NAVs in the week before {day}")))
+    Err(ProviderError::Unavailable(format!(
+        "amfi: no NAVs in the week before {day}"
+    )))
 }
 
 #[cfg(test)]
@@ -114,7 +149,26 @@ mod tests {
         assert_eq!(s[0].category, "Debt Scheme - Overnight Fund");
         assert!(s[0].direct_growth() && !s[1].direct_growth() && s[2].direct_growth());
         assert_eq!(s[2].category, "Other Scheme - Index Funds");
-        let h = parse_history("Scheme Code;NAV Name;Plan;Option;ISIN1;ISIN2;Net Asset Value;Date\n120000;Axis Overnight Fund;Direct Plan;Growth;INF1;-;1220.25;27-Nov-2025\n");
+        let h = parse_history(
+            "Scheme Code;NAV Name;Plan;Option;ISIN1;ISIN2;Net Asset Value;Date\n120000;Axis Overnight Fund;Direct Plan;Growth;INF1;-;1220.25;27-Nov-2025\n",
+        );
         assert_eq!(h[&120000], 1220.25);
+    }
+}
+
+#[cfg(test)]
+mod live {
+    /// Real AMFI files (needs network): `cargo test -p gm-integrations -- --ignored live_amfi`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_amfi_lists_schemes_and_past_navs() {
+        let http = crate::bhavcopy::client();
+        let all = match super::nav_all(&http).await {
+            Ok(a) => a,
+            Err(e) => panic!("{e:?} / {:?}", std::error::Error::source(&e)),
+        };
+        assert!(all.len() > 5000, "{}", all.len());
+        let day = all.iter().map(|s| s.date).max().unwrap() - chrono::Days::new(30);
+        assert!(super::nav_on(&http, day).await.unwrap().len() > 5000);
     }
 }

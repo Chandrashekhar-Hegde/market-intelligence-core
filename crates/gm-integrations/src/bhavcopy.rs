@@ -19,25 +19,48 @@ pub struct Row {
     pub volume: f64,
 }
 
-const MONTHS: [&str; 12] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const MONTHS: [&str; 12] = [
+    "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+];
 /// The first trading day published only in the new (UDiFF) format.
 fn udiff_from() -> NaiveDate {
     NaiveDate::from_ymd_opt(2024, 7, 8).expect("date")
 }
 
 pub fn urls(base: &str, d: NaiveDate) -> Vec<String> {
-    let new = format!("{base}/content/cm/BhavCopy_NSE_CM_0_0_0_{}_F_0000.csv.zip", d.format("%Y%m%d"));
+    let new = format!(
+        "{base}/content/cm/BhavCopy_NSE_CM_0_0_0_{}_F_0000.csv.zip",
+        d.format("%Y%m%d")
+    );
     let m = MONTHS[d.month0() as usize];
-    let old = format!("{base}/content/historical/EQUITIES/{}/{m}/cm{:02}{m}{}bhav.csv.zip", d.year(), d.day(), d.year());
-    if d >= udiff_from() { vec![new, old] } else { vec![old, new] }
+    let old = format!(
+        "{base}/content/historical/EQUITIES/{}/{m}/cm{:02}{m}{}bhav.csv.zip",
+        d.year(),
+        d.day(),
+        d.year()
+    );
+    if d >= udiff_from() {
+        vec![new, old]
+    } else {
+        vec![old, new]
+    }
 }
 
 /// The one file inside a ZIP archive, inflated (stored or deflate; read via the central
 /// directory, so data descriptors are handled).
 pub fn unzip_single(zip: &[u8]) -> Result<Vec<u8>, String> {
-    let u16_at = |i: usize| zip.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
-    let u32_at = |i: usize| zip.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
-    let eocd = (0..zip.len().saturating_sub(21)).rev().find(|&i| u32_at(i) == Some(0x0605_4b50)).ok_or("no end of central directory")?;
+    let u16_at = |i: usize| {
+        zip.get(i..i + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let u32_at = |i: usize| {
+        zip.get(i..i + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    let eocd = (0..zip.len().saturating_sub(21))
+        .rev()
+        .find(|&i| u32_at(i) == Some(0x0605_4b50))
+        .ok_or("no end of central directory")?;
     let cd = u32_at(eocd + 16).ok_or("bad directory offset")?;
     if u32_at(cd) != Some(0x0201_4b50) {
         return Err("bad central directory".into());
@@ -48,7 +71,8 @@ pub fn unzip_single(zip: &[u8]) -> Result<Vec<u8>, String> {
     if u32_at(local) != Some(0x0403_4b50) {
         return Err("bad local header".into());
     }
-    let start = local + 30 + u16_at(local + 26).ok_or("short")? + u16_at(local + 28).ok_or("short")?;
+    let start =
+        local + 30 + u16_at(local + 26).ok_or("short")? + u16_at(local + 28).ok_or("short")?;
     let data = zip.get(start..start + size).ok_or("truncated")?;
     match method {
         0 => Ok(data.to_vec()),
@@ -60,7 +84,9 @@ pub fn unzip_single(zip: &[u8]) -> Result<Vec<u8>, String> {
 /// EQ-series rows (ordinary shares and ETFs) of one day's file, either format.
 pub fn parse(csv: &str) -> Vec<Row> {
     let mut lines = csv.lines();
-    let Some(header) = lines.next() else { return Vec::new() };
+    let Some(header) = lines.next() else {
+        return Vec::new();
+    };
     let cols: Vec<&str> = header.split(',').map(str::trim).collect();
     let at = |names: &[&str]| cols.iter().position(|c| names.contains(c));
     let (Some(sym), Some(ser), Some(o), Some(h), Some(l), Some(c), Some(pc), Some(v)) = (
@@ -106,7 +132,11 @@ pub fn client() -> reqwest::Client {
 
 /// One day's rows from `base` (normally https://nsearchives.nseindia.com). Ok(empty) on a
 /// holiday (both formats 404).
-pub async fn fetch(http: &reqwest::Client, base: &str, d: NaiveDate) -> Result<Vec<Row>, ProviderError> {
+pub async fn fetch(
+    http: &reqwest::Client,
+    base: &str,
+    d: NaiveDate,
+) -> Result<Vec<Row>, ProviderError> {
     for url in urls(base, d) {
         let resp = http
             .get(&url)
@@ -118,10 +148,17 @@ pub async fn fetch(http: &reqwest::Client, base: &str, d: NaiveDate) -> Result<V
             continue;
         }
         if !resp.status().is_success() {
-            return Err(ProviderError::Unavailable(format!("bhavcopy: status {}", resp.status())));
+            return Err(ProviderError::Unavailable(format!(
+                "bhavcopy: status {}",
+                resp.status()
+            )));
         }
-        let bytes = resp.bytes().await.map_err(|e| ProviderError::Unavailable(format!("bhavcopy: {e}")))?;
-        let csv = unzip_single(&bytes).map_err(|e| ProviderError::Unavailable(format!("bhavcopy {d}: {e}")))?;
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| ProviderError::Unavailable(format!("bhavcopy: {e}")))?;
+        let csv = unzip_single(&bytes)
+            .map_err(|e| ProviderError::Unavailable(format!("bhavcopy {d}: {e}")))?;
         return Ok(parse(&String::from_utf8_lossy(&csv)));
     }
     Ok(Vec::new())
@@ -138,12 +175,26 @@ mod tests {
                    RELIANCE,BE,1,1,1,1,1,1,1,1,02-JAN-2019\n";
         let rows = parse(old);
         assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].symbol.as_str(), rows[0].close, rows[0].prev_close, rows[0].volume), ("RELIANCE", 1005.0, 995.0, 12345.0));
+        assert_eq!(
+            (
+                rows[0].symbol.as_str(),
+                rows[0].close,
+                rows[0].prev_close,
+                rows[0].volume
+            ),
+            ("RELIANCE", 1005.0, 995.0, 12345.0)
+        );
         let new = "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,FininstrmActlXpryDt,StrkPric,OptnTp,FinInstrmNm,OpnPric,HghPric,LwPric,ClsPric,LastPric,PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst,ChngInOpnIntrst,TtlTradgVol,TtlTrfVal\n\
                    2025-11-20,2025-11-20,CM,NSE,STK,2885,INE002A01018,RELIANCE,EQ,,,,,RELIANCE INDUSTRIES LTD,1500,1510,1490,1505,1504,1495,,1505,,,54321,8.1E7\n";
         let rows = parse(new);
-        assert_eq!((rows[0].symbol.as_str(), rows[0].high, rows[0].volume), ("RELIANCE", 1510.0, 54321.0));
-        assert_eq!(urls("https://x", NaiveDate::from_ymd_opt(2019, 1, 2).unwrap())[0], "https://x/content/historical/EQUITIES/2019/JAN/cm02JAN2019bhav.csv.zip");
+        assert_eq!(
+            (rows[0].symbol.as_str(), rows[0].high, rows[0].volume),
+            ("RELIANCE", 1510.0, 54321.0)
+        );
+        assert_eq!(
+            urls("https://x", NaiveDate::from_ymd_opt(2019, 1, 2).unwrap())[0],
+            "https://x/content/historical/EQUITIES/2019/JAN/cm02JAN2019bhav.csv.zip"
+        );
     }
 
     #[test]
@@ -183,7 +234,17 @@ mod tests {
     #[ignore]
     async fn live_bhavcopy_reads_a_real_day() {
         let http = reqwest::Client::new();
-        let rows = fetch(&http, "https://nsearchives.nseindia.com", NaiveDate::from_ymd_opt(2026, 11, 27).unwrap()).await.unwrap();
-        assert!(rows.len() > 1500 && rows.iter().any(|r| r.symbol == "RELIANCE"), "{}", rows.len());
+        let rows = fetch(
+            &http,
+            "https://nsearchives.nseindia.com",
+            NaiveDate::from_ymd_opt(2026, 11, 27).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            rows.len() > 1500 && rows.iter().any(|r| r.symbol == "RELIANCE"),
+            "{}",
+            rows.len()
+        );
     }
 }

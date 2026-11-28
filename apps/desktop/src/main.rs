@@ -148,7 +148,7 @@ impl Render for Shell {
                         Screen::Today => self.today.clone().into_any_element(),
                         Screen::Instrument => self.instrument.clone().into_any_element(),
                         Screen::Explore => self.explore.clone().into_any_element(),
-                    Screen::Mix => self.mix.clone().into_any_element(),
+                        Screen::Mix => self.mix.clone().into_any_element(),
                         Screen::News => self.news.clone().into_any_element(),
                     }),
             )

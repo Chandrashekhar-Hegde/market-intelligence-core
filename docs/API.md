@@ -120,6 +120,16 @@ page can say how the news vote was weighed.
 shaped as in `/analyze`. The 10-year daily fit is cached per symbol until the next close. A
 price more than about 50% away from the last close is a 400.
 
+`GET /api/v1/universe?view=consider|avoid|all&kind=stock|etf|all&q=&limit=` (Phase 0.12): every NSE
+EQ-series listing screened from NSE's daily files: `items[]` with `symbol`, `etf`, `n_days`,
+`median_value` (₹ a day), `vol_annual`, `return_1y`, `worst_fall_1y`, `last_close`, `verdict`
+(`consider` | `avoid`) and `reasons`. The store fills itself on start (about 10 minutes for two years)
+and tops up after 18:45 IST.
+
+`GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
+with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
+factor versions), and a `note` on how to read them.
+
 `GET /api/v1/brief` (Phase 0.11) is the morning brief: `sections` titled "Do now", "Invest in
 (3+ years)", "Flagged / going bad", "Get out now / get in now" and "1 day · 3 days · day trading",
 each a list of `bullets`; `writer` is `template` or the model that worded it; `facts` are the

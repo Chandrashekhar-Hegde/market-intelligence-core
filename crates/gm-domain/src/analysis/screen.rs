@@ -36,18 +36,34 @@ pub struct Screened {
     pub return_1y: f64,
     pub worst_fall_1y: f64,
     pub last_close: f64,
+    /// 12-1 month momentum: the return over the past year, skipping the last month. None under
+    /// 271 trading days.
+    pub momentum_12_1: Option<f64>,
     pub verdict: Verdict,
     pub reasons: Vec<String>,
 }
 
+/// The whole-exchange research (scripts/research/universe_study.py, 2018–Nov 2026, 106 months,
+/// delisted stocks included): the 30 liquid stocks with the strongest 12-1 month momentum beat
+/// buying every eligible stock equally by 0.67% a month after costs (t 2.1), ahead in every
+/// year; allowing for the four ideas tried, the chance it is real is 63 in 100, below the 80 a
+/// call needs. So it is shown as a lean, with these numbers.
+pub const MOMENTUM_EVIDENCE: &str = "Across the whole NSE (2018–2026, delisted stocks included, after costs), the 30 liquid stocks that rose most over the past year (skipping the last month) beat buying every stock equally by 0.67% a month, and were ahead in every year. Allowing for the four ideas tried, the chance this is real is 63 in 100, below the 80 a call needs: a lean, not a call. Holding 30 stocks needs at least about ₹1.5 lakh for the per-stock charges to stay small, and it is rebalanced monthly.";
+/// How many top-momentum stocks the lean lists (as tested).
+pub const MOMENTUM_TOP: usize = 30;
+
 /// An exchange-traded fund, from NSE's naming (BEES, ETF, IETF and the like).
 pub fn is_etf(symbol: &str) -> bool {
     let s = symbol.to_ascii_uppercase();
-    s.ends_with("BEES") || s.contains("ETF") || s.ends_with("IETF") || s.ends_with("ADD")
+    s.ends_with("BEES") || s.contains("ETF") || s.ends_with("IETF")
 }
 
 fn crore(v: f64) -> String {
-    if v >= 1e7 { format!("₹{:.1} crore", v / 1e7) } else { format!("₹{:.1} lakh", v / 1e5) }
+    if v >= 1e7 {
+        format!("₹{:.1} crore", v / 1e7)
+    } else {
+        format!("₹{:.1} lakh", v / 1e5)
+    }
 }
 
 /// Screens one listing from its daily log returns (oldest first), daily traded values and last
@@ -56,7 +72,11 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
     let year = &returns[returns.len().saturating_sub(250)..];
     let mut v_year: Vec<f64> = values[values.len().saturating_sub(250)..].to_vec();
     v_year.sort_by(f64::total_cmp);
-    let median_value = if v_year.is_empty() { 0.0 } else { v_year[v_year.len() / 2] };
+    let median_value = if v_year.is_empty() {
+        0.0
+    } else {
+        v_year[v_year.len() / 2]
+    };
     let vol_annual = numeric::variance(year).sqrt() * 252f64.sqrt();
     let return_1y = year.iter().sum::<f64>().exp_m1();
     let (mut peak, mut level, mut worst) = (0.0f64, 0.0f64, 0.0f64);
@@ -67,10 +87,16 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
     }
     let mut reasons = Vec::new();
     if median_value < MIN_TRADED_VALUE {
-        reasons.push(format!("Hard to sell at a fair price: only {} traded on a typical day.", crore(median_value)));
+        reasons.push(format!(
+            "Hard to sell at a fair price: only {} traded on a typical day.",
+            crore(median_value)
+        ));
     }
     if returns.len() < MIN_DAYS {
-        reasons.push(format!("Only {} trading days of history: too little to judge its swings.", returns.len()));
+        reasons.push(format!(
+            "Only {} trading days of history: too little to judge its swings.",
+            returns.len()
+        ));
     }
     if vol_annual > MAX_VOL {
         reasons.push(format!(
@@ -90,7 +116,12 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
     } else {
         Verdict::Avoid
     };
+    let momentum_12_1 = (returns.len() >= 271).then(|| {
+        let n = returns.len();
+        returns[n - 271..n - 21].iter().sum::<f64>().exp_m1()
+    });
     Screened {
+        momentum_12_1,
         symbol: symbol.to_string(),
         etf: is_etf(symbol),
         n_days: returns.len(),
@@ -110,7 +141,9 @@ mod tests {
 
     #[test]
     fn illiquid_new_or_wild_listings_are_avoided_with_their_reason() {
-        let calm: Vec<f64> = (0..600).map(|i| if i % 2 == 0 { 0.01 } else { -0.009 }).collect();
+        let calm: Vec<f64> = (0..600)
+            .map(|i| if i % 2 == 0 { 0.01 } else { -0.009 })
+            .collect();
         let liquid = vec![5e7; 600];
         let ok = screen("GOODCO", &calm, &liquid, 100.0);
         assert_eq!(ok.verdict, Verdict::Consider, "{ok:?}");
@@ -119,9 +152,15 @@ mod tests {
         assert!(thin.reasons[0].contains("₹20.0 lakh"), "{:?}", thin.reasons);
         let new = screen("NEWCO", &calm[..300], &liquid[..300], 100.0);
         assert!(new.reasons.iter().any(|r| r.contains("300 trading days")));
-        let wild: Vec<f64> = (0..600).map(|i| if i % 2 == 0 { 0.06 } else { -0.058 }).collect();
+        let wild: Vec<f64> = (0..600)
+            .map(|i| if i % 2 == 0 { 0.06 } else { -0.058 })
+            .collect();
         let w = screen("WILDCO", &wild, &liquid, 100.0);
-        assert!(w.reasons.iter().any(|r| r.starts_with("Very jumpy")), "{w:?}");
-        assert!(is_etf("NIFTYBEES") && is_etf("MAFANG") == false && is_etf("SETFNIF50"));
+        assert!(
+            w.reasons.iter().any(|r| r.starts_with("Very jumpy")),
+            "{w:?}"
+        );
+        // MAFANG (Mirae FANG+ ETF) has no ETF marker in its symbol: a known miss of the naming rule.
+        assert!(is_etf("NIFTYBEES") && !is_etf("MAFANG") && is_etf("SETFNIF50"));
     }
 }

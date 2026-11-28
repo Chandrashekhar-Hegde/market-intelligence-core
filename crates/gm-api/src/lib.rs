@@ -91,6 +91,7 @@ impl Default for ApiConfig {
 
 mod brief;
 mod exchange;
+mod funds;
 pub mod recorder;
 mod today;
 
@@ -116,6 +117,8 @@ struct AppState {
     brief: brief::Cache,
     /// Every NSE listing's last two years and the screen built on them.
     exchange: exchange::Shared,
+    /// AMFI's mutual funds, grouped by use.
+    funds: funds::Shared,
     /// The data volume (GM_DATA_DIR): snapshots of the Today list and the brief live here.
     data_dir: Option<PathBuf>,
     access_token: Option<Arc<str>>,
@@ -365,6 +368,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         today: Arc::default(),
         brief: Arc::default(),
         exchange: Arc::default(),
+        funds: Arc::default(),
         data_dir: config.data_dir.clone(),
         registry: Arc::new(RuleRegistry::builtin()),
         store,
@@ -416,6 +420,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
     if config.warm_today {
         today::spawn_warmer(state.clone());
         exchange::spawn(state.clone());
+        funds::spawn(state.clone());
     }
     if let Some(rec) = state.recorder.clone() {
         let state = state.clone();
@@ -512,6 +517,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/today", get(today::today))
         .route("/api/v1/brief", get(brief::brief))
         .route("/api/v1/universe", get(exchange::universe))
+        .route("/api/v1/funds", get(funds::funds))
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))
@@ -2698,11 +2704,22 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/funds": {
+                "get": {
+                    "summary": "Mutual funds (AMFI), direct-growth, by use: parking (overnight, liquid), index (by index followed), active",
+                    "parameters": [
+                        { "name": "use", "in": "query", "required": false, "schema": { "type": "string", "enum": ["parking", "index", "active"], "default": "parking" } },
+                        { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
+                        { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "default": 200 } }
+                    ],
+                    "responses": { "200": { "description": "as_of, use, note, n, items [{code, name, category, nav, date, return_1m, return_3m, return_1y, use_for, index}]" } }
+                }
+            },
             "/api/v1/universe": {
                 "get": {
                     "summary": "Every NSE stock and ETF screened: what to consider and what to avoid, each with its reason",
                     "parameters": [
-                        { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "all"], "default": "consider" } },
+                        { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "momentum", "all"], "default": "consider" } },
                         { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["stock", "etf", "all"], "default": "all" } },
                         { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
                         { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "default": 200, "maximum": 2000 } }

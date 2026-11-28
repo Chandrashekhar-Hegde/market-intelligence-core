@@ -107,6 +107,14 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MIN_COMMON_DAYS` | 120 | Convention | About six months in common before correlations are shown |
 | `ROLLING_WINDOW` | 63 | Product | Three-month rolling correlation |
 
+## Screen (`screen.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `MIN_TRADED_VALUE` | ₹1 crore a day (median, past year) | Judgement / market practice | Below it, selling moves the price against you; the usual liquidity floor in Indian index rules |
+| `MIN_DAYS` | 500 trading days | Convention | About two years: enough to judge swings |
+| `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63 in 100 |
+| `MAX_VOL` | 60% a year | Judgement | A 1-in-20 bad day then costs about 6% of the holding, over three times the NIFTY 50's |
+
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
@@ -121,6 +129,9 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 ## Outside the domain crate
 | Number | Value | Kind | Where and basis |
 |---|---|---|---|
+| `KEEP_DAYS`, `PACE` (`exchange.rs`) | 520 trading days, 0.7 s | Convention | Two years of NSE daily files kept on the volume; a polite pause between archive requests |
+| `REFRESH`, `RETRY` (`funds.rs`) | 6 h, 10 min | Convention | AMFI publishes NAVs late evening; retry soon after a failure |
+| `INDICES`, `FACTORS` (`funds.rs`) | names | Market fact | Indices Indian index funds follow, and their factor versions (a different index) |
 | `DAILY_LIMIT_BACKOFF` (`llm.rs`) | 30 min | Judgement | After a "requests per day" refusal, ask again twice an hour instead of on every batch |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |
 | Fixed-deposit default | 7% | Market fact | Web `DEFAULT_FD_RATE`: a typical big-bank 1–3 year FD (Nov 2026); each user can change it |

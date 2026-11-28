@@ -46,10 +46,12 @@ impl Store {
         self.days.push(day);
         for r in rows {
             let ret = (r.close / r.prev_close).ln();
-            self.series
-                .entry(r.symbol.clone())
-                .or_default()
-                .push(Point(idx, r.close as f32, ret as f32, (r.close * r.volume) as f32));
+            self.series.entry(r.symbol.clone()).or_default().push(Point(
+                idx,
+                r.close as f32,
+                ret as f32,
+                (r.close * r.volume) as f32,
+            ));
         }
     }
 
@@ -58,7 +60,11 @@ impl Store {
         let mut order: Vec<usize> = (0..self.days.len()).collect();
         order.sort_by_key(|&i| self.days[i]);
         let keep: Vec<usize> = order[order.len().saturating_sub(KEEP_DAYS)..].to_vec();
-        let remap: HashMap<u32, u32> = keep.iter().enumerate().map(|(new, &old)| (old as u32, new as u32)).collect();
+        let remap: HashMap<u32, u32> = keep
+            .iter()
+            .enumerate()
+            .map(|(new, &old)| (old as u32, new as u32))
+            .collect();
         self.days = keep.iter().map(|&i| self.days[i]).collect();
         for points in self.series.values_mut() {
             points.retain_mut(|p| match remap.get(&p.0) {
@@ -82,7 +88,11 @@ impl Store {
             .filter(|(_, p)| p.last().is_some_and(|x| x.0 + 5 > last))
             .map(|(sym, p)| {
                 // Moves beyond a halving or doubling are bad prints or unadjusted actions.
-                let returns: Vec<f64> = p.iter().map(|x| x.2 as f64).filter(|r| r.abs() < std::f64::consts::LN_2).collect();
+                let returns: Vec<f64> = p
+                    .iter()
+                    .map(|x| x.2 as f64)
+                    .filter(|r| r.abs() < std::f64::consts::LN_2)
+                    .collect();
                 let values: Vec<f64> = p.iter().map(|x| x.3 as f64).collect();
                 screen(sym, &returns, &values, p.last().map_or(0.0, |x| x.1 as f64))
             })
@@ -95,8 +105,17 @@ impl Store {
 /// Weekdays in the last two-plus years not yet in the store (newest first, so the screen is
 /// useful early), up to today's file once NSE has published it (after about 18:30 IST).
 fn missing(store: &Store, today_ist: NaiveDate, after_close: bool) -> Vec<NaiveDate> {
-    let have: BTreeSet<NaiveDate> = store.days.iter().copied().chain(store.holidays.iter().copied()).collect();
-    let end = if after_close { today_ist } else { today_ist.pred_opt().expect("date") };
+    let have: BTreeSet<NaiveDate> = store
+        .days
+        .iter()
+        .copied()
+        .chain(store.holidays.iter().copied())
+        .collect();
+    let end = if after_close {
+        today_ist
+    } else {
+        today_ist.pred_opt().expect("date")
+    };
     (0..760)
         .filter_map(|i| end.checked_sub_days(chrono::Days::new(i)))
         .filter(|d| d.weekday().num_days_from_monday() < 5 && !have.contains(d))
@@ -125,8 +144,13 @@ pub fn spawn(state: AppState) {
         let http = gm_integrations::bhavcopy::client();
         loop {
             let now = chrono::Utc::now() + chrono::Duration::minutes(330);
-            let after_close = now.time() >= chrono::NaiveTime::from_hms_opt(18, 45, 0).expect("time");
-            let todo = missing(&state.exchange.read().expect("exchange lock").0, now.date_naive(), after_close);
+            let after_close =
+                now.time() >= chrono::NaiveTime::from_hms_opt(18, 45, 0).expect("time");
+            let todo = missing(
+                &state.exchange.read().expect("exchange lock").0,
+                now.date_naive(),
+                after_close,
+            );
             let mut fetched = 0;
             'days: for day in todo {
                 // A dropped connection is common on a busy archive: three tries, 10 s apart.
@@ -145,7 +169,12 @@ pub fn spawn(state: AppState) {
                     }
                 }
                 if let Some(rows) = rows {
-                    state.exchange.write().expect("exchange lock").0.add(day, &rows);
+                    state
+                        .exchange
+                        .write()
+                        .expect("exchange lock")
+                        .0
+                        .add(day, &rows);
                     fetched += 1;
                     if fetched % 25 == 0 {
                         refresh(&state);
@@ -173,7 +202,7 @@ pub type Shared = std::sync::Arc<std::sync::RwLock<(Store, Vec<Screened>)>>;
 
 #[derive(Debug, Deserialize)]
 pub struct UniverseQuery {
-    /// consider | avoid | all (default consider).
+    /// consider | avoid | momentum | all (default consider).
     view: Option<String>,
     /// stock | etf | all (default all).
     kind: Option<String>,
@@ -183,12 +212,38 @@ pub struct UniverseQuery {
 }
 
 /// The screened exchange: what is fit to consider and what to avoid, each with its reason.
-pub async fn universe(State(state): State<AppState>, Query(q): Query<UniverseQuery>) -> Json<serde_json::Value> {
+pub async fn universe(
+    State(state): State<AppState>,
+    Query(q): Query<UniverseQuery>,
+) -> Json<serde_json::Value> {
     let guard = state.exchange.read().expect("exchange lock");
     let (store, screened) = &*guard;
     let view = q.view.as_deref().unwrap_or("consider");
     let kind = q.kind.as_deref().unwrap_or("all");
     let needle = q.q.as_deref().map(str::to_ascii_uppercase);
+    if view == "momentum" {
+        // The momentum lean: the strongest 12-1 month movers among stocks fit to consider.
+        let mut m: Vec<&Screened> = screened
+            .iter()
+            .filter(|s| s.verdict == Verdict::Consider && !s.etf && s.momentum_12_1.is_some())
+            .collect();
+        m.sort_by(|a, b| {
+            b.momentum_12_1
+                .unwrap_or(0.0)
+                .total_cmp(&a.momentum_12_1.unwrap_or(0.0))
+        });
+        m.truncate(gm_domain::analysis::screen::MOMENTUM_TOP);
+        return Json(serde_json::json!({
+            "as_of": store.days.iter().max(),
+            "days_of_history": store.days.len(),
+            "n_listings": screened.len(),
+            "n_consider": screened.iter().filter(|s| s.verdict == Verdict::Consider).count(),
+            "n_avoid": screened.iter().filter(|s| s.verdict == Verdict::Avoid).count(),
+            "note": gm_domain::analysis::screen::MOMENTUM_EVIDENCE,
+            "source": "NSE bhavcopy (nsearchives)",
+            "items": m,
+        }));
+    }
     let items: Vec<&Screened> = screened
         .iter()
         .filter(|s| match view {
@@ -201,10 +256,17 @@ pub async fn universe(State(state): State<AppState>, Query(q): Query<UniverseQue
             "stock" => !s.etf,
             _ => true,
         })
-        .filter(|s| needle.as_ref().is_none_or(|n| s.symbol.contains(n.as_str())))
+        .filter(|s| {
+            needle
+                .as_ref()
+                .is_none_or(|n| s.symbol.contains(n.as_str()))
+        })
         .take(q.limit.unwrap_or(200).min(2000))
         .collect();
-    let consider = screened.iter().filter(|s| s.verdict == Verdict::Consider).count();
+    let consider = screened
+        .iter()
+        .filter(|s| s.verdict == Verdict::Consider)
+        .count();
     Json(serde_json::json!({
         "as_of": store.days.iter().max(),
         "days_of_history": store.days.len(),
@@ -222,7 +284,15 @@ mod tests {
     use gm_integrations::bhavcopy::Row;
 
     fn row(sym: &str, close: f64, prev: f64, vol: f64) -> Row {
-        Row { symbol: sym.into(), open: prev, high: close, low: prev, close, prev_close: prev, volume: vol }
+        Row {
+            symbol: sym.into(),
+            open: prev,
+            high: close,
+            low: prev,
+            close,
+            prev_close: prev,
+            volume: vol,
+        }
     }
 
     #[test]
@@ -239,9 +309,14 @@ mod tests {
         assert_eq!(s.days.last(), Some(&d0));
         assert!(s.days.windows(2).all(|w| w[0] < w[1]));
         assert_eq!(s.series["AAA"].len(), KEEP_DAYS);
-        assert!(s.holidays.contains(&NaiveDate::from_ymd_opt(2026, 11, 3).unwrap()));
+        assert!(
+            s.holidays
+                .contains(&NaiveDate::from_ymd_opt(2026, 11, 3).unwrap())
+        );
         let todo = missing(&s, NaiveDate::from_ymd_opt(2026, 11, 4).unwrap(), false);
-        assert!(!todo.contains(&NaiveDate::from_ymd_opt(2026, 11, 3).unwrap()) && !todo.contains(&d0));
+        assert!(
+            !todo.contains(&NaiveDate::from_ymd_opt(2026, 11, 3).unwrap()) && !todo.contains(&d0)
+        );
         let screened = s.screen();
         assert_eq!(screened.len(), 1);
         assert_eq!(screened[0].symbol, "AAA");
