@@ -436,6 +436,51 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
     }
 }
 
+/// One bar of the probability mountain: an outcome band in rupees after costs and how many
+/// futures in 100 land in it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bin {
+    pub lo: f64,
+    pub hi: f64,
+    pub share: f64,
+    /// The most likely band.
+    pub peak: bool,
+}
+
+/// The spread of outcomes on `amount` after costs over one period, in `bins` equal rupee bands
+/// from its 1st to 99th percentile, read from the period's percentiles (each step between two
+/// percentiles holds 1 in 100 futures).
+pub fn mountain(row: &RangeRow, amount: f64, bins: usize) -> Vec<Bin> {
+    let p = &row.percentiles;
+    if p.len() < 101 || bins == 0 {
+        return Vec::new();
+    }
+    let costs = amount * super::signals::ROUND_TRIP_COST + DP_CHARGE;
+    let net: Vec<f64> = p.iter().map(|r| amount * r - costs).collect();
+    let (lo, hi) = (net[1], net[99]);
+    let width = ((hi - lo) / bins as f64).max(1e-9);
+    let mut out: Vec<Bin> = (0..bins)
+        .map(|i| Bin {
+            lo: lo + i as f64 * width,
+            hi: lo + (i + 1) as f64 * width,
+            share: 0.0,
+            peak: false,
+        })
+        .collect();
+    for w in net[1..=99].windows(2) {
+        // The 1-in-100 slice between consecutive percentiles, spread over the bins it spans.
+        let (a, b) = (w[0], w[1].max(w[0] + 1e-12));
+        for bin in out.iter_mut() {
+            let overlap = (b.min(bin.hi) - a.max(bin.lo)).max(0.0);
+            bin.share += 0.01 * overlap / (b - a);
+        }
+    }
+    if let Some(i) = (0..out.len()).max_by(|&i, &j| out[i].share.total_cmp(&out[j].share)) {
+        out[i].peak = true;
+    }
+    out
+}
+
 /// Is a piece of the maths real on this instrument?
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -750,6 +795,22 @@ mod tests {
         assert_eq!(find("A timing rule"), Verdict::TooLittleData);
         assert_eq!(find("Today's news"), Verdict::NotReal);
         assert!(board.iter().all(|c| !c.result.is_empty()));
+    }
+
+    #[test]
+    fn the_mountain_holds_the_middle_98_in_100_and_peaks_near_the_middle() {
+        let r = report(1.0);
+        let p = plain(&r, None, 0.07, Kind::Other);
+        let m = mountain(&p.ranges[1], 10_000.0, 25);
+        assert_eq!(m.len(), 25);
+        let total: f64 = m.iter().map(|b| b.share).sum();
+        assert!((total - 0.98).abs() < 1e-6, "{total}");
+        let peak = m.iter().position(|b| b.peak).unwrap();
+        assert!(
+            (8..=16).contains(&peak),
+            "a random walk peaks in the middle: {peak}"
+        );
+        assert!(m.windows(2).all(|w| (w[0].hi - w[1].lo).abs() < 1e-6));
     }
 
     #[test]

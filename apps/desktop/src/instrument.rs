@@ -2,18 +2,20 @@
 //! candles, and the maths behind it on request.
 use gm_domain::analysis::{
     DEPOSIT_RATE,
-    plain::{Pnl, RangeRow, Verdict, in_100, pnl},
+    plain::{Bin, Pnl, RangeRow, Verdict, in_100, mountain, pnl},
 };
 use gpui_kit::component::{
     ActiveTheme, Selectable as _,
     button::{Button, ButtonVariants as _},
+    chart::BarChart,
     h_flex,
     input::{Input, InputEvent, InputState},
     v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px, relative,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
+    Window, div, px, relative,
 };
 
 use crate::{api, chart::PriceChart, fmt};
@@ -31,6 +33,8 @@ pub struct InstrumentView {
     range: &'static str,
     chart: Entity<PriceChart>,
     amount: Entity<InputState>,
+    /// The holding period whose mountain is shown (click a row to change it).
+    selected: usize,
     state: Load,
     /// Set while showing the last copy from disk: its time.
     stale: Option<String>,
@@ -60,6 +64,7 @@ impl InstrumentView {
             range: "1y",
             chart: cx.new(|_| PriceChart::new()),
             amount,
+            selected: 3,
             state: Load::Loading(symbol.clone()),
             stale: None,
             show_maths: std::env::var("GM_DESKTOP_MATHS").is_ok(),
@@ -152,8 +157,13 @@ fn heading(text: &'static str) -> gpui_kit::Div {
 
 /// Profit or loss on `amount` after costs, one row per holding period, on a shared scale:
 /// red for the losing side, green for the profit side, the darker band the middle half.
-fn pnl_rows(rows: &[RangeRow], amount: f64, cx: &App) -> gpui_kit::Div {
-    let t = cx.theme();
+fn pnl_rows(
+    rows: &[RangeRow],
+    amount: f64,
+    selected: usize,
+    cx: &mut Context<InstrumentView>,
+) -> gpui_kit::Div {
+    let t = cx.theme().clone();
     let all: Vec<Pnl> = rows.iter().map(|r| pnl(r, amount)).collect();
     let lo = all
         .iter()
@@ -176,7 +186,16 @@ fn pnl_rows(rows: &[RangeRow], amount: f64, cx: &App) -> gpui_kit::Div {
             .items_center()
             .p_1()
             .rounded_md()
+            .when(row.horizon_days == selected, |d| d.bg(t.accent))
             .hover(|s| s.bg(t.list_hover))
+            .cursor_pointer()
+            .on_click({
+                let h = row.horizon_days;
+                cx.listener(move |this, _, _, cx| {
+                    this.selected = h;
+                    cx.notify();
+                })
+            })
             .child(
                 v_flex()
                     .w(px(80.))
@@ -217,6 +236,61 @@ fn pnl_rows(rows: &[RangeRow], amount: f64, cx: &App) -> gpui_kit::Div {
                     ))),
             )
     }))
+}
+
+/// The probability mountain for one period: how many futures in 100 land in each rupee band
+/// after costs; red loses, green makes money, the darker bar is the most likely band.
+fn mountain_view(row: &RangeRow, amount: f64, cx: &App) -> gpui_kit::Div {
+    let t = cx.theme();
+    let bins = mountain(row, amount, 25);
+    let rs = |v: f64| {
+        format!(
+            "{}{}",
+            if v >= 0.0 { "+" } else { "−" },
+            fmt::money(v.abs(), "INR")
+        )
+    };
+    // The same count as the row above (all 101 percentiles), so the two never disagree.
+    let profit = pnl(row, amount).profit_chance;
+    let peak = bins.iter().find(|b| b.peak).cloned();
+    let (red, green, red_l, green_l, muted) = (
+        t.red,
+        t.green,
+        t.red_light,
+        t.green_light,
+        t.muted_foreground,
+    );
+    v_flex()
+        .mt_3()
+        .gap_1()
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
+            "{}: of 100 possible futures, about {} make money after costs and {} lose.{}",
+            row.label,
+            (profit * 100.0).round(),
+            ((1.0 - profit) * 100.0).round(),
+            peak.map(|b| format!(" The most likely result is {} to {}.", rs(b.lo), rs(b.hi))).unwrap_or_default()
+        )))
+        .child(div().text_sm().text_color(muted).child("Click another period above to see its mountain. Hover a bar for its band. The outer 1 in 100 at each end is left off."))
+        .child(
+            div().h(px(220.)).child(
+                BarChart::new(bins)
+                    .band(move |b: &Bin| SharedString::from(rs((b.lo + b.hi) / 2.0)))
+                    .value(|b: &Bin| b.share * 100.0)
+                    .fill(move |b: &Bin, _, _, _| {
+                        let profit = (b.lo + b.hi) / 2.0 >= 0.0;
+                        match (profit, b.peak) {
+                            (true, true) => green,
+                            (true, false) => green_l,
+                            (false, true) => red,
+                            (false, false) => red_l,
+                        }
+                    })
+                    .tick_margin(5)
+                    .appear(false)
+                    .tooltip_title(move |b: &Bin| SharedString::from(format!("{} to {}", rs(b.lo), rs(b.hi))))
+                    .tooltip_value(|_, v| SharedString::from(format!("{:.1} futures in 100", v))),
+            ),
+        )
 }
 
 impl Render for InstrumentView {
@@ -316,6 +390,10 @@ impl Render for InstrumentView {
                                     ),
                             )
                     })));
+                // Screenshots of the profit-or-loss section: GM_DESKTOP_SECTION=pnl starts there.
+                if std::env::var("GM_DESKTOP_SECTION").as_deref() == Ok("pnl") {
+                    body = v_flex();
+                }
                 if !p.ranges.is_empty() {
                     let amount: f64 = self
                         .amount
@@ -339,7 +417,13 @@ impl Render for InstrumentView {
                                 )
                                 .child(div().w(px(140.)).child(Input::new(&self.amount))),
                         )
-                        .child(pnl_rows(&p.ranges, amount.max(1.0), cx))
+                        .child(pnl_rows(&p.ranges, amount.max(1.0), self.selected, cx))
+                        .children(
+                            p.ranges
+                                .iter()
+                                .find(|r| r.horizon_days == self.selected)
+                                .map(|row| mountain_view(row, amount.max(1.0), cx)),
+                        )
                         .children(
                             p.drag
                                 .clone()
