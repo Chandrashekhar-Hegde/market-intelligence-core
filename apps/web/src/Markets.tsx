@@ -275,7 +275,6 @@ export function Markets() {
         <>
           <AnalysisPanels
             symbol={symbol}
-            history={bars.data?.chart.bars}
             livePrice={tick ? price : null}
             extraMaths={
               bars.data ? (

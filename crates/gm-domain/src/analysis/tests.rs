@@ -170,7 +170,7 @@ fn check_series(csv: &str, key: &str) {
     );
     assert_eq!(
         v.chance_of_gain.len(),
-        3,
+        super::validation::CHANCE_HORIZONS.len(),
         "{key}: 5 years scores all horizons"
     );
     for c in &v.chance_of_gain {

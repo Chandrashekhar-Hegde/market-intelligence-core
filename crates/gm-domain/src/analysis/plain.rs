@@ -54,6 +54,57 @@ pub struct RangeRow {
     pub held: f64,
     pub n_tested: usize,
     pub n_stretches: usize,
+    /// Every percentile (0..=100) of the stretches' simple returns, and of the lowest point
+    /// reached on the way (see `validation::ChanceCheck`).
+    pub percentiles: Vec<f64>,
+    pub dip_percentiles: Vec<f64>,
+}
+
+/// The depository (DP) charge when shares leave a demat account, per stock and per day sold:
+/// ₹13.5 plus 18% GST at the largest discount broker (Nov 2026). It is what makes splitting a
+/// small amount across many stocks expensive.
+pub const DP_CHARGE: f64 = 15.93;
+
+/// Profit or loss in rupees after costs, for `amount` held over one row's period.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pnl {
+    pub amount: f64,
+    /// Delivery round trip (STT, stamp duty, exchange and SEBI fees, GST, spread) plus DP.
+    pub costs: f64,
+    /// 9-in-10 range and the middle half, after costs.
+    pub low: f64,
+    pub high: f64,
+    pub mid_low: f64,
+    pub mid_high: f64,
+    /// Share of past stretches that ended in profit after costs.
+    pub profit_chance: f64,
+    /// The 1-in-20 bad outcome after costs.
+    pub worst_1_in_20: f64,
+    /// How far below the buy price it went at some point, 1 time in 20.
+    pub dip_1_in_20: f64,
+}
+
+pub fn pnl(row: &RangeRow, amount: f64) -> Pnl {
+    let costs = amount * super::signals::ROUND_TRIP_COST + DP_CHARGE;
+    let net = |r: f64| amount * r - costs;
+    let p = &row.percentiles;
+    let at = |i: usize| p.get(i).copied().unwrap_or(0.0);
+    let profit_chance = if p.is_empty() {
+        0.0
+    } else {
+        p.iter().filter(|r| net(**r) > 0.0).count() as f64 / p.len() as f64
+    };
+    Pnl {
+        amount,
+        costs,
+        low: net(at(5)),
+        high: net(at(95)),
+        mid_low: net(at(25)),
+        mid_high: net(at(75)),
+        profit_chance,
+        worst_1_in_20: net(at(5)),
+        dip_1_in_20: amount * row.dip_percentiles.get(5).copied().unwrap_or(0.0),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -87,6 +138,7 @@ fn signed_pct(x: f64) -> String {
 fn horizon_label(days: usize) -> String {
     match days {
         1 => "1 day".into(),
+        3 => "3 days".into(),
         5 => "1 week".into(),
         10 => "2 weeks".into(),
         21 => "1 month".into(),
@@ -307,6 +359,8 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
             held: c.range_held,
             n_tested: c.n,
             n_stretches: c.n_stretches,
+            percentiles: c.percentiles.clone(),
+            dip_percentiles: c.dip_percentiles.clone(),
         })
         .collect();
     let month = checks
@@ -419,7 +473,7 @@ mod tests {
         let stock = plain(&r, None, 0.07, Kind::SingleStock);
         assert_eq!(stock.action, Action::IndexInstead);
         assert_eq!(stock.answers[2].verdict, "Don't trade it short term");
-        assert_eq!(stock.ranges.len(), 3);
+        assert_eq!(stock.ranges.len(), 5);
         assert!(
             stock
                 .ranges
@@ -427,6 +481,29 @@ mod tests {
                 .all(|row| row.returns[0] < row.returns[4] && row.held > 0.7)
         );
         assert!(stock.direction.is_some() && stock.how.is_some() && stock.track_record.is_some());
+    }
+
+    #[test]
+    fn profit_and_loss_after_costs_shrinks_with_costs_and_scales_with_the_amount() {
+        let r = report(1.0);
+        let p = plain(&r, None, 0.07, Kind::Other);
+        assert_eq!(
+            p.ranges.iter().map(|r| r.horizon_days).collect::<Vec<_>>(),
+            vec![1, 3, 5, 21, 63]
+        );
+        assert_eq!(p.ranges[1].label, "3 days");
+        let day = pnl(&p.ranges[0], 10_000.0);
+        // ₹25 of delivery costs plus the DP charge.
+        assert!((day.costs - 40.93).abs() < 1e-9, "{day:?}");
+        assert!(
+            day.low < 0.0 && day.high > 0.0 && day.low <= day.mid_low && day.mid_high <= day.high
+        );
+        assert!(day.dip_1_in_20 <= 0.0);
+        // Over one day, costs are a large share of the typical move: fewer than half profit.
+        assert!(day.profit_chance < 0.5, "{day:?}");
+        // A larger amount spreads the fixed DP charge thinner.
+        let big = pnl(&p.ranges[0], 1_000_000.0);
+        assert!(big.profit_chance >= day.profit_chance);
     }
 
     #[test]

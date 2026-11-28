@@ -529,6 +529,9 @@ export type Plain = {
     held: number;
     n_tested: number;
     n_stretches: number;
+    /** Every percentile (0..100) of past stretches' returns, and of the dip on the way. */
+    percentiles: number[];
+    dip_percentiles: number[];
   }[];
   direction: string | null;
   how: string | null;

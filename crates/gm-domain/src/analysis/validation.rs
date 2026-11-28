@@ -29,7 +29,9 @@ pub struct Validation {
 }
 
 /// Horizons (trading days) at which the chance of a gain is checked: those the fan shows.
-pub const CHANCE_HORIZONS: [usize; 3] = [5, 21, 63];
+/// Holding periods checked: 1 day, 3 days, 1 week, 1 month, 3 months (owner, 28 Nov 2026: short
+/// term profits and losses).
+pub const CHANCE_HORIZONS: [usize; 5] = [1, 3, 5, 21, 63];
 
 /// Walk forward over non-overlapping windows: at each start, the chance of a gain over the
 /// next `horizon_days` is the share of all earlier windows of that length that gained (what a
@@ -61,6 +63,12 @@ pub struct ChanceCheck {
     pub range_now: [f64; 5],
     /// How many stretches `range_now` is built from.
     pub n_stretches: usize,
+    /// Every percentile (0, 1, …, 100) of all stretches' simple returns: the whole spread of
+    /// outcomes, for profit and loss at any amount and for the probability mountain.
+    pub percentiles: Vec<f64>,
+    /// Every percentile of the lowest point reached within each stretch (simple return from
+    /// the start; 0 when it never dipped): how far it went against you before you sold.
+    pub dip_percentiles: Vec<f64>,
 }
 
 /// The range shown: 5th, 25th, 50th, 75th and 95th percentiles (a "9 in 10" outer band and a
@@ -127,12 +135,28 @@ pub fn chance_check(returns: &[f64], horizon: usize) -> Option<ChanceCheck> {
     let mut all: Vec<f64> = (0..=returns.len() - horizon).map(window).collect();
     all.sort_by(f64::total_cmp);
     let range_now = RANGE_PERCENTILES.map(|p| sorted_quantile(&all, p).exp_m1());
+    let percentiles: Vec<f64> = (0..=100)
+        .map(|p| sorted_quantile(&all, p as f64 / 100.0).exp_m1())
+        .collect();
+    let mut dips: Vec<f64> = (0..=returns.len() - horizon)
+        .map(|start| {
+            (1..=horizon)
+                .map(|k| cum[start + k] - cum[start])
+                .fold(0.0, f64::min)
+        })
+        .collect();
+    dips.sort_by(f64::total_cmp);
+    let dip_percentiles: Vec<f64> = (0..=100)
+        .map(|p| sorted_quantile(&dips, p as f64 / 100.0).exp_m1())
+        .collect();
     Some(ChanceCheck {
         horizon_days: horizon,
         range_held: held as f64 / forecasts.len() as f64,
         direction_right,
         range_now,
         n_stretches: all.len(),
+        percentiles,
+        dip_percentiles,
         n: forecasts.len(),
         mean_forecast: numeric::mean(&forecasts),
         realised: numeric::mean(&outcomes),

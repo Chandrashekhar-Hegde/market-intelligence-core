@@ -1,6 +1,9 @@
 //! One instrument: what to do (from `gm_domain::analysis::plain`), where ₹10,000 could be, the
 //! candles, and the maths behind it on request.
-use gm_domain::analysis::{DEPOSIT_RATE, plain::RangeRow};
+use gm_domain::analysis::{
+    DEPOSIT_RATE,
+    plain::{Pnl, RangeRow, in_100, pnl},
+};
 use gpui_kit::component::{
     ActiveTheme, Selectable as _,
     button::{Button, ButtonVariants as _},
@@ -9,8 +12,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Task, Window, div, px, relative,
+    App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px, relative,
 };
 
 use crate::{api, chart::PriceChart, fmt};
@@ -27,6 +30,7 @@ pub struct InstrumentView {
     search: Entity<InputState>,
     range: &'static str,
     chart: Entity<PriceChart>,
+    amount: Entity<InputState>,
     state: Load,
     /// Set while showing the last copy from disk: its time.
     stale: Option<String>,
@@ -47,11 +51,15 @@ impl InstrumentView {
             }
         })
         .detach();
+        let amount = cx.new(|cx| InputState::new(window, cx).default_value("10000"));
+        cx.subscribe(&amount, |_, _, _: &InputEvent, cx| cx.notify())
+            .detach();
         let symbol = std::env::var("GM_DESKTOP_SYMBOL").unwrap_or_else(|_| "^NSEI".into());
         let mut view = Self {
             search,
             range: "1y",
             chart: cx.new(|_| PriceChart::new()),
+            amount,
             state: Load::Loading(symbol.clone()),
             stale: None,
             show_maths: false,
@@ -142,77 +150,65 @@ fn heading(text: &'static str) -> gpui_kit::Div {
         .child(text)
 }
 
-/// Where ₹10,000 could be: one row per horizon, with a bar on a shared scale.
-fn range_rows(rows: &[RangeRow], cx: &App) -> gpui_kit::Div {
+/// Profit or loss on `amount` after costs, one row per holding period, on a shared scale:
+/// red for the losing side, green for the profit side, the darker band the middle half.
+fn pnl_rows(rows: &[RangeRow], amount: f64, cx: &App) -> gpui_kit::Div {
     let t = cx.theme();
-    let lo = rows.iter().map(|r| r.returns[0]).fold(0.0_f64, f64::min);
-    let hi = rows.iter().map(|r| r.returns[4]).fold(0.0_f64, f64::max);
-    let x = |r: f64| (((r - lo) / (hi - lo).max(1e-9)) as f32).clamp(0.0, 1.0);
-    let money = |r: f64| fmt::money(AMOUNT * (1.0 + r), "INR");
-    v_flex().gap_3().children(rows.iter().map(|row| {
-        let [p5, p25, _, p75, p95] = row.returns;
+    let all: Vec<Pnl> = rows.iter().map(|r| pnl(r, amount)).collect();
+    let lo = all
+        .iter()
+        .map(|p| p.low.min(p.dip_1_in_20))
+        .fold(0.0_f64, f64::min);
+    let hi = all.iter().map(|p| p.high).fold(0.0_f64, f64::max);
+    let x = |v: f64| (((v - lo) / (hi - lo).max(1e-9)) as f32).clamp(0.0, 1.0);
+    let rs = |v: f64| {
+        format!(
+            "{}{}",
+            if v >= 0.0 { "+" } else { "−" },
+            fmt::money(v.abs(), "INR")
+        )
+    };
+    v_flex().gap_3().children(rows.iter().zip(&all).map(|(row, p)| {
+        let zero = x(0.0);
         h_flex()
+            .id(SharedString::from(format!("pnl-{}", row.horizon_days)))
             .gap_4()
             .items_center()
-            .child(
-                div()
-                    .w(px(90.))
-                    .font_weight(FontWeight::BOLD)
-                    .child(row.label.clone()),
-            )
+            .p_1()
+            .rounded_md()
+            .hover(|s| s.bg(t.list_hover))
+            .child(div().w(px(80.)).flex_none().font_weight(FontWeight::BOLD).child(row.label.clone()))
             .child(
                 div()
                     .relative()
-                    .w(px(320.))
+                    .w(px(300.))
+                    .flex_none()
                     .h(px(16.))
                     .rounded_sm()
                     .bg(t.muted)
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left(relative(x(p5)))
-                            .w(relative(x(p95) - x(p5)))
-                            .bg(t.blue_light),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left(relative(x(p25)))
-                            .w(relative(x(p75) - x(p25)))
-                            .bg(t.blue),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(-3.))
-                            .bottom(px(-3.))
-                            .left(relative(x(0.0)))
-                            .w(px(2.))
-                            .bg(t.foreground),
-                    ),
+                    // Loss side of the 9-in-10 range, then the profit side.
+                    .child(div().absolute().top_0().bottom_0().left(relative(x(p.low))).w(relative((zero - x(p.low)).max(0.0))).bg(t.red_light))
+                    .child(div().absolute().top_0().bottom_0().left(relative(zero)).w(relative((x(p.high) - zero).max(0.0))).bg(t.green_light))
+                    .child(div().absolute().top(px(5.)).bottom(px(5.)).left(relative(x(p.mid_low))).w(relative(x(p.mid_high) - x(p.mid_low))).bg(t.foreground.opacity(0.35)))
+                    .child(div().absolute().top(px(-3.)).bottom(px(-3.)).left(relative(zero)).w(px(2.)).bg(t.foreground)),
             )
             .child(
                 v_flex()
+                    .flex_1()
+                    .min_w_0()
                     .child(div().child(format!(
-                        "{} – {} in 9 of 10 past cases",
-                        money(p5),
-                        money(p95)
+                        "{} to {} in 9 of 10 past cases · ended in profit {}",
+                        rs(p.low),
+                        rs(p.high),
+                        in_100(p.profit_chance)
                     )))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(t.muted_foreground)
-                            .child(format!(
-                                "middle half {} – {} · tested here: held {}",
-                                money(p25),
-                                money(p75),
-                                gm_domain::analysis::plain::in_100(row.held)
-                            )),
-                    ),
+                    .child(div().text_sm().text_color(t.muted_foreground).child(format!(
+                        "worst 1 in 20 {} · dipped {} on the way (1 in 20) · costs {} · tested: held {}",
+                        rs(p.worst_1_in_20),
+                        fmt::money(-p.dip_1_in_20, "INR"),
+                        fmt::money(p.costs, "INR"),
+                        in_100(row.held)
+                    ))),
             )
     }))
 }
@@ -314,6 +310,31 @@ impl Render for InstrumentView {
                                     ),
                             )
                     })));
+                if !p.ranges.is_empty() {
+                    let amount: f64 = self
+                        .amount
+                        .read(cx)
+                        .value()
+                        .replace([',', '₹', ' '], "")
+                        .parse()
+                        .unwrap_or(AMOUNT);
+                    body = body
+                        .child(
+                            h_flex()
+                                .mt_6()
+                                .mb_2()
+                                .gap_3()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .text_lg()
+                                        .font_weight(FontWeight::BOLD)
+                                        .child("Profit or loss after costs, if you put in ₹"),
+                                )
+                                .child(div().w(px(140.)).child(Input::new(&self.amount))),
+                        )
+                        .child(pnl_rows(&p.ranges, amount.max(1.0), cx));
+                }
                 body = body
                     .child(heading("Price history"))
                     .child(self.chart.clone());
@@ -321,11 +342,6 @@ impl Render for InstrumentView {
                     body = body
                         .child(heading("Has this advice paid off here?"))
                         .child(div().child(tr.clone()));
-                }
-                if !p.ranges.is_empty() {
-                    body = body
-                        .child(heading("Where ₹10,000 could be"))
-                        .child(range_rows(&p.ranges, cx));
                 }
                 if let Some(d) = &p.direction {
                     body = body.child(

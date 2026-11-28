@@ -665,6 +665,15 @@ So the range is honest and the direction is not predictable from price history. 
 the simplest, best-calibrated range (past stretches) with each instrument's own record
 (`range_held`), and says the direction can't be told unless guessing beat "always up" by 5 points.
 
+**Profit or loss after costs** (0.12). The same walk-forward check now runs at 1, 3, 5, 21 and 63
+sessions. For each period the report keeps every percentile (0–100) of the instrument's past
+stretches of that length, and of the lowest point reached within each stretch. For an amount A the
+app shows A·r − costs, with costs = A × 0.25% (delivery round trip) + ₹15.93 (the DP charge per
+stock sold): the 9-in-10 range, the share of stretches that ended in profit after costs, the
+worst 1 in 20, and the 1-in-20 dip on the way. On Reliance (Nov 2026, ₹10,000) the chance of a
+profit after costs was 39 in 100 over 1 day, 46 over 3 days, 50 over a week, 51 over a month and
+57 over 3 months: costs weigh most on the shortest holds.
+
 **Actions.** One per instrument, from the first that applies: a tested call (a rule that earned its
 place, active today); "trim to N% of your usual amount" when today's swing is above usual, using
 exactly the rule the track record replays (hold min(1, usual ÷ today's volatility), never above
