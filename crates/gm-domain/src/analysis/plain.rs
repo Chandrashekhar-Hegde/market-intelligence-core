@@ -58,6 +58,9 @@ pub struct RangeRow {
     /// reached on the way (see `validation::ChanceCheck`).
     pub percentiles: Vec<f64>,
     pub dip_percentiles: Vec<f64>,
+    /// "past stretches" or "jump-diffusion".
+    #[serde(default)]
+    pub model: String,
 }
 
 /// The depository (DP) charge when shares leave a demat account, per stock and per day sold:
@@ -120,6 +123,9 @@ pub struct Plain {
     pub how: Option<String>,
     /// Has the holder rule paid off here?
     pub track_record: Option<String>,
+    /// Itô's volatility drag in one sentence.
+    #[serde(default)]
+    pub drag: Option<String>,
 }
 
 /// A chance as natural frequency ("62 in 100"; Gigerenzer & Hoffrage 1995).
@@ -361,6 +367,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
             n_stretches: c.n_stretches,
             percentiles: c.percentiles.clone(),
             dip_percentiles: c.dip_percentiles.clone(),
+            model: c.model.clone(),
         })
         .collect();
     let month = checks
@@ -409,6 +416,14 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
         )
     });
 
+    let vol = report.distribution.vol_annual;
+    let drag = (vol > 0.0).then(|| {
+        format!(
+            "Its swings ({:.0}% a year) cost about {:.1}% a year of growth: a typical path grows by half its variance less than the average one (Itô's formula), so jumpier holdings need higher average returns just to keep up.",
+            vol * 100.0,
+            super::stochastic_models::volatility_drag(vol) * 100.0
+        )
+    });
     Plain {
         action,
         headline,
@@ -417,7 +432,216 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
         direction,
         how,
         track_record,
+        drag,
     }
+}
+
+/// Is a piece of the maths real on this instrument?
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Real,
+    NotReal,
+    TooLittleData,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Claim {
+    /// What the maths claims, in one sentence.
+    pub claim: String,
+    /// How it was tested and what came out.
+    pub result: String,
+    pub verdict: Verdict,
+}
+
+/// Next-day news effect measured on 3 years of NIFTY 50 headlines (scripts/research/
+/// news_next_day.py, 28 Nov 2026); not per instrument.
+pub const NEWS_EVIDENCE: &str = "On 2,360 past headlines read by Gemini, the next day's move beyond the market was +0.002% after good news and +0.001% after bad news.";
+/// Stochastic models scored against past stretches (scripts/research/stochastic_check.py).
+pub const STOCHASTIC_EVIDENCE: &str = "On the NIFTY 50 (20,000+ walk-forward forecasts a period), Brownian motion, today's-volatility and GARCH stochastic-volatility ranges were all worse than past stretches from 1 day to 3 months; Merton's jump-diffusion matched them at 3 months and held 89 in 100 against 85, so it gives the 3-month range.";
+/// One-sided 5% binomial test, Bonferroni-corrected for the five periods (z of 1% one-sided).
+const TOO_NARROW_Z: f64 = 2.326;
+
+/// z of how far a "9 in 10" range's hit rate is from 0.90, given how often it was tested
+/// (normal approximation to the binomial): with 31 tests, 84 in 100 is within chance; with
+/// 2,000 tests, 88 in 100 is not.
+fn held_z(held: f64, n: usize) -> f64 {
+    (held - 0.9) / (0.9 * 0.1 / n.max(1) as f64).sqrt()
+}
+
+/// One line per claim the analysis makes, each tested out of sample on this instrument's own
+/// past (or, for news, on the NIFTY 50), with a plain verdict.
+pub fn scoreboard(
+    report: &AnalysisReport,
+    signals: Option<&super::signals::Signals>,
+) -> Vec<Claim> {
+    let mut out = Vec::new();
+    let checks = report
+        .validation
+        .as_ref()
+        .map(|v| v.chance_of_gain.as_slice())
+        .unwrap_or(&[]);
+    if checks.is_empty() {
+        out.push(Claim {
+            claim: "The profit-or-loss ranges hold 9 times in 10.".into(),
+            result: "Fewer than 600 days of history: not tested.".into(),
+            verdict: Verdict::TooLittleData,
+        });
+    } else {
+        // Only a range that is too narrow fails: it understates the loss. Too wide only costs
+        // precision, and is said in words.
+        let off: Vec<String> = checks
+            .iter()
+            .filter(|c| held_z(c.range_held, c.n) < -TOO_NARROW_Z)
+            .map(|c| {
+                format!(
+                    "{} ({} in 100 over {} tests)",
+                    horizon_label(c.horizon_days),
+                    (c.range_held * 100.0).round(),
+                    c.n
+                )
+            })
+            .collect();
+        out.push(Claim {
+            claim: "The profit-or-loss ranges hold 9 times in 10.".into(),
+            result: format!(
+                "Tested on past dates without looking ahead, they held (in 100): {}.{}",
+                checks
+                    .iter()
+                    .map(|c| format!(
+                        "{} at {}",
+                        (c.range_held * 100.0).round(),
+                        horizon_label(c.horizon_days)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                if off.is_empty() {
+                    " None is narrower than chance allows, so the losses shown are not understated."
+                        .to_string()
+                } else {
+                    format!(" Too narrow (risk understated) at {}.", off.join(", "))
+                }
+            ),
+            verdict: if off.is_empty() {
+                Verdict::Real
+            } else {
+                Verdict::NotReal
+            },
+        });
+        let month = checks
+            .iter()
+            .find(|c| c.horizon_days == 21)
+            .unwrap_or(&checks[0]);
+        let better = checks.iter().any(|c| c.direction_right > c.realised + 0.05);
+        out.push(Claim {
+            claim: "It can tell whether the price will go up or down.".into(),
+            result: format!(
+                "Guessing a month ahead was right {}, against {} for always saying up.",
+                in_100(month.direction_right),
+                in_100(month.realised)
+            ),
+            verdict: if better {
+                Verdict::Real
+            } else {
+                Verdict::NotReal
+            },
+        });
+        let skilled = checks
+            .iter()
+            .any(|c| c.skill_vs_coin > 0.0 && c.vs_coin.reject_5pct);
+        out.push(Claim {
+            claim: "Its chance of a gain is better than a coin toss.".into(),
+            result: format!(
+                "Brier skill against a coin: {} (a real edge needs a significant positive score).",
+                checks
+                    .iter()
+                    .map(|c| format!("{:+.2}", c.skill_vs_coin))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            verdict: if skilled {
+                Verdict::Real
+            } else {
+                Verdict::NotReal
+            },
+        });
+    }
+    if let Some(v) = &report.validation {
+        let earns: Vec<&str> = v
+            .models
+            .iter()
+            .filter(|m| m.verdict.starts_with("Earns its place"))
+            .map(|m| {
+                if m.model == "garch_t" {
+                    "GARCH-t"
+                } else {
+                    "EWMA"
+                }
+            })
+            .collect();
+        out.push(Claim {
+            claim: "A volatility model forecasts the next day's risk better than simply replaying the past.".into(),
+            result: if earns.is_empty() {
+                "Neither GARCH-t nor EWMA beat historical simulation with risk limits that held (Diebold-Mariano, Kupiec, Christoffersen).".into()
+            } else {
+                format!("{} beat historical simulation with risk limits that held.", earns.join(" and "))
+            },
+            verdict: if earns.is_empty() { Verdict::NotReal } else { Verdict::Real },
+        });
+    }
+    match signals {
+        Some(sig) => {
+            let proven = sig
+                .signals
+                .iter()
+                .filter(|s| s.tests.iter().any(|t| t.earns_place))
+                .count();
+            out.push(Claim {
+                claim: "A timing rule beats trading costs here.".into(),
+                result: format!(
+                    "{proven} of {} rules passed on its own past ({} rule-and-period tests, corrected for trying them all).",
+                    sig.signals.len(),
+                    sig.n_tests
+                ),
+                verdict: if proven > 0 { Verdict::Real } else { Verdict::NotReal },
+            });
+        }
+        None => out.push(Claim {
+            claim: "A timing rule beats trading costs here.".into(),
+            result: "Too little history to test the rules.".into(),
+            verdict: Verdict::TooLittleData,
+        }),
+    }
+    if let Some(tr) = &report.track_record {
+        let saved = tr.app.worst_fall > tr.hold.worst_fall + 0.02;
+        out.push(Claim {
+            claim: "Holding less when it's jumpier saves money in big falls.".into(),
+            result: format!(
+                "Replayed since {}: worst fall {} instead of {} just holding.",
+                tr.first.format("%b %Y"),
+                signed_pct(tr.app.worst_fall),
+                signed_pct(tr.hold.worst_fall)
+            ),
+            verdict: if saved {
+                Verdict::Real
+            } else {
+                Verdict::NotReal
+            },
+        });
+    }
+    if let Some(c) = checks.iter().find(|c| c.model == "jump-diffusion") {
+        out.push(Claim {
+            claim: "Stochastic calculus (a jump-diffusion) gives a truer 3-month range than past stretches.".into(),
+            result: format!("Here its 3-month range held {} over {} tests. {STOCHASTIC_EVIDENCE}", in_100(c.range_held), c.n),
+            verdict: if held_z(c.range_held, c.n) < -TOO_NARROW_Z { Verdict::NotReal } else { Verdict::Real },
+        });
+    }
+    out.push(Claim {
+        claim: "Today's news says where the price goes next.".into(),
+        result: NEWS_EVIDENCE.into(),
+        verdict: Verdict::NotReal,
+    });
+    out
 }
 
 #[cfg(test)]
@@ -504,6 +728,28 @@ mod tests {
         // A larger amount spreads the fixed DP charge thinner.
         let big = pnl(&p.ranges[0], 1_000_000.0);
         assert!(big.profit_chance >= day.profit_chance);
+    }
+
+    #[test]
+    fn the_scoreboard_calls_ranges_real_and_direction_not_on_a_random_walk() {
+        let r = report(1.0);
+        let board = scoreboard(&r, None);
+        let find = |start: &str| {
+            board
+                .iter()
+                .find(|c| c.claim.starts_with(start))
+                .unwrap()
+                .verdict
+        };
+        assert_eq!(
+            find("The profit-or-loss ranges"),
+            Verdict::Real,
+            "{board:?}"
+        );
+        assert_eq!(find("It can tell whether"), Verdict::NotReal, "{board:?}");
+        assert_eq!(find("A timing rule"), Verdict::TooLittleData);
+        assert_eq!(find("Today's news"), Verdict::NotReal);
+        assert!(board.iter().all(|c| !c.result.is_empty()));
     }
 
     #[test]

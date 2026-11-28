@@ -2,7 +2,7 @@
 //! candles, and the maths behind it on request.
 use gm_domain::analysis::{
     DEPOSIT_RATE,
-    plain::{Pnl, RangeRow, in_100, pnl},
+    plain::{Pnl, RangeRow, Verdict, in_100, pnl},
 };
 use gpui_kit::component::{
     ActiveTheme, Selectable as _,
@@ -62,7 +62,7 @@ impl InstrumentView {
             amount,
             state: Load::Loading(symbol.clone()),
             stale: None,
-            show_maths: false,
+            show_maths: std::env::var("GM_DESKTOP_MATHS").is_ok(),
             _task: None,
         };
         view.load(symbol, cx);
@@ -177,7 +177,13 @@ fn pnl_rows(rows: &[RangeRow], amount: f64, cx: &App) -> gpui_kit::Div {
             .p_1()
             .rounded_md()
             .hover(|s| s.bg(t.list_hover))
-            .child(div().w(px(80.)).flex_none().font_weight(FontWeight::BOLD).child(row.label.clone()))
+            .child(
+                v_flex()
+                    .w(px(80.))
+                    .flex_none()
+                    .child(div().font_weight(FontWeight::BOLD).child(row.label.clone()))
+                    .when(row.model == "jump-diffusion", |d| d.child(div().text_xs().text_color(t.muted_foreground).child("jump-diffusion"))),
+            )
             .child(
                 div()
                     .relative()
@@ -333,7 +339,12 @@ impl Render for InstrumentView {
                                 )
                                 .child(div().w(px(140.)).child(Input::new(&self.amount))),
                         )
-                        .child(pnl_rows(&p.ranges, amount.max(1.0), cx));
+                        .child(pnl_rows(&p.ranges, amount.max(1.0), cx))
+                        .children(
+                            p.drag
+                                .clone()
+                                .map(|d| div().mt_2().text_sm().text_color(muted).child(d)),
+                        );
                 }
                 body = body
                     .child(heading("Price history"))
@@ -354,13 +365,18 @@ impl Render for InstrumentView {
                 if let Some(h) = &p.how {
                     body = body.child(div().mt_1().text_sm().text_color(muted).child(h.clone()));
                 }
+                let real = i
+                    .scoreboard
+                    .iter()
+                    .filter(|c| c.verdict == Verdict::Real)
+                    .count();
                 body.child(
                     Button::new("maths")
-                        .label(if self.show_maths {
-                            "Hide the maths"
-                        } else {
-                            "Show the maths"
-                        })
+                        .label(format!(
+                            "Is the maths real? {real} of {} claims hold up here {}",
+                            i.scoreboard.len(),
+                            if self.show_maths { "▴" } else { "▾" }
+                        ))
                         .outline()
                         .mt_6()
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -369,10 +385,47 @@ impl Render for InstrumentView {
                         })),
                 )
                 .when(self.show_maths, |b| {
+                    let (green, red) = (cx.theme().green, cx.theme().red);
                     b.child(
                         v_flex()
                             .mt_2()
                             .gap_2()
+                            .children(i.scoreboard.iter().map(|c| {
+                                let (mark, color) = match c.verdict {
+                                    Verdict::Real => ("✔ Real", green),
+                                    Verdict::NotReal => ("✘ Not real", red),
+                                    Verdict::TooLittleData => ("– Too little data", muted),
+                                };
+                                h_flex()
+                                    .gap_3()
+                                    .items_start()
+                                    .child(
+                                        div()
+                                            .w(px(130.))
+                                            .flex_none()
+                                            .text_color(color)
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(mark),
+                                    )
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(div().child(c.claim.clone()))
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(muted)
+                                                    .child(c.result.clone()),
+                                            ),
+                                    )
+                            }))
+                            .child(
+                                div()
+                                    .mt_3()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("The full reasoning"),
+                            )
                             .children(p.answers.iter().map(|a| {
                                 div()
                                     .text_sm()

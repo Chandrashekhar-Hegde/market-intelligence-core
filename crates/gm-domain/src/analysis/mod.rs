@@ -15,6 +15,7 @@ pub mod plain;
 pub mod predictability;
 pub mod risk;
 pub mod signals;
+pub mod stochastic_models;
 pub mod track_record;
 pub mod validation;
 pub mod volatility;

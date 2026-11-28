@@ -195,10 +195,12 @@ export function Guide() {
             week, a month and three months, and whether it moves with the
             market.
           </dd>
-          <dt>Show all the maths</dt>
+          <dt>Is the maths real?</dt>
           <dd>
-            Every test, model score and data check behind the cards, for anyone
-            who wants to check the working.
+            One line per claim the analysis makes (the ranges, telling up from
+            down, the chance of a gain, volatility models, timing rules, the
+            holder rule, news, the jump-diffusion), each tested on past data and
+            marked real or not real, then every test and data check behind them.
           </dd>
           <dt>Range of outcomes</dt>
           <dd>

@@ -138,6 +138,8 @@ limit, the reader moves to the next.
   3 months: 5/25/50/75/95th percentiles of the instrument's own past stretches, with `held`, how
   often that range held on past dates), `direction`, `how` and `track_record`.
   `/api/v1/today` items carry the same `action`, `headline` and `answers` (FD at 7%).
+- `scoreboard` (0.12): `[{claim, result, verdict: real | not_real | too_little_data}]`, "Is the maths real?".
+- `plain.ranges[]` (0.12) cover 1, 3, 5, 21 and 63 sessions, each with `percentiles` and `dip_percentiles` (0–100) and `model` (`past stretches`, or `jump-diffusion` at 63); `plain.drag` states Itô's volatility drag.
 - `report.validation.chance_of_gain[]` gains `range_held`, `direction_right`, `range_now` and
   `n_stretches`.
 

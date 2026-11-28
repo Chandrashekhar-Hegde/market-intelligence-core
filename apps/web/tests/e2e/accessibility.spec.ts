@@ -8,7 +8,7 @@ test('Markets view has no serious accessibility violations', async ({ page }) =>
   await page.goto('/')
   await expect(page.getByTestId('advice')).toBeVisible()
   // Check the folded statistics too, not only what shows by default.
-  await page.getByText('Show all the maths').click()
+  await page.getByText('Is the maths real?').click()
   await expect(page.getByTestId('quality-badge')).toBeVisible()
   await expect(page.getByTestId('findings')).toBeVisible()
   await page.getByLabel(/search stocks/i).fill('reliance')
