@@ -124,7 +124,7 @@ price more than about 50% away from the last close is a 400.
 (3+ years)", "Flagged / going bad", "Get out now / get in now" and "1 day · 3 days · day trading",
 each a list of `bullets`; `writer` is `template` or the model that worded it; `facts` are the
 numbers it was written from (the Today scan and the news desk). A model's wording is used only if
-every number in it appears in the facts. Cached for 30 minutes and rebuilt by the Today warmer.
+every number in it appears in the facts. Served at once from the cache (saved on the data volume, so also after a restart); refreshed in the background when older than 30 minutes, and re-worded only when its facts change.
 
 `GM_LLM_API_KEY` may list several keys separated by commas: when one is refused for its daily
 limit, the reader moves to the next.

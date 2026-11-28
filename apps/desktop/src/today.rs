@@ -14,6 +14,8 @@ pub struct Open(pub String);
 pub struct TodayView {
     items: Option<Result<Vec<api::TodayItem>, String>>,
     brief: Option<Result<api::Brief, String>>,
+    /// Set while the screen shows the last copy from disk: its time.
+    stale: Option<String>,
     _tasks: [Task<()>; 2],
 }
 
@@ -30,10 +32,26 @@ const GROUPS: [&str; 6] = [
 
 impl TodayView {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        // The last copy at once; the fresh one replaces it when it arrives (an error keeps it).
+        let cached_items = api::from_disk(api::today);
+        let cached_brief = api::from_disk(api::brief);
+        let stale = cached_items.as_ref().map(|(_, at)| at.clone());
         let task = cx.spawn(async move |this, cx| {
             let items = cx.background_executor().spawn(async { api::today() }).await;
             this.update(cx, |v, cx| {
-                v.items = Some(items);
+                match items {
+                    Ok(items) => {
+                        v.items = Some(Ok(items));
+                        v.stale = None;
+                    }
+                    Err(e) if v.items.is_some() => {
+                        v.stale = Some(format!(
+                            "{} (couldn't refresh: {e})",
+                            v.stale.clone().unwrap_or_default()
+                        ))
+                    }
+                    Err(e) => v.items = Some(Err(e)),
+                }
                 cx.notify();
             })
             .ok();
@@ -41,14 +59,17 @@ impl TodayView {
         let brief = cx.spawn(async move |this, cx| {
             let brief = cx.background_executor().spawn(async { api::brief() }).await;
             this.update(cx, |v, cx| {
-                v.brief = Some(brief);
+                if brief.is_ok() || v.brief.is_none() {
+                    v.brief = Some(brief);
+                }
                 cx.notify();
             })
             .ok();
         });
         Self {
-            items: None,
-            brief: None,
+            items: cached_items.map(|(i, _)| Ok(i)),
+            brief: cached_brief.map(|(b, _)| Ok(b)),
+            stale,
             _tasks: [task, brief],
         }
     }

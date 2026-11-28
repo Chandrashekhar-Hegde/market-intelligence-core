@@ -1,6 +1,7 @@
 //! Market Intelligence, native: Today's actions, one instrument in plain words, the news desk.
 //! Talks to the same API as the web app; every word on screen comes from `gm_domain`.
 mod api;
+mod chart;
 mod fmt;
 mod instrument;
 mod mix;
