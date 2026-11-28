@@ -1030,6 +1030,13 @@ describe("Markets view", () => {
             how: "Worked out from every 3-day stretch.",
             track_record: null,
           },
+          scoreboard: [
+            {
+              claim: "It can tell whether the price will go up or down.",
+              result: "Right 54 in 100, the same as always saying up.",
+              verdict: "not_real",
+            },
+          ],
         }),
     });
     renderMarkets();
@@ -1038,6 +1045,9 @@ describe("Markets view", () => {
     expect(rows).toHaveTextContent("3 days");
     expect(rows).toHaveTextContent("costs ₹41");
     expect(rows).toHaveTextContent("held 90 in 100");
+    expect(screen.getByTestId("scoreboard")).toHaveTextContent(
+      "✘ Not real It can tell whether the price will go up or down.",
+    );
   });
 
   test("ticks for other symbols are ignored", async () => {
@@ -1807,7 +1817,7 @@ describe("advice card", () => {
     expect(await screen.findByTestId("meaning-cards")).toHaveTextContent(
       "A typical day",
     );
-    expect(screen.getByText("Show all the maths")).toBeInTheDocument();
+    expect(screen.getByText("Is the maths real?")).toBeInTheDocument();
     expect(screen.getByTestId("signals-table")).toHaveTextContent(
       "Long-term trend",
     );

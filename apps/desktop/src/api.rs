@@ -1,5 +1,5 @@
 //! The same API the web app uses, over plain blocking HTTP on GPUI's background executor.
-use gm_domain::analysis::plain::{Action, Plain};
+use gm_domain::analysis::plain::{Action, Claim, Plain};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -106,6 +106,7 @@ pub struct Instrument {
     pub price: f64,
     pub change_pct: Option<f64>,
     pub plain: Plain,
+    pub scoreboard: Vec<Claim>,
     pub findings: Vec<String>,
     pub bars: Vec<Bar>,
 }
@@ -146,6 +147,7 @@ pub fn instrument(symbol: &str, range: &str, fd: f64) -> Result<Instrument, Stri
             .unwrap_or_default(),
         change_pct: q.and_then(|q| q["change_pct"].as_f64()),
         plain,
+        scoreboard: serde_json::from_value(a["scoreboard"].clone()).unwrap_or_default(),
         findings: serde_json::from_value(a["report"]["findings"].clone()).unwrap_or_default(),
         bars: serde_json::from_value(bars["chart"]["bars"].clone())
             .map_err(|e| format!("bars: {e}"))?,

@@ -1042,6 +1042,7 @@ async fn analyze_instrument(
     Ok(Json(serde_json::json!({
         "report": report,
         "plain": plain,
+        "scoreboard": gm_domain::analysis::plain::scoreboard(&report, signals.as_ref()),
         "signals": signals,
         "advice": advice,
         "signals_note": signals_note,

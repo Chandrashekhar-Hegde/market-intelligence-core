@@ -90,13 +90,30 @@ export function AnalysisPanels({
       <MeaningPanel analysis={analysis.data} range={range} onRange={setRange} />
       <details className="panel chart-panel maths-all">
         <summary>
-          <span className="maths-title">Show all the maths</span>
+          <span className="maths-title">Is the maths real?</span>
           <span className="quiet-copy">
             {" "}
-            Statistical tests, model scores and data checks behind everything
-            above
+            {analysis.data.scoreboard
+              ? `${analysis.data.scoreboard.filter((c) => c.verdict === "real").length} of ${analysis.data.scoreboard.length} claims hold up here, each tested on past data`
+              : "Statistical tests, model scores and data checks behind everything above"}
           </span>
         </summary>
+        {analysis.data.scoreboard ? (
+          <ul className="plain-list scoreboard" data-testid="scoreboard">
+            {analysis.data.scoreboard.map((c) => (
+              <li key={c.claim}>
+                <strong>
+                  {c.verdict === "real"
+                    ? "✔ Real"
+                    : c.verdict === "not_real"
+                      ? "✘ Not real"
+                      : "– Too little data"}
+                </strong>{" "}
+                {c.claim} <span className="quiet-copy">{c.result}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <div className="maths-grid">
           <section
             className="panel chart-panel"
@@ -565,9 +582,12 @@ function MeaningPanel({
               const p = pnlRow(row, amount);
               return (
                 <li key={row.horizon_days}>
-                  <strong>{row.label}:</strong> {signedMoney(p.low)} to{" "}
-                  {signedMoney(p.high)} in 9 of 10 past cases · ended in profit{" "}
-                  {chanceWords(p.profitChance)}
+                  <strong>
+                    {row.label}
+                    {row.model === "jump-diffusion" ? " (jump-diffusion)" : ""}:
+                  </strong>{" "}
+                  {signedMoney(p.low)} to {signedMoney(p.high)} in 9 of 10 past
+                  cases · ended in profit {chanceWords(p.profitChance)}
                   <span className="quiet-copy">
                     {" "}
                     · worst 1 in 20 {signedMoney(p.worst)} · dipped{" "}
@@ -580,6 +600,9 @@ function MeaningPanel({
             })}
           </ul>
           <p className="quiet-copy">{analysis.plain.how}</p>
+          {analysis.plain.drag ? (
+            <p className="quiet-copy">{analysis.plain.drag}</p>
+          ) : null}
         </>
       ) : null}
     </section>

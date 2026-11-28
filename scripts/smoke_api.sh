@@ -337,7 +337,10 @@ assert all(0.6 < c["range_held"] <= 1.0 and c["range_now"][0] < c["range_now"][4
 pl = payload["plain"]
 assert len(pl["answers"]) == 3 and pl["headline"].strip().lower() != "hold" and len(pl["ranges"]) == 5, pl
 assert all(len(r["percentiles"]) == 101 and len(r["dip_percentiles"]) == 101 for r in pl["ranges"]), "percentiles"
-print(f"  {symbol}: {pl['headline']}")
+sb = payload["scoreboard"]
+assert len(sb) >= 6 and all(c["verdict"] in ("real", "not_real", "too_little_data") for c in sb), sb
+assert pl["ranges"][-1]["model"] in ("jump-diffusion", "past stretches"), pl["ranges"][-1]["model"]
+print(f"  {symbol}: {pl['headline']} | maths real: {sum(c['verdict'] == 'real' for c in sb)} of {len(sb)}")
 c = v["chance_of_gain"][-1]
 print(f"  {symbol}: leads {report['lead_model']}; 3-month gain said {c['mean_forecast']:.0%}, rose {c['realised']:.0%} over {c['n']} checks, skill vs coin {c['skill_vs_coin']:+.2f} (p={c['vs_coin']['p_value']:.2f})")
 if bench:

@@ -38,7 +38,7 @@ test("search, pick an instrument, and see quote, charts and quality", async ({
   await expect(page.getByTestId("news")).toContainText(
     "beyond what ^NSEI explains",
   );
-  await page.getByText("Show all the maths").click();
+  await page.getByText("Is the maths real?").click();
   await expect(page.getByTestId("quality-badge")).toHaveText(/Usable/);
   await expect(page.getByText(/60 sessions/).first()).toBeVisible();
   await expect(page.getByText(/Dividend ₹5\.50/)).toBeVisible();

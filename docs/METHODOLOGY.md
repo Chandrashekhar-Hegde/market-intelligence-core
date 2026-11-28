@@ -754,6 +754,41 @@ in US small caps does not appear in NIFTY 50 large caps.
 (`plain::SHORT_TERM_EVIDENCE`). The opening-gap reversal is the one signal to keep watching: the
 app's 1-minute archive will show whether it returns.
 
+## Stochastic models judged on risk (Phase 0.12, `scripts/research/stochastic_check.py`)
+
+Stochastic calculus describes how prices *spread*; since the research found no direction edge,
+each model is judged on its ranges. Walk-forward on NSE bhavcopy for the NIFTY 50 (2016–2026),
+refit yearly on earlier data only, 20,000+ forecasts a period (1,559 at 3 months). "Held" is the
+share inside the 5–95% band (target 0.90); "DM t" compares each model's pinball loss with past
+stretches (positive = worse).
+
+| Model | 1 day | 3 days | 1 week | 1 month | 3 months |
+|---|---|---|---|---|---|
+| Past stretches (the app) | 0.900 | 0.899 | 0.897 | 0.889 | 0.850 |
+| Brownian motion, dS/S = μdt + σdW | 0.942, t +47 | 0.941, +48 | 0.941, +45 | 0.937, +20 | 0.910, +7 |
+| Normal on today's (EWMA) volatility | 0.894, +7 | 0.891, +8 | 0.884, +10 | 0.873, +7 | 0.842, +2 |
+| GARCH(1,1) volatility forecast (whose continuous-time limit is a stochastic-volatility diffusion, Nelson 1990) | 0.932, +35 | 0.933, +38 | 0.936, +39 | 0.937, +22 | 0.919, +12 |
+| Merton jump-diffusion, dS/S = μdt + σdW + (J−1)dN, by maximum likelihood | 0.896, +14 | 0.905, +13 | 0.908, +12 | 0.912, +8 | **0.889, −0.8** |
+
+Nothing beats past stretches up to a month. At 3 months the jump-diffusion matches their loss and
+is calibrated (89 against 85 in 100), so the app uses it there (`validation::JUMP_DIFFUSION_FROM`),
+refitted and tested walk-forward on each instrument; the scoreboard reports its own record. The
+Itô drag (a typical path grows σ²/2 a year slower than the average) is stated per instrument.
+Heston itself was not fitted (it needs filtering on daily closes); GARCH stands for that family.
+The Fokker–Planck equation of these diffusions is what the percentiles already sample, so it adds
+no separate forecast; it will draw the probability mountain.
+
+## Is the maths real? (`plain::scoreboard`)
+
+One line per claim, each tested on the instrument's own past: the ranges (a one-sided binomial
+test per period, Bonferroni-corrected, fails only a range that is too narrow, since that
+understates losses), telling up from down (against always saying up), the chance of a gain
+(Brier skill against a coin, Diebold–Mariano), volatility models (against historical simulation
+with VaR backtests), timing rules (Holm-corrected walk-forward), the holder rule (track record),
+news (the NIFTY 50 study) and the jump-diffusion. On 28 Nov 2026: Reliance's ranges were honest
+at every period; NIFTY's were too narrow at 1 day, 3 days and 1 month; GOLDBEES's at every period
+(gold's recent swings are larger than its past).
+
 ## Your mix (`analysis/mix.rs`, desktop "Your mix")
 
 Each picked holding gets the same share of the mix's risk (equal risk contribution, Maillard,

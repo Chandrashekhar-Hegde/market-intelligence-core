@@ -69,6 +69,10 @@ pub struct ChanceCheck {
     /// Every percentile of the lowest point reached within each stretch (simple return from
     /// the start; 0 when it never dipped): how far it went against you before you sold.
     pub dip_percentiles: Vec<f64>,
+    /// Where the range comes from: "past stretches", or "jump-diffusion" (see
+    /// `JUMP_DIFFUSION_FROM`).
+    #[serde(default)]
+    pub model: String,
 }
 
 /// The range shown: 5th, 25th, 50th, 75th and 95th percentiles (a "9 in 10" outer band and a
@@ -157,6 +161,7 @@ pub fn chance_check(returns: &[f64], horizon: usize) -> Option<ChanceCheck> {
         n_stretches: all.len(),
         percentiles,
         dip_percentiles,
+        model: "past stretches".into(),
         n: forecasts.len(),
         mean_forecast: numeric::mean(&forecasts),
         realised: numeric::mean(&outcomes),
@@ -248,8 +253,51 @@ pub fn validate(returns: &[f64]) -> Option<Validation> {
         chance_of_gain: CHANCE_HORIZONS
             .iter()
             .filter_map(|h| chance_check(returns, *h))
+            .map(|mut c| {
+                if c.horizon_days == JUMP_DIFFUSION_FROM {
+                    jump_diffusion_range(returns, &mut c);
+                }
+                c
+            })
             .collect(),
     })
+}
+
+/// From this holding period on, the range comes from the Merton jump-diffusion: on the NIFTY 50
+/// it held its 3-month range 89 times in 100 against 85 for past stretches, at equal pinball
+/// loss; shorter periods are better served by past stretches (stochastic_check.py, 0.12).
+pub const JUMP_DIFFUSION_FROM: usize = 63;
+/// The jump-diffusion is refitted this often in its walk-forward test (about a year).
+const REFIT_EVERY: usize = 250;
+
+/// Replaces a check's range with the jump-diffusion's, tested walk-forward on the same dates:
+/// refit once a year on data before each date, then see whether the outcome fell in 5–95%.
+fn jump_diffusion_range(returns: &[f64], c: &mut ChanceCheck) {
+    use super::stochastic_models::fit;
+    let h = c.horizon_days;
+    let (mut held, mut n, mut model, mut fitted_at) = (0usize, 0usize, None, 0usize);
+    let mut t = WARMUP;
+    while t + h <= returns.len() {
+        if model.is_none() || t - fitted_at >= REFIT_EVERY {
+            model = fit(&returns[..t]);
+            fitted_at = t;
+        }
+        if let Some(m) = &model {
+            let y: f64 = returns[t..t + h].iter().sum();
+            held += usize::from(m.quantile(h, 0.05) <= y && y <= m.quantile(h, 0.95));
+            n += 1;
+        }
+        t += h;
+    }
+    let Some(now) = fit(returns) else { return };
+    if n < 10 {
+        return;
+    }
+    c.percentiles = now.percentiles(h);
+    c.range_now = RANGE_PERCENTILES.map(|p| now.quantile(h, p).exp_m1());
+    c.range_held = held as f64 / n as f64;
+    c.n = n;
+    c.model = "jump-diffusion".into();
 }
 
 fn historical_sim(r: &[f64]) -> Forecasts {

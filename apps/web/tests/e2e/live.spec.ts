@@ -18,7 +18,7 @@ test.describe('@live real Yahoo data', () => {
     // The real engine on real data: advice from tested rules, then the folded statistics.
     await expect(page.getByTestId('stance')).toHaveText(/Buy|Sell|Hold/, { timeout: 60_000 })
     await expect(page.getByTestId('meaning-cards')).toContainText('A bad day')
-    await page.getByText('Show all the maths').click()
+    await page.getByText('Is the maths real?').click()
     await expect(page.getByTestId('signals-table')).toContainText('Long-term trend')
     await expect(page.getByTestId('findings')).toBeVisible()
     await expect(page.getByTestId('quality-badge')).toBeVisible()

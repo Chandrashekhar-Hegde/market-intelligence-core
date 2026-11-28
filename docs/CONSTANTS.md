@@ -59,6 +59,11 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
 | `KEEP_ABOVE` | 95% | Judgement | Below a 5% change of size, "trim" isn't worth a trade (costs 0.25% round trip) |
+| `JUMP_DIFFUSION_FROM` | 63 sessions | Fitted (research) | From 3 months the Merton jump-diffusion gives the range: held 89 vs 85 in 100 for past stretches on the NIFTY 50, equal pinball loss (`stochastic_check.py`) |
+| `REFIT_EVERY` | 250 sessions | Convention | Refit the jump-diffusion yearly in its walk-forward test |
+| `DAILY_JUMPS`, `FIT_DAYS` | 5, 750 | Convention | Jump terms in a day's likelihood; fit on about 3 years, as in the research |
+| `TOO_NARROW_Z` | 2.326 | Convention | One-sided 5% binomial test of a range's hit rate, Bonferroni-corrected for the five periods |
+| `NEWS_EVIDENCE`, `STOCHASTIC_EVIDENCE` | text | Fitted (research) | Results of `news_next_day.py` and `stochastic_check.py` quoted in the scoreboard |
 | `DP_CHARGE` | ₹15.93 per stock sold | Market fact | Depository charge: ₹13.5 + 18% GST at the largest discount broker (Nov 2026); per stock per day sold |
 | `SHORT_TERM_EVIDENCE` | text | Fitted (research) | The short-term answer's evidence: `scripts/research/quant_study.py` and `news_next_day.py` on 10 years of NSE bhavcopy (28 Nov 2026) |
 | `FIRM`, `LEAN` | 80, 60 in 100 | Judgement (owner decision, 27 Nov 2026) | "Buy and hold" needs 80 in 100 of beating the FD over 3 years; 60 to 80 is a SIP |

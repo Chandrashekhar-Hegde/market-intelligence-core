@@ -532,15 +532,25 @@ export type Plain = {
     /** Every percentile (0..100) of past stretches' returns, and of the dip on the way. */
     percentiles: number[];
     dip_percentiles: number[];
+    /** "past stretches" or "jump-diffusion". */
+    model?: string;
   }[];
   direction: string | null;
   how: string | null;
   track_record: string | null;
+  /** Itô's volatility drag in one sentence. */
+  drag?: string | null;
 };
 
 export type AnalyzeResponse = {
   report: AnalysisReport;
   plain?: Plain;
+  /** Is the maths real? One tested claim per line (gm_domain::analysis::plain::scoreboard). */
+  scoreboard?: {
+    claim: string;
+    result: string;
+    verdict: "real" | "not_real" | "too_little_data";
+  }[];
   signals: Signals | null;
   advice: Advice | null;
   signals_note: string | null;
