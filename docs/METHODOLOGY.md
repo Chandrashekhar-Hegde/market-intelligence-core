@@ -789,6 +789,46 @@ news (the NIFTY 50 study) and the jump-diffusion. On 28 Nov 2026: Reliance's ran
 at every period; NIFTY's were too narrow at 1 day, 3 days and 1 month; GOLDBEES's at every period
 (gold's recent swings are larger than its past).
 
+## The whole exchange and the funds (`analysis/screen.rs`, `gm-api/src/exchange.rs`, `funds.rs`)
+
+**Stocks and ETFs.** NSE's own daily file (bhavcopy) lists every listing's official close, the
+exchange's previous close (adjusted for splits and bonuses) and traded quantity. The server keeps
+the last 520 trading days on the data volume and adds each evening's file. The screen cannot pick
+winners (no tested method can; see the NIFTY 50 and whole-exchange research), so it protects money:
+**avoid** when the median traded value over the past year is under ₹1 crore a day (selling moves the
+price against you), when there are fewer than 500 trading days (too little to judge), or when
+swings exceed 60% a year (a 1-in-20 day then costs about 6%). Everything else is **fit to
+consider**, with its numbers. Daily moves beyond a halving or doubling are dropped as bad prints.
+
+**Funds.** AMFI's daily NAV file gives every scheme and its category; AMFI's history report gives the
+NAV on any date, so returns over 1 month, 3 months and 1 year come from four files a day. Only
+direct-plan growth options are shown (no distributor commission, no payouts). For money needed
+within days or weeks: overnight and liquid funds. For years: index funds and ETFs, grouped by the
+index they follow (factor versions such as "Low Volatility 30" are separate indices); within one
+index the funds hold the same shares, so the gap in return is mostly costs and tracking. Active
+funds are listed with the evidence that about three in four Indian large-cap funds trailed their
+index over 10 years (SPIVA India, 2025).
+
+**Can anything pick stocks across the whole exchange?** (`scripts/research/universe_study.py`) Every
+EQ-series NSE listing 2016–2026 (3,793, delisted ones included, so no survivorship bias). Each
+month-end, among stocks with two years of history and ₹1 crore a day traded, the top 30 by each
+idea, held a month, against buying every eligible stock equally; costs are turnover × 0.25% plus
+the DP charge on a ₹1 lakh portfolio. Feb 2018 – Nov 2026, 106 months:
+
+| Idea | Net a month | Beyond the market | t | Worst month | Chance it's real (deflated Sharpe, 4 ideas) |
+|---|---|---|---|---|---|
+| Momentum (past year, skip last month) | +1.74% | +0.67% | +2.1 | −26.3% | 63 in 100 |
+| Low volatility | +0.75% | −0.32% | −0.7 | −13.5% | 1 in 100 |
+| Small (least traded) | +0.72% | −0.34% | −1.2 | −35.9% | 0 |
+| Last month's losers | −0.01% | −1.08% | −2.4 | −34.1% | 0 |
+| Every eligible stock | +1.07% | | | −28.8% | |
+
+Momentum was ahead in every year (+0.1% to +1.3% a month) but, allowing for the ideas tried, short
+of the 80 in 100 a call needs. Explore shows it as a labelled **lean** (`view=momentum`), with the
+evidence and the practical catch: 30 stocks rebalanced monthly need about ₹1.5 lakh before the
+per-stock charges stay small. Within the NIFTY 50 alone momentum did nothing (Phase 0.9), which
+fits the literature: the effect lives in the broader market.
+
 ## Your mix (`analysis/mix.rs`, desktop "Your mix")
 
 Each picked holding gets the same share of the mix's risk (equal risk contribution, Maillard,

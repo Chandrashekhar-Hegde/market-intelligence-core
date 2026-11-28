@@ -12,6 +12,7 @@ futures-util.workspace = true
 gm-domain = { path = "../gm-domain" }
 hex.workspace = true
 hmac.workspace = true
+miniz_oxide.workspace = true
 prost.workspace = true
 regex.workspace = true
 reqwest.workspace = true

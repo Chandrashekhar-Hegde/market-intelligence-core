@@ -2,6 +2,7 @@
 //! Talks to the same API as the web app; every word on screen comes from `gm_domain`.
 mod api;
 mod chart;
+mod explore;
 mod fmt;
 mod instrument;
 mod mix;
@@ -25,6 +26,7 @@ use gm_domain::analysis::plain::Action;
 enum Screen {
     Today,
     Instrument,
+    Explore,
     Mix,
     News,
 }
@@ -34,6 +36,7 @@ struct Shell {
     today: Entity<today::TodayView>,
     instrument: Entity<instrument::InstrumentView>,
     mix: Entity<mix::MixView>,
+    explore: Entity<explore::ExploreView>,
     news: Entity<news::NewsView>,
 }
 
@@ -42,6 +45,14 @@ impl Shell {
         let today = cx.new(today::TodayView::new);
         let instrument = cx.new(|cx| instrument::InstrumentView::new(window, cx));
         let mix = cx.new(|cx| mix::MixView::new(window, cx));
+        let explore = cx.new(|cx| explore::ExploreView::new(window, cx));
+        cx.subscribe(&explore, |this, _, open: &today::Open, cx| {
+            this.screen = Screen::Instrument;
+            let symbol = open.0.clone();
+            this.instrument.update(cx, |view, cx| view.load(symbol, cx));
+            cx.notify();
+        })
+        .detach();
         let news = cx.new(news::NewsView::new);
         cx.subscribe(&today, |this, _, open: &today::Open, cx| {
             this.screen = Screen::Instrument;
@@ -54,6 +65,7 @@ impl Shell {
             Ok("instrument") => Screen::Instrument,
             Ok("news") => Screen::News,
             Ok("mix") => Screen::Mix,
+            Ok("explore") => Screen::Explore,
             _ => Screen::Today,
         };
         Self {
@@ -61,6 +73,7 @@ impl Shell {
             today,
             instrument,
             mix,
+            explore,
             news,
         }
     }
@@ -120,6 +133,7 @@ impl Render for Shell {
                     )
                     .child(self.nav("nav-today", "Today", Screen::Today, cx))
                     .child(self.nav("nav-instrument", "Instrument", Screen::Instrument, cx))
+                    .child(self.nav("nav-explore", "Explore", Screen::Explore, cx))
                     .child(self.nav("nav-mix", "Your mix", Screen::Mix, cx))
                     .child(self.nav("nav-news", "News desk", Screen::News, cx)),
             )
@@ -133,6 +147,7 @@ impl Render for Shell {
                     .child(match self.screen {
                         Screen::Today => self.today.clone().into_any_element(),
                         Screen::Instrument => self.instrument.clone().into_any_element(),
+                        Screen::Explore => self.explore.clone().into_any_element(),
                         Screen::Mix => self.mix.clone().into_any_element(),
                         Screen::News => self.news.clone().into_any_element(),
                     }),
