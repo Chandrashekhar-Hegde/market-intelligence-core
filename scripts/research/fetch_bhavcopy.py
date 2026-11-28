@@ -6,11 +6,13 @@ own end-of-day reports on nsearchives (roadmap #45). Old format until early July
 after. Paced, one file at a time; holidays answer 404. Same-day open->close and close->close via
 the exchange's PREVCLOSE are both unaffected by splits.
 
-Usage: python3 -I scripts/research/fetch_bhavcopy.py <out dir>   (resumable; writes bhav.csv)
+Usage: python3 -I scripts/research/fetch_bhavcopy.py <out dir> [--all]   (resumable; writes bhav.csv)
+       --all keeps every EQ-series listing (stocks and ETFs), not only the NIFTY 50.
 """
 import csv, datetime as dt, io, os, sys, time, urllib.request, zipfile
 
 OUT = sys.argv[1]
+ALL = "--all" in sys.argv[2:]
 SYMS = {
     "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK", "BAJAJ-AUTO", "BAJFINANCE",
     "BAJAJFINSV", "BEL", "BHARTIARTL", "CIPLA", "COALINDIA", "DRREDDY", "EICHERMOT", "ETERNAL",
@@ -43,7 +45,7 @@ def rows(d):
             r = {k.strip(): (v or "").strip() for k, v in r.items() if k}
             sym = r.get("SYMBOL") or r.get("TckrSymb")
             series = r.get("SERIES") or r.get("SctySrs")
-            if sym in SYMS and series == "EQ":
+            if series == "EQ" and (ALL or sym in SYMS):
                 g = lambda a, b: r.get(a) or r.get(b)
                 yield [d.isoformat(), sym, g("OPEN", "OpnPric"), g("HIGH", "HghPric"), g("LOW", "LwPric"),
                        g("CLOSE", "ClsPric"), g("PREVCLOSE", "PrvsClsgPric"), g("TOTTRDQTY", "TtlTradgVol")]

@@ -231,3 +231,31 @@ pub struct Brief {
 pub fn brief() -> Result<Brief, String> {
     serde_json::from_value(get("/api/v1/brief")?).map_err(|e| format!("brief: {e}"))
 }
+
+#[derive(Clone, Deserialize)]
+pub struct Listing {
+    pub symbol: String,
+    pub etf: bool,
+    pub median_value: f64,
+    pub vol_annual: f64,
+    pub return_1y: f64,
+    pub worst_fall_1y: f64,
+    pub last_close: f64,
+    pub reasons: Vec<String>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Universe {
+    pub as_of: Option<String>,
+    pub days_of_history: usize,
+    pub n_listings: usize,
+    pub n_consider: usize,
+    pub n_avoid: usize,
+    pub items: Vec<Listing>,
+}
+
+/// The screened exchange (`view` consider | avoid, `kind` stock | etf | all).
+pub fn universe(view: &str, kind: &str, q: &str) -> Result<Universe, String> {
+    serde_json::from_value(get(&format!("/api/v1/universe?view={view}&kind={kind}&q={}&limit=300", enc(q)))?)
+        .map_err(|e| format!("universe: {e}"))
+}
