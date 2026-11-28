@@ -70,10 +70,7 @@ impl ExploreView {
         if let Some(use_for) = kind.strip_prefix("fund-") {
             let use_for = use_for.to_string();
             self._task = Some(cx.spawn(async move |this, cx| {
-                let f = cx
-                    .background_executor()
-                    .spawn(async move { api::funds(&use_for, &q) })
-                    .await;
+                let f = api::funds(&use_for, &q).await;
                 this.update(cx, |v, cx| {
                     v.funds = Some(f);
                     cx.notify();
@@ -86,10 +83,7 @@ impl ExploreView {
             self.data = api::from_disk(|| api::universe(view, kind, &q)).map(|(u, _)| Ok(u));
         }
         self._task = Some(cx.spawn(async move |this, cx| {
-            let data = cx
-                .background_executor()
-                .spawn(async move { api::universe(view, kind, &q) })
-                .await;
+            let data = api::universe(view, kind, &q).await;
             this.update(cx, |v, cx| {
                 if data.is_ok() || v.data.is_none() {
                     v.data = Some(data);

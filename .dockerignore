@@ -1,6 +1,7 @@
 .git
 .github
 target
+apps/desktop/target
 apps/web/dist
 apps/web/node_modules
 apps/web/test-results

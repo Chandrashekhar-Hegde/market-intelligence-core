@@ -62,8 +62,11 @@ crates/
                       access gate, CORS, legacy fixture routes (/events, /payments/*; /decide answers 410)
   gm-persistence/     Postgres (optional; nothing in the market path needs it yet)
   gm-worker/          migration CLI
-apps/desktop/         native desktop app (Rust, GPUI via gpui-kit 0.11); its own workspace and
-                      toolchain (Rust 1.100.1, rust-toolchain.toml); reads the same API
+apps/desktop/         THE app (Rust, GPUI via gpui-kit 0.11, Longbridge's gpui-component): one
+                      library for desktop (src/main.rs) and the browser (wasm, `run` in src/lib.rs,
+                      web/index.html, fonts/); its own workspace and toolchain (Rust 1.100.1;
+                      the web build needs nightly-2026-10-31, as GPUI's web platform does).
+                      Production serves the web build at /app/ (React stays at / until #171)
 apps/web/             React + Vite + TanStack Query + lightweight-charts
   src/Markets.tsx     home view: search, live quote, candles, quality, TradingView widget
   src/Analysis.tsx    analysis panels (findings, fan, risk, volatility, validation, tests, beta)
@@ -127,6 +130,7 @@ Production-like (one origin, gated): build the web app with `VITE_API_BASE_URL=`
 | Measure NSE stream lag (09:15–15:30 IST) | `LIVE_STREAM_SYMBOL=RELIANCE.NS cargo test -p gm-integrations -- --ignored live_stream --nocapture` |
 | Backfill news history, then load it into production | `cargo run --release -p gm-api --bin backfill_news -- <dir>`, then `backfill_news read <dir>` (needs `GM_LLM_*`), then `BASE_URL=… GM_ACCESS_TOKEN=… scripts/upload_backfill.sh <dir>` |
 | Desktop app against production | `cd apps/desktop && GM_ACCESS_TOKEN=$(railway variable list --service gm-api --json \| jq -r .GM_ACCESS_TOKEN) cargo run --release` (`GM_API_URL` for a local API) |
+| Build the app for the browser | `rustup toolchain install nightly-2026-10-31 --target wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli --version 0.2.130 --locked`, then `scripts/build_web.sh <dir>/app` and `WEB_ASSETS_DIR=<dir> cargo run -p gm-api`; open `http://127.0.0.1:8000/app/` |
 | Desktop screenshot (no screen-recording permission needed) | `cargo run --release --features screenshot` with `GM_DESKTOP_SCREEN=today\|instrument\|news`, `GM_DESKTOP_SYMBOL`, `GM_DESKTOP_SCREENSHOT=out.png` |
 | Regenerate analysis references | `uv venv .refenv && VIRTUAL_ENV=.refenv uv pip install numpy scipy statsmodels arch pandas && .refenv/bin/python scripts/gen_reference.py` |
 
@@ -204,6 +208,13 @@ Production-like (one origin, gated): build the web app with `VITE_API_BASE_URL=`
   t-quantile call.
 - **macOS has a case-insensitive filesystem.** `Markets.tsx` and `markets.ts` collide, which is
   why the helpers live in `marketData.ts`.
+- **GPUI on the web.** It needs nightly Rust (gpui-kit enables the web platform's threads,
+  whose crate uses a nightly feature), a bundled font set (`apps/desktop/fonts`, incl. IBM Plex
+  Sans, which GPUI's web text system expects), and `gpui_kit::init` before touching the theme.
+  Network calls go through GPUI's `HttpClient` (`api::init`): the browser's fetch on the web,
+  `api::Ureq` on the desktop. Never call blocking I/O or `SystemTime::now()` in shared code:
+  both fail in the browser. Headless checks: Playwright Chromium with `--use-angle=swiftshader`
+  (WebGL2) and WebKit both render it.
 - **macOS has no `timeout`.** Use `perl -e 'alarm N; exec @ARGV' cargo test ...`. A test that
   hangs keeps spinning after cargo dies; `pkill -f gm_domain-` cleans it up.
 - **Yahoo trading periods.**

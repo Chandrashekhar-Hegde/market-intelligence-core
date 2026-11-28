@@ -15,7 +15,7 @@ pub struct NewsView {
 impl NewsView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let task = cx.spawn(async move |this, cx| {
-            let desk = cx.background_executor().spawn(async { api::desk() }).await;
+            let desk = api::desk().await;
             this.update(cx, |v, cx| {
                 v.desk = Some(desk);
                 cx.notify();

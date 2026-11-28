@@ -37,7 +37,7 @@ impl TodayView {
         let cached_brief = api::from_disk(api::brief);
         let stale = cached_items.as_ref().map(|(_, at)| at.clone());
         let task = cx.spawn(async move |this, cx| {
-            let items = cx.background_executor().spawn(async { api::today() }).await;
+            let items = api::today().await;
             this.update(cx, |v, cx| {
                 match items {
                     Ok(items) => {
@@ -57,7 +57,7 @@ impl TodayView {
             .ok();
         });
         let brief = cx.spawn(async move |this, cx| {
-            let brief = cx.background_executor().spawn(async { api::brief() }).await;
+            let brief = api::brief().await;
             this.update(cx, |v, cx| {
                 if brief.is_ok() || v.brief.is_none() {
                     v.brief = Some(brief);

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Market Intelligence</title>
+  <style>
+    :root { --bg: #fff; --fg: #111; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #fafafa; } }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body > canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; }
+    #loading.error { color: #d32f2f; max-width: 40em; }
+  </style>
+</head>
+<body>
+  <div id="loading">Loading Market Intelligence…</div>
+  <script type="module">
+    // The same GPUI app as the desktop, painted on a canvas (WebGPU, else WebGL2).
+    import init, { run } from "./gm_desktop.js";
+    const loading = document.getElementById("loading");
+    try {
+      await init();
+      // Icons are fetched from <this folder>/assets, wherever the app is served.
+      run(new URL(".", location.href).pathname.replace(/\/$/, ""));
+      loading.remove();
+    } catch (e) {
+      loading.className = "error";
+      loading.textContent = "The app could not start in this browser: " + e;
+      console.error(e);
+    }
+  </script>
+</body>
+</html>
