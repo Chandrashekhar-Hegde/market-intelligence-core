@@ -77,10 +77,7 @@ impl PlanView {
         let days = self.days;
         self.busy = true;
         self._task = Some(cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { api::plan(amount, days, max_loss, &picks) })
-                .await;
+            let result = api::plan(amount, days, max_loss, &picks).await;
             this.update(cx, |v, cx| {
                 v.result = Some(result);
                 v.busy = false;

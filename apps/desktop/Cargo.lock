@@ -2205,12 +2205,16 @@ dependencies = [
 name = "gm-desktop"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "console_error_panic_hook",
+ "futures",
  "gm-domain",
  "gpui-kit",
  "image",
  "serde",
  "serde_json",
  "ureq",
+ "wasm-bindgen",
 ]
 
 [[package]]

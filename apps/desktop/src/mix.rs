@@ -33,7 +33,7 @@ impl MixView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let amount = cx.new(|cx| InputState::new(window, cx).default_value("100000"));
         let load = cx.spawn(async move |this, cx| {
-            let items = cx.background_executor().spawn(async { api::today() }).await;
+            let items = api::today().await;
             if let Err(e) = &items {
                 eprintln!("mix list failed: {e}");
             }
@@ -111,12 +111,9 @@ impl MixView {
             .collect();
         self.busy = true;
         let task = cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    api::covariance(&picked).map(|cov| allocate(&picked, &prices, &cov, budget))
-                })
-                .await;
+            let result = api::covariance(&picked)
+                .await
+                .map(|cov| allocate(&picked, &prices, &cov, budget));
             this.update(cx, |v, cx| {
                 v.result = Some(result);
                 v.busy = false;

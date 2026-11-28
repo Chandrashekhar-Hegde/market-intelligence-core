@@ -79,8 +79,9 @@ impl InstrumentView {
         self.stale = None;
         // The last copy at once, if this instrument was opened before.
         let t = text.clone();
-        if let Some((i, at)) = api::from_disk(|| {
-            api::resolve(&t).and_then(|s| api::instrument(&s, "10y", DEPOSIT_RATE))
+        if let Some((i, at)) = api::from_disk(|| async {
+            let s = api::resolve(&t).await?;
+            api::instrument(&s, "10y", DEPOSIT_RATE).await
         }) {
             let bars = i.bars.clone();
             let n = sessions(self.range);
@@ -90,12 +91,11 @@ impl InstrumentView {
         }
         self._task = Some(cx.spawn(async move |this, cx| {
             // Ten years once; the range tabs only move the chart's window.
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    api::resolve(&text).and_then(|s| api::instrument(&s, "10y", DEPOSIT_RATE))
-                })
-                .await;
+            let result = async {
+                let s = api::resolve(&text).await?;
+                api::instrument(&s, "10y", DEPOSIT_RATE).await
+            }
+            .await;
             this.update(cx, |view, cx| {
                 if let (Err(e), Load::Ready(_)) = (&result, &view.state) {
                     // Keep the copy on screen; say it couldn't be refreshed, and why.

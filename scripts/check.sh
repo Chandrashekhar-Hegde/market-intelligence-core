@@ -38,6 +38,13 @@ fi
 if [ "$(uname)" = Darwin ]; then
   step "Desktop app (GPUI): format, clippy, tests"
   (cd apps/desktop && cargo fmt -- --check && cargo clippy --all-targets -- -D warnings && cargo test)
+  # The same app for the browser (Docker builds it for production); skipped without its toolchain.
+  if rustup toolchain list 2>/dev/null | grep -q '^nightly-2026-10-31'; then
+    step "Desktop app for the web (wasm32): compiles"
+    (cd apps/desktop && RUSTFLAGS="-D warnings" cargo +nightly-2026-10-31 check --lib --target wasm32-unknown-unknown)
+  else
+    printf '  (skipped web build check: rustup toolchain install nightly-2026-10-31 --target wasm32-unknown-unknown)\n'
+  fi
 fi
 
 cd apps/web
