@@ -115,6 +115,13 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63 in 100 |
 | `MAX_VOL` | 60% a year | Judgement | A 1-in-20 bad day then costs about 6% of the holding, over three times the NIFTY 50's |
 
+## Planner (`planner.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `PATHS` | 10,000 | Convention | Futures simulated per option |
+| `BLOCK` | 5 days | Convention | Bootstrap blocks of a week keep day-to-day dependence (Politis & Romano 1994) |
+| `DAYS_A_YEAR` | 250 | Market fact | Trading days a year, for a cash-like fund's accrual |
+
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
@@ -131,6 +138,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 |---|---|---|---|
 | `KEEP_DAYS`, `PACE` (`exchange.rs`) | 520 trading days, 0.7 s | Convention | Two years of NSE daily files kept on the volume; a polite pause between archive requests |
 | `REFRESH`, `RETRY` (`funds.rs`) | 6 h, 10 min | Convention | AMFI publishes NAVs late evening; retry soon after a failure |
+| `HISTORY`, `EQUITY_GROWTH` (`plan.rs`) | 500 trading days, 11.5% a year | Convention; fitted | The planner draws from the last two years of shared days; every market holding is given NIFTY 50's ten-year average growth (the app's own analysis, ±5%) instead of its own recent run, which can't be told apart from luck or selection |
 | `INDICES`, `FACTORS` (`funds.rs`) | names | Market fact | Indices Indian index funds follow, and their factor versions (a different index) |
 | `DAILY_LIMIT_BACKOFF` (`llm.rs`) | 30 min | Judgement | After a "requests per day" refusal, ask again twice an hour instead of on every batch |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |

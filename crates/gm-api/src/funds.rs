@@ -173,14 +173,18 @@ async fn build() -> Result<Funds, gm_integrations::ProviderError> {
     })
 }
 
+/// The saved fund list from the data volume.
+pub fn load_snapshot(state: &AppState) {
+    if let Some(dir) = &state.data_dir
+        && let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT))
+        && let Ok(f) = serde_json::from_slice::<Funds>(&bytes)
+    {
+        *state.funds.write().expect("funds lock") = f;
+    }
+}
+
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
-        if let Some(dir) = &state.data_dir
-            && let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT))
-            && let Ok(f) = serde_json::from_slice::<Funds>(&bytes)
-        {
-            *state.funds.write().expect("funds lock") = f;
-        }
         loop {
             let mut wait = REFRESH;
             match build().await {

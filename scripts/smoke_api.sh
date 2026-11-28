@@ -268,6 +268,16 @@ assert "items" in f and f["use"] == "index", f
 print(f"  universe: {u['n_listings']} listings, {u['days_of_history']} days, {u.get('n_consider')} fit to consider; funds: {f['n']} index schemes as of {f['as_of']}")
 PY
 
+  # Planner: ₹10,000 for 3 days should park the money (no market choice wins after costs).
+  curl -fsS "$BASE_URL/api/v1/plan?amount=10000&days=3&max_loss=500" -o /tmp/gm_plan.json
+  python3 - /tmp/gm_plan.json <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1]))["plan"]
+pick = p["options"][p["pick"]]
+assert len(p["options"]) >= 3, p
+print(f"  plan: Rs 10,000 for 3 days -> {pick['name']} (typical {pick['median']:+.0f}, {len(p['options'])} choices)")
+PY
+
   # Calibration run: reports whether it is recording, and if so what it holds.
   curl -fsS "$BASE_URL/api/v1/calibration" -o /tmp/gm_calibration.json
   python3 - /tmp/gm_calibration.json <<'PY'

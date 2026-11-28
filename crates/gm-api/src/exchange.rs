@@ -132,15 +132,19 @@ fn save(state: &AppState, store: &Store) {
 }
 
 /// Loads the store, then keeps it filled: missing days (newest first), then each evening.
+/// The saved store from the data volume, so answers don't wait for the archive after a restart.
+pub fn load_snapshot(state: &AppState) {
+    if let Some(dir) = &state.data_dir
+        && let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT))
+        && let Ok(store) = serde_json::from_slice::<Store>(&bytes)
+    {
+        let screened = store.screen();
+        *state.exchange.write().expect("exchange lock") = (store, screened);
+    }
+}
+
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
-        if let Some(dir) = &state.data_dir
-            && let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT))
-            && let Ok(store) = serde_json::from_slice::<Store>(&bytes)
-        {
-            let screened = store.screen();
-            *state.exchange.write().expect("exchange lock") = (store, screened);
-        }
         let http = gm_integrations::bhavcopy::client();
         loop {
             let now = chrono::Utc::now() + chrono::Duration::minutes(330);

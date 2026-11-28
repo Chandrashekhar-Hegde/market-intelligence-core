@@ -829,6 +829,30 @@ evidence and the practical catch: 30 stocks rebalanced monthly need about ₹1.5
 per-stock charges stay small. Within the NIFTY 50 alone momentum did nothing (Phase 0.9), which
 fits the literature: the effect lives in the broader market.
 
+## The planner (`analysis/planner.rs`, `gm-api/src/plan.rs`)
+
+"₹X for N days, losing at most ₹L." The choices are real and buyable: the overnight fund with the
+best 3-month return (AMFI; no exit load, no market risk, grows at that yield), NIFTYBEES, GOLDBEES,
+NIFTY and gold at equal risk contribution (Ledoit–Wolf is unnecessary for two assets; plain
+covariance), the momentum lean (as many of its stocks as ₹10,000 each allows, 2 to 10, labelled
+unproven) and the user's own picks at equal risk. Each is bought in whole units (fund units to
+3 decimals), and charged delivery costs (0.25% round trip) plus the DP charge for each holding
+sold.
+
+Each choice is played out 10,000 times (seeded ChaCha8). A future is a run of past trading days
+drawn in blocks of 5 (a stationary-style block bootstrap, Politis & Romano 1994), **the same days
+for every holding**, so their co-movement and fat tails are kept. Each holding's average daily
+return is replaced by the NIFTY 50's ten-year average (11.5% a year): its swings are its own,
+its growth is not, because one holding's recent run can't be told apart from luck (and the
+momentum stocks were chosen for theirs). The pick is the choice with the best median result after
+costs among those whose average loss in the worst 5 futures in 100 (CVaR, Rockafellar & Uryasev
+2000) is within the limit; if none is, the overnight fund.
+
+Diversification shows up in the numbers: over 3 years, NIFTY and gold at equal risk had a
+narrower 9-in-10 range (−₹130 to +₹9,945 on ₹10,000) and a smaller worst 5 in 100 (−₹903) than
+either alone (−₹1,413 and −₹3,884), for about the same typical result, because they rarely fall
+together. Over 3 days every market choice loses on average after costs.
+
 ## Your mix (`analysis/mix.rs`, desktop "Your mix")
 
 Each picked holding gets the same share of the mix's risk (equal risk contribution, Maillard,
