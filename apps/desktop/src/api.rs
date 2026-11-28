@@ -292,3 +292,18 @@ pub fn funds(use_for: &str, q: &str) -> Result<Funds, String> {
     ))?)
     .map_err(|e| format!("funds: {e}"))
 }
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlanAnswer {
+    pub plan: gm_domain::analysis::planner::Plan,
+    pub method: String,
+}
+
+/// The time-bound planner for an amount, a period in trading days and a loss limit.
+pub fn plan(amount: f64, days: usize, max_loss: f64, picks: &str) -> Result<PlanAnswer, String> {
+    serde_json::from_value(get(&format!(
+        "/api/v1/plan?amount={amount}&days={days}&max_loss={max_loss}&picks={}",
+        enc(picks)
+    ))?)
+    .map_err(|e| format!("plan: {e}"))
+}

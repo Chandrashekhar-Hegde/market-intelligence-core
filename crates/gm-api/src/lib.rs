@@ -1,3 +1,6 @@
+// The OpenAPI document is one large json! literal.
+#![recursion_limit = "256"]
+
 use std::{collections::BTreeSet, convert::Infallible, path::PathBuf, sync::Arc};
 
 use axum::{
@@ -92,6 +95,7 @@ impl Default for ApiConfig {
 mod brief;
 mod exchange;
 mod funds;
+mod plan;
 pub mod recorder;
 mod today;
 
@@ -417,6 +421,8 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
     // Answer at once after a restart: the last Today list and brief from the data volume.
     today::load_snapshot(&state);
     brief::load_snapshot(&state);
+    exchange::load_snapshot(&state);
+    funds::load_snapshot(&state);
     if config.warm_today {
         today::spawn_warmer(state.clone());
         exchange::spawn(state.clone());
@@ -518,6 +524,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/brief", get(brief::brief))
         .route("/api/v1/universe", get(exchange::universe))
         .route("/api/v1/funds", get(funds::funds))
+        .route("/api/v1/plan", get(plan::plan_route))
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))
@@ -2704,6 +2711,18 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/plan": {
+                "get": {
+                    "summary": "Time-bound planner: how to hold an amount for a number of days within a loss limit, simulated with real costs",
+                    "parameters": [
+                        { "name": "amount", "in": "query", "required": true, "schema": { "type": "number", "minimum": 1000 } },
+                        { "name": "days", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 750 } },
+                        { "name": "max_loss", "in": "query", "required": false, "description": "₹; default 5% of the amount", "schema": { "type": "number" } },
+                        { "name": "picks", "in": "query", "required": false, "description": "Your NSE symbols, comma-separated", "schema": { "type": "string" } }
+                    ],
+                    "responses": { "200": { "description": "plan {amount, days, max_loss, options [{name, bought, cash_left, costs, median, low, high, worst_5_avg, profit_chance, percentiles, within_limit}], pick, why}, history_days, method" } }
+                }
+            },
             "/api/v1/funds": {
                 "get": {
                     "summary": "Mutual funds (AMFI), direct-growth, by use: parking (overnight, liquid), index (by index followed), active",
@@ -4057,6 +4076,73 @@ mod tests {
     }
 
     /// After a restart the last brief is served from the data volume at once, without a rescan.
+    #[tokio::test]
+    async fn the_planner_parks_short_money_and_buys_whole_units() {
+        let dir = std::env::temp_dir().join(format!("gm-plan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let day0 = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let days: Vec<chrono::NaiveDate> = (0..300).map(|i| day0 + chrono::Days::new(i)).collect();
+        // Two ETFs with alternating ±1% days: no trend, real swings.
+        let series = |price: f64| -> Vec<serde_json::Value> {
+            (0..300)
+                .map(|i| serde_json::json!([i, price, if i % 2 == 0 { 0.01 } else { -0.01 }, 1e8]))
+                .collect()
+        };
+        let store = serde_json::json!({
+            "days": days, "holidays": [],
+            "series": { "NIFTYBEES": series(280.0), "GOLDBEES": series(110.0) },
+        });
+        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
+        let funds = serde_json::json!({ "as_of": "2026-11-27", "items": [{
+            "code": 1, "name": "Test Overnight Fund - Direct Growth", "category": "Debt Scheme - Overnight Fund",
+            "nav": 1300.0, "date": "2026-11-27", "return_1m": 0.005, "return_3m": 0.016, "return_1y": 0.065,
+            "use_for": "parking", "index": null,
+        }]});
+        std::fs::write(dir.join("funds.json"), funds.to_string()).unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, body) = get_json(app.clone(), "/api/v1/plan?amount=10000&days=3").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let plan = &body["plan"];
+        let pick = plan["pick"].as_u64().unwrap() as usize;
+        assert!(
+            plan["options"][pick]["name"]
+                .as_str()
+                .unwrap()
+                .starts_with("Park it"),
+            "{plan}"
+        );
+        let names: Vec<&str> = plan["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["name"].as_str().unwrap())
+            .collect();
+        assert!(
+            names.contains(&"All in the NIFTY 50 ETF")
+                && names.contains(&"NIFTY and gold ETFs, equal risk"),
+            "{names:?}"
+        );
+        for o in plan["options"].as_array().unwrap() {
+            for b in o["bought"].as_array().unwrap() {
+                if !b["symbol"].as_str().unwrap().starts_with("AMFI:") {
+                    assert_eq!(b["units"].as_f64().unwrap().fract(), 0.0, "{b}");
+                }
+            }
+            assert!(o["cash_left"].as_f64().unwrap() >= 0.0);
+        }
+        // Bad input is refused plainly.
+        let (status, _) = get_json(app, "/api/v1/plan?amount=10&days=3").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn a_saved_brief_is_served_after_a_restart() {
         let dir = std::env::temp_dir().join(format!("gm-brief-{}", std::process::id()));

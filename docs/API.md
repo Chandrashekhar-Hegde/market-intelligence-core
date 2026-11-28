@@ -130,6 +130,13 @@ and tops up after 18:45 IST.
 with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
 factor versions), and a `note` on how to read them.
 
+`GET /api/v1/plan?amount=10000&days=3&max_loss=500&picks=RELIANCE,ITC` (Phase 0.12): the
+time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading days, `max_loss` ₹
+(default 5% of the amount), `picks` up to 10 NSE symbols. Returns `plan.options[]` (each with
+`bought` units, `cash_left`, `costs`, `median`, `low`/`high` (9 in 10), `worst_5_avg`,
+`profit_chance`, `percentiles`, `within_limit`), `plan.pick`, `plan.why`, `history_days` and
+`method`. 400 while the fund list or exchange store is still loading.
+
 `GET /api/v1/brief` (Phase 0.11) is the morning brief: `sections` titled "Do now", "Invest in
 (3+ years)", "Flagged / going bad", "Get out now / get in now" and "1 day · 3 days · day trading",
 each a list of `bullets`; `writer` is `template` or the model that worded it; `facts` are the
