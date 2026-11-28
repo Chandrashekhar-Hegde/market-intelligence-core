@@ -37,7 +37,11 @@ const PARALLEL: usize = 4;
 const MAX_EXTRA: usize = 20;
 const PATHS: usize = 1_000;
 
-pub type Cache = Arc<Mutex<HashMap<String, (Instant, serde_json::Value)>>>;
+/// Per symbol: when it was computed (wall clock, so it survives a restart via `today.json`).
+pub type Cache = Arc<Mutex<HashMap<String, (std::time::SystemTime, serde_json::Value)>>>;
+/// A request is answered from an entry up to this old; the warmer keeps them within `TTL`.
+pub const STALE_OK: Duration = Duration::from_secs(24 * 3600);
+const SNAPSHOT: &str = "today.json";
 pub type Priors = Arc<Mutex<Option<(Instant, Arc<Vec<((String, usize), RulePrior)>>)>>>;
 
 /// Panel priors are rebuilt this often: the daily bars change once a day.
@@ -318,40 +322,104 @@ async fn entry(
     }))
 }
 
-/// Cached entry, or a fresh one (errors are returned as an entry with `error`, not cached).
+fn age(at: std::time::SystemTime) -> Duration {
+    at.elapsed().unwrap_or(Duration::MAX)
+}
+
+/// Cached entry if younger than `max_age`, or a fresh one (errors are returned as an entry with
+/// `error`, not cached).
 async fn cached_entry(
     state: &AppState,
     symbol: &str,
     group: &str,
     news: &HashMap<String, (NewsVote, Vec<String>)>,
+    max_age: Duration,
 ) -> serde_json::Value {
     if let Some((at, value)) = state.today.lock().expect("today lock").get(symbol)
-        && at.elapsed() < TTL
+        && age(*at) < max_age
     {
         return value.clone();
     }
     match entry(state, symbol, group, news).await {
         Ok(value) => {
-            state
-                .today
-                .lock()
-                .expect("today lock")
-                .insert(symbol.to_string(), (Instant::now(), value.clone()));
+            state.today.lock().expect("today lock").insert(
+                symbol.to_string(),
+                (std::time::SystemTime::now(), value.clone()),
+            );
             value
         }
         Err(error) => serde_json::json!({ "symbol": symbol, "group": group, "error": error }),
     }
 }
 
-pub(crate) async fn scan(state: &AppState, list: Vec<(String, String)>) -> Vec<serde_json::Value> {
+/// Entries for `list`, recomputing those older than `max_age`. When none needs recomputing the
+/// answer comes straight from the cache, without fetching news or priors.
+pub(crate) async fn scan(
+    state: &AppState,
+    list: Vec<(String, String)>,
+    max_age: Duration,
+) -> Vec<serde_json::Value> {
+    let all_fresh = {
+        let cache = state.today.lock().expect("today lock");
+        list.iter()
+            .all(|(s, _)| cache.get(s).is_some_and(|(at, _)| age(*at) < max_age))
+    };
+    if all_fresh {
+        let cache = state.today.lock().expect("today lock");
+        return list.iter().map(|(s, _)| cache[s].1.clone()).collect();
+    }
     refresh_priors(state).await;
     let news = company_news(state).await;
     let news = &news;
     futures_util::stream::iter(list)
-        .map(|(symbol, group)| async move { cached_entry(state, &symbol, &group, news).await })
+        .map(|(symbol, group)| async move {
+            cached_entry(state, &symbol, &group, news, max_age).await
+        })
         .buffered(PARALLEL)
         .collect()
         .await
+}
+
+/// Writes the cache to the data volume, so a restart answers at once instead of rescanning.
+fn save_snapshot(state: &AppState) {
+    let Some(dir) = &state.data_dir else { return };
+    let snapshot: HashMap<String, (u64, serde_json::Value)> = state
+        .today
+        .lock()
+        .expect("today lock")
+        .iter()
+        .map(|(s, (at, v))| {
+            let secs = at
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            (s.clone(), (secs, v.clone()))
+        })
+        .collect();
+    if let Err(error) = crate::write_atomic(
+        &dir.join(SNAPSHOT),
+        &serde_json::to_vec(&snapshot).unwrap_or_default(),
+    ) {
+        tracing::warn!(%error, "today snapshot not saved");
+    }
+}
+
+/// Loads the last snapshot (entries keep their real age, so stale ones are refreshed first).
+pub fn load_snapshot(state: &AppState) {
+    let Some(dir) = &state.data_dir else { return };
+    let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT)) else {
+        return;
+    };
+    let Ok(snapshot) = serde_json::from_slice::<HashMap<String, (u64, serde_json::Value)>>(&bytes)
+    else {
+        return;
+    };
+    let mut cache = state.today.lock().expect("today lock");
+    for (symbol, (secs, value)) in snapshot {
+        cache.insert(
+            symbol,
+            (std::time::UNIX_EPOCH + Duration::from_secs(secs), value),
+        );
+    }
 }
 
 /// Keeps the universe warm: one pass at start-up, then one per cache period.
@@ -359,7 +427,8 @@ pub fn spawn_warmer(state: AppState) {
     tokio::spawn(async move {
         loop {
             let started = Instant::now();
-            let items = scan(&state, universe()).await;
+            let items = scan(&state, universe(), TTL).await;
+            save_snapshot(&state);
             let failed = items.iter().filter(|i| i.get("error").is_some()).count();
             tracing::info!(
                 n = items.len(),
@@ -367,9 +436,8 @@ pub fn spawn_warmer(state: AppState) {
                 secs = started.elapsed().as_secs(),
                 "today list refreshed"
             );
-            // The morning brief is built from this scan: write it now so nobody waits for it.
-            *state.brief.lock().expect("brief lock") = None;
-            let _ = crate::brief::brief(axum::extract::State(state.clone())).await;
+            // The morning brief is built from this scan: refresh it now so nobody waits for it.
+            crate::brief::refresh(&state).await;
             tokio::time::sleep(TTL.saturating_sub(Duration::from_secs(60))).await;
         }
     });
@@ -399,7 +467,7 @@ pub async fn today(
             list.push((symbol, "Your watchlist".to_string()));
         }
     }
-    let items = scan(&state, list).await;
+    let items = scan(&state, list, STALE_OK).await;
     Ok(Json(serde_json::json!({
         "as_of": chrono::Utc::now(),
         "items": items,

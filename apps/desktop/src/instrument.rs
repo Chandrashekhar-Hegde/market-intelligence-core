@@ -4,7 +4,6 @@ use gm_domain::analysis::{DEPOSIT_RATE, plain::RangeRow};
 use gpui_kit::component::{
     ActiveTheme, Selectable as _,
     button::{Button, ButtonVariants as _},
-    chart::CandlestickChart,
     h_flex,
     input::{Input, InputEvent, InputState},
     v_flex,
@@ -14,7 +13,7 @@ use gpui_kit::{
     SharedString, Styled as _, Task, Window, div, px, relative,
 };
 
-use crate::{api, fmt};
+use crate::{api, chart::PriceChart, fmt};
 
 const AMOUNT: f64 = 10_000.0;
 
@@ -27,7 +26,10 @@ enum Load {
 pub struct InstrumentView {
     search: Entity<InputState>,
     range: &'static str,
+    chart: Entity<PriceChart>,
     state: Load,
+    /// Set while showing the last copy from disk: its time.
+    stale: Option<String>,
     show_maths: bool,
     _task: Option<Task<()>>,
 }
@@ -49,7 +51,9 @@ impl InstrumentView {
         let mut view = Self {
             search,
             range: "1y",
+            chart: cx.new(|_| PriceChart::new()),
             state: Load::Loading(symbol.clone()),
+            stale: None,
             show_maths: false,
             _task: None,
         };
@@ -59,17 +63,44 @@ impl InstrumentView {
 
     pub fn load(&mut self, text: String, cx: &mut Context<Self>) {
         self.state = Load::Loading(text.clone());
-        let range = self.range;
+        self.stale = None;
+        // The last copy at once, if this instrument was opened before.
+        let t = text.clone();
+        if let Some((i, at)) = api::from_disk(|| {
+            api::resolve(&t).and_then(|s| api::instrument(&s, "10y", DEPOSIT_RATE))
+        }) {
+            let bars = i.bars.clone();
+            let n = sessions(self.range);
+            self.chart.update(cx, |c, cx| c.set(bars, n, cx));
+            self.state = Load::Ready(Box::new(i));
+            self.stale = Some(at);
+        }
         self._task = Some(cx.spawn(async move |this, cx| {
+            // Ten years once; the range tabs only move the chart's window.
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    api::resolve(&text).and_then(|s| api::instrument(&s, range, DEPOSIT_RATE))
+                    api::resolve(&text).and_then(|s| api::instrument(&s, "10y", DEPOSIT_RATE))
                 })
                 .await;
             this.update(cx, |view, cx| {
+                if let (Err(e), Load::Ready(_)) = (&result, &view.state) {
+                    // Keep the copy on screen; say it couldn't be refreshed, and why.
+                    eprintln!("instrument refresh failed: {e}");
+                    view.stale = view
+                        .stale
+                        .take()
+                        .map(|at| format!("{at} IST · couldn't refresh: {e}"));
+                    return cx.notify();
+                }
+                view.stale = None;
                 view.state = match result {
-                    Ok(i) => Load::Ready(Box::new(i)),
+                    Ok(i) => {
+                        let sessions = sessions(view.range);
+                        let bars = i.bars.clone();
+                        view.chart.update(cx, |c, cx| c.set(bars, sessions, cx));
+                        Load::Ready(Box::new(i))
+                    }
                     Err(e) => Load::Failed(e),
                 };
                 cx.notify();
@@ -87,11 +118,18 @@ impl InstrumentView {
             .selected(self.range == range)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.range = range;
-                if let Load::Ready(i) = &this.state {
-                    let symbol = i.symbol.clone();
-                    this.load(symbol, cx);
-                }
+                this.chart
+                    .update(cx, |c, cx| c.show_last(sessions(range), cx));
+                cx.notify();
             }))
+    }
+}
+
+fn sessions(range: &str) -> usize {
+    match range {
+        "1y" => 250,
+        "5y" => 1250,
+        _ => usize::MAX,
     }
 }
 
@@ -241,12 +279,44 @@ impl Render for InstrumentView {
                                     .child(p.headline.clone()),
                             ),
                     )
-                    .child(v_flex().mt_3().gap_3().children(p.answers.iter().map(|a| {
-                        v_flex()
-                            .child(div().text_sm().text_color(muted).child(a.question.clone()))
-                            .child(div().font_weight(FontWeight::BOLD).child(a.verdict.clone()))
-                            .child(div().text_sm().child(a.why.clone()))
+                    .child(v_flex().mt_3().gap_2().children(p.answers.iter().map(|a| {
+                        // The verdict and its first sentence; the full reasoning is under the maths.
+                        let first = a
+                            .why
+                            .split(". ")
+                            .next()
+                            .unwrap_or_default()
+                            .trim_end_matches('.');
+                        h_flex()
+                            .gap_3()
+                            .items_start()
+                            .child(
+                                div()
+                                    .w(px(190.))
+                                    .flex_none()
+                                    .text_sm()
+                                    .text_color(muted)
+                                    .child(a.question.clone()),
+                            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(a.verdict.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(muted)
+                                            .child(format!("{first}.")),
+                                    ),
+                            )
                     })));
+                body = body
+                    .child(heading("Price history"))
+                    .child(self.chart.clone());
                 if let Some(tr) = &p.track_record {
                     body = body
                         .child(heading("Has this advice paid off here?"))
@@ -268,20 +338,6 @@ impl Render for InstrumentView {
                 if let Some(h) = &p.how {
                     body = body.child(div().mt_1().text_sm().text_color(muted).child(h.clone()));
                 }
-                let n = i.bars.len();
-                body = body.child(heading("Price history")).child(
-                    div().h(px(320.)).child(
-                        CandlestickChart::new(i.bars.clone())
-                            .x(|b| b.date.clone())
-                            .open(|b| b.open)
-                            .high(|b| b.high)
-                            .low(|b| b.low)
-                            .close(|b| b.close)
-                            .tick_margin((n / 6).max(1))
-                            .appear(false)
-                            .tooltip_value(|_, _, v| fmt::price(v).into()),
-                    ),
-                );
                 body.child(
                     Button::new("maths")
                         .label(if self.show_maths {
@@ -301,12 +357,32 @@ impl Render for InstrumentView {
                         v_flex()
                             .mt_2()
                             .gap_2()
+                            .children(p.answers.iter().map(|a| {
+                                div()
+                                    .text_sm()
+                                    .child(format!("{}: {}. {}", a.question, a.verdict, a.why))
+                            }))
                             .children(i.findings.iter().map(|f| div().text_sm().child(f.clone()))),
                     )
                 })
             }
         };
-        v_flex().max_w(px(1100.)).child(top).child(body)
+        let stale = self.stale.as_ref().map(|at| {
+            div()
+                .mt_1()
+                .text_xs()
+                .text_color(muted)
+                .child(if at.contains("couldn't") {
+                    format!("Showing the copy from {at}")
+                } else {
+                    format!("Showing the copy from {at} IST · refreshing…")
+                })
+        });
+        v_flex()
+            .max_w(px(1100.))
+            .child(top)
+            .children(stale)
+            .child(body)
     }
 }
 

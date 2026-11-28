@@ -4,7 +4,7 @@
 //! the news desk). A plain template always writes the brief; Gemini may rewrite it in better
 //! prose, but only if every number it uses is in the facts, so it can't invent a forecast.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,7 @@ const JUMPY: f64 = 1.3;
 /// Lines per section, so the brief stays a brief.
 const MAX_LINES: usize = 6;
 
-pub type Cache = std::sync::Arc<std::sync::Mutex<Option<(Instant, Value)>>>;
+pub type Cache = std::sync::Arc<std::sync::Mutex<Option<(std::time::SystemTime, Value)>>>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Section {
@@ -306,15 +306,37 @@ fn parse_sections(reply: &str) -> Option<Vec<Section>> {
         .then_some(parsed.sections)
 }
 
-pub async fn brief(State(state): State<AppState>) -> Json<Value> {
-    if let Some((at, cached)) = state.brief.lock().expect("brief lock").clone()
-        && at.elapsed() < TTL
-    {
-        return Json(cached);
+const SNAPSHOT: &str = "brief.json";
+
+/// What decides whether the wording must change: the facts without the passing headlines.
+fn facts_key(f: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut f = f.clone();
+    if let Some(o) = f.as_object_mut() {
+        o.remove("news_headlines");
     }
-    let items = crate::today::scan(&state, crate::today::universe()).await;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    f.to_string().hash(&mut h);
+    h.finish()
+}
+
+/// Builds the brief from the latest facts. The model is asked only when the facts changed
+/// since the last brief; otherwise the last wording is kept and only its time moves on.
+pub async fn refresh(state: &AppState) {
+    let items = crate::today::scan(state, crate::today::universe(), crate::today::STALE_OK).await;
     let Json(desk) = crate::desk(State(state.clone())).await;
     let f = facts(&items, &desk);
+    let key = facts_key(&f);
+    let previous = state.brief.lock().expect("brief lock").clone();
+    if let Some((_, old)) = &previous
+        && old["facts_key"].as_u64() == Some(key)
+    {
+        let mut body = old.clone();
+        body["as_of"] = serde_json::json!(chrono::Utc::now());
+        body["facts"] = f;
+        store(state, body);
+        return;
+    }
     let facts_text = f.to_string();
     let mut writer = "template".to_string();
     let mut note = None;
@@ -344,15 +366,76 @@ pub async fn brief(State(state): State<AppState>) -> Json<Value> {
             }
         }
     }
-    let body = serde_json::json!({
-        "as_of": chrono::Utc::now(),
-        "writer": writer,
-        "note": note,
-        "sections": sections,
-        "facts": f,
-    });
-    *state.brief.lock().expect("brief lock") = Some((Instant::now(), body.clone()));
-    Json(body)
+    store(
+        state,
+        serde_json::json!({
+            "as_of": chrono::Utc::now(),
+            "writer": writer,
+            "note": note,
+            "sections": sections,
+            "facts": f,
+            "facts_key": key,
+        }),
+    );
+}
+
+fn store(state: &AppState, body: Value) {
+    if let Some(dir) = &state.data_dir
+        && let Err(error) = crate::write_atomic(&dir.join(SNAPSHOT), body.to_string().as_bytes())
+    {
+        tracing::warn!(%error, "brief not saved");
+    }
+    *state.brief.lock().expect("brief lock") = Some((std::time::SystemTime::now(), body));
+}
+
+/// The last brief saved on the data volume, so a restart answers at once.
+pub fn load_snapshot(state: &AppState) {
+    let Some(dir) = &state.data_dir else { return };
+    let Ok(text) = std::fs::read_to_string(dir.join(SNAPSHOT)) else {
+        return;
+    };
+    let Ok(body) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    let at = body["as_of"]
+        .as_str()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .map_or(std::time::UNIX_EPOCH, |t| {
+            std::time::UNIX_EPOCH + Duration::from_secs(t.timestamp().max(0) as u64)
+        });
+    *state.brief.lock().expect("brief lock") = Some((at, body));
+}
+
+/// Always answers at once when a brief exists (refreshing it in the background when it is
+/// older than `TTL`); builds one only the very first time.
+pub async fn brief(State(state): State<AppState>) -> Json<Value> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static REFRESHING: AtomicBool = AtomicBool::new(false);
+    let current = state.brief.lock().expect("brief lock").clone();
+    match current {
+        Some((at, body)) => {
+            if at.elapsed().unwrap_or(Duration::MAX) > TTL
+                && !REFRESHING.swap(true, Ordering::SeqCst)
+            {
+                let state = state.clone();
+                tokio::spawn(async move {
+                    refresh(&state).await;
+                    REFRESHING.store(false, Ordering::SeqCst);
+                });
+            }
+            Json(body)
+        }
+        None => {
+            refresh(&state).await;
+            let body = state
+                .brief
+                .lock()
+                .expect("brief lock")
+                .clone()
+                .map(|(_, b)| b);
+            Json(body.unwrap_or(Value::Null))
+        }
+    }
 }
 
 #[cfg(test)]

@@ -6,20 +6,79 @@ use serde_json::Value;
 const DEFAULT_API: &str = "https://gm-api-production-911a7e90.up.railway.app";
 
 pub fn get(path: &str) -> Result<Value, String> {
+    if OFFLINE.get() {
+        return from_cache(path);
+    }
     let base = std::env::var("GM_API_URL").unwrap_or_else(|_| DEFAULT_API.into());
     let mut req = ureq::get(format!("{base}{path}"));
     // The beta token lives in Railway; the app reads it from the environment, never from disk.
     if let Ok(token) = std::env::var("GM_ACCESS_TOKEN") {
         req = req.header("Authorization", format!("Bearer {token}"));
     }
-    req.call()
+    let value: Value = req
+        .call()
         .map_err(|e| match e {
             ureq::Error::StatusCode(401) => "Not signed in: set GM_ACCESS_TOKEN.".to_string(),
             e => e.to_string(),
         })?
         .body_mut()
         .read_json()
+        .map_err(|e| e.to_string())?;
+    // Kept on disk so the next launch shows it at once (market data only, no secrets).
+    if let Some(file) = cache_file(path) {
+        let _ = std::fs::create_dir_all(file.parent().expect("cache dir"));
+        let _ = std::fs::write(&file, value.to_string());
+    }
+    Ok(value)
+}
+
+thread_local! {
+    static OFFLINE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static OLDEST: std::cell::Cell<Option<std::time::SystemTime>> = const { std::cell::Cell::new(None) };
+}
+
+fn cache_file(path: &str) -> Option<std::path::PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let home = std::env::var_os("HOME")?;
+    let base = std::env::var("GM_API_URL").unwrap_or_else(|_| DEFAULT_API.into());
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (base, path).hash(&mut h);
+    let dir = if cfg!(target_os = "macos") {
+        "Library/Caches/gm-desktop"
+    } else {
+        ".cache/gm-desktop"
+    };
+    Some(
+        std::path::Path::new(&home)
+            .join(dir)
+            .join(format!("{:016x}.json", h.finish())),
+    )
+}
+
+fn from_cache(path: &str) -> Result<Value, String> {
+    let file = cache_file(path).ok_or("no cache")?;
+    let modified = std::fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .map_err(|e| e.to_string())?;
+    OLDEST.set(Some(OLDEST.get().map_or(modified, |o| o.min(modified))));
+    serde_json::from_slice(&std::fs::read(&file).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
+}
+
+/// Runs `f` against the disk cache only: the last copy of everything it reads, with the time
+/// of its oldest part ("as of 09:41"), or None when anything is missing.
+pub fn from_disk<T>(f: impl FnOnce() -> Result<T, String>) -> Option<(T, String)> {
+    OFFLINE.set(true);
+    OLDEST.set(None);
+    let result = f();
+    OFFLINE.set(false);
+    let at = OLDEST.take()?;
+    let secs = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    // Wall-clock time in India (UTC+5:30), which is what the team reads.
+    let ist = (secs + 19_800).rem_euclid(86_400);
+    result
+        .ok()
+        .map(|v| (v, format!("{:02}:{:02}", ist / 3600, ist % 3600 / 60)))
 }
 
 fn enc(symbol: &str) -> String {

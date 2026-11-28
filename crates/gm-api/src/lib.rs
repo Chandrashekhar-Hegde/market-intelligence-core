@@ -113,7 +113,16 @@ struct AppState {
     news_weights: Arc<std::sync::RwLock<Option<gm_domain::analysis::news_reader::FittedWeights>>>,
     today: today::Cache,
     brief: brief::Cache,
+    /// The data volume (GM_DATA_DIR): snapshots of the Today list and the brief live here.
+    data_dir: Option<PathBuf>,
     access_token: Option<Arc<str>>,
+}
+
+/// Writes `bytes` to `path` via a temporary file and a rename, so a reader never sees half a file.
+fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(tmp, path)
 }
 
 /// What a live forecast needs from the daily history, fitted once per new daily close.
@@ -352,6 +361,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         rule_priors: Arc::default(),
         today: Arc::default(),
         brief: Arc::default(),
+        data_dir: config.data_dir.clone(),
         registry: Arc::new(RuleRegistry::builtin()),
         store,
         payment_provider: Arc::new(MockPaymentProvider::test_mode(
@@ -396,6 +406,9 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
             .filter(|token| !token.trim().is_empty())
             .map(Arc::from),
     };
+    // Answer at once after a restart: the last Today list and brief from the data volume.
+    today::load_snapshot(&state);
+    brief::load_snapshot(&state);
     if config.warm_today {
         today::spawn_warmer(state.clone());
     }
@@ -4005,6 +4018,39 @@ mod tests {
             1,
             "the spent key is asked once, then skipped"
         );
+    }
+
+    /// After a restart the last brief is served from the data volume at once, without a rescan.
+    #[tokio::test]
+    async fn a_saved_brief_is_served_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("gm-brief-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let saved = serde_json::json!({
+            "as_of": chrono::Utc::now(),
+            "writer": "template",
+            "note": null,
+            "sections": [{ "title": "Do now", "bullets": ["Saved before the restart."] }],
+            "facts_key": 1,
+        });
+        std::fs::write(dir.join("brief.json"), saved.to_string()).unwrap();
+        let app = build_app(ApiConfig {
+            // No Yahoo at all: answering must not need a scan.
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let started = std::time::Instant::now();
+        let (status, body) = get_json(app, "/api/v1/brief").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["sections"][0]["bullets"][0],
+            "Saved before the restart."
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     async fn llm_news_app(fail: bool) -> Router {

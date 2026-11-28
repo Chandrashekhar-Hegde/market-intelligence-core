@@ -52,7 +52,6 @@ import {
   toCandles,
 } from "./marketData";
 import { AnalysisPanels } from "./Analysis";
-import { ModularLayout } from "./Modular";
 import {
   closeRangeToday,
   openToCloseVol,
@@ -124,246 +123,177 @@ export function Markets() {
         </div>
       </header>
 
-      <ModularLayout
-        page="markets"
-        modules={[
-          {
-            id: "watchlist",
-            title: "Watchlist",
-            node: (
+      <>
+        <>
+          <Watchlist ticks={ticks} selected={symbol} onPick={setSymbol} />
+        </>
+        <>
+          <section
+            className="panel markets-search-panel"
+            aria-labelledby="search-heading"
+          >
+            <h3 id="search-heading" className="visually-hidden">
+              Find an instrument
+            </h3>
+            <InstrumentSearch onPick={setSymbol} />
+          </section>
+        </>
+        <>
+          <section
+            className="panel quote-panel"
+            aria-labelledby="quote-heading"
+            aria-live="polite"
+          >
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">{symbol}</p>
+                <h3 id="quote-heading">{name}</h3>
+              </div>
+              <span
+                className={`status-chip tone-${toneFor(state.kind)}`}
+                data-testid="live-state"
+              >
+                {state.label}
+              </span>
+            </div>
+            {quote.error ? (
+              <p className="error-state" role="alert">
+                {describeApiError(quote.error)}
+              </p>
+            ) : (
               <>
-                <Watchlist ticks={ticks} selected={symbol} onPick={setSymbol} />
-              </>
-            ),
-          },
-          {
-            id: "search",
-            title: "Search",
-            node: (
-              <>
-                <section
-                  className="panel markets-search-panel"
-                  aria-labelledby="search-heading"
-                >
-                  <h3 id="search-heading" className="visually-hidden">
-                    Find an instrument
-                  </h3>
-                  <InstrumentSearch onPick={setSymbol} />
-                </section>
-              </>
-            ),
-          },
-          {
-            id: "quote",
-            title: "Price now",
-            node: (
-              <>
-                <section
-                  className="panel quote-panel"
-                  aria-labelledby="quote-heading"
-                  aria-live="polite"
-                >
-                  <div className="section-heading">
-                    <div>
-                      <p className="eyebrow">{symbol}</p>
-                      <h3 id="quote-heading">{name}</h3>
-                    </div>
-                    <span
-                      className={`status-chip tone-${toneFor(state.kind)}`}
-                      data-testid="live-state"
-                    >
-                      {state.label}
-                    </span>
-                  </div>
-                  {quote.error ? (
-                    <p className="error-state" role="alert">
-                      {describeApiError(quote.error)}
-                    </p>
-                  ) : (
-                    <>
-                      <p className="quote-price" data-testid="quote-price">
-                        {formatPrice(price, currency)}
-                        {change ? (
-                          <ChangeBadge
-                            change={change.change}
-                            pct={change.pct}
-                          />
-                        ) : null}
-                      </p>
-                      <p className="quiet-copy">{state.detail}</p>
-                      {tick &&
-                      (tick.day_low !== null || tick.day_high !== null) ? (
-                        <p className="quiet-copy">
-                          Today’s range {formatPrice(tick.day_low, currency)} –{" "}
-                          {formatPrice(tick.day_high, currency)}
-                          {tick.day_volume
-                            ? ` · traded ${formatCompact(tick.day_volume)}`
-                            : ""}
-                        </p>
-                      ) : meta?.day_volume ? (
-                        <p className="quiet-copy">
-                          Traded {formatCompact(meta.day_volume)} in the latest
-                          session
-                        </p>
-                      ) : null}
-                      <LiveOutlook
-                        symbol={symbol}
-                        price={price}
-                        currency={currency}
-                        marketOpen={meta?.market_open ?? false}
-                        volumeToday={
-                          tick?.day_volume ?? meta?.day_volume ?? null
-                        }
-                        bars={bars.data}
-                        now={now}
-                      />
-                      {quote.data ? (
-                        <p className="quiet-copy mono">
-                          {meta?.exchange ?? "exchange unknown"} ·{" "}
-                          {quote.data.source} · fetched{" "}
-                          {formatClock(quote.data.fetched_at)}
-                        </p>
-                      ) : null}
-                    </>
-                  )}
-                </section>
-              </>
-            ),
-          },
-          {
-            id: "chart",
-            title: "Chart",
-            node: (
-              <>
-                <section
-                  className="panel chart-panel"
-                  aria-labelledby="history-heading"
-                >
-                  <div className="section-heading">
-                    <div>
-                      <p className="eyebrow">
-                        {isIntraday(range)
-                          ? "Minute by minute · moves with live prices"
-                          : "Daily candles · split-adjusted"}
-                      </p>
-                      <h3 id="history-heading">
-                        {range === "1d" ? "Today" : "Price history"}
-                      </h3>
-                    </div>
-                    <div
-                      className="range-picker"
-                      role="group"
-                      aria-label="Range"
-                    >
-                      {CHART_RANGES.map((option) => (
-                        <button
-                          key={option}
-                          type="button"
-                          className="ghost-button"
-                          aria-pressed={option === range}
-                          onClick={() => setRange(option)}
-                        >
-                          {RANGE_LABEL[option]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {isIntraday(range) ? (
-                    <IntradayPanel
-                      symbol={symbol}
-                      range={range}
-                      tick={tick}
-                      name={name}
-                    />
-                  ) : bars.error ? (
-                    <p className="error-state" role="alert">
-                      {describeApiError(bars.error)}
-                    </p>
-                  ) : bars.data ? (
-                    <>
-                      <CandleChart
-                        bars={bars.data}
-                        tick={tick}
-                        label={`${name} daily candles, ${bars.data.chart.bars.length} sessions`}
-                      />
-                      <p className="quiet-copy mono">
-                        {bars.data.chart.bars.length} sessions ·{" "}
-                        {bars.data.chart.source} · fetched{" "}
-                        {formatClock(bars.data.chart.fetched_at)}
-                        {bars.data.chart.dropped_partial_bar
-                          ? " · today’s forming bar excluded from history"
-                          : ""}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="empty-state">Loading history…</p>
-                  )}
-                </section>
-
-                {bars.error && isIntraday(range) ? (
-                  <section className="panel" aria-label="Daily history">
-                    <p className="error-state" role="alert">
-                      Daily history: {describeApiError(bars.error)}
-                    </p>
-                  </section>
+                <p className="quote-price" data-testid="quote-price">
+                  {formatPrice(price, currency)}
+                  {change ? (
+                    <ChangeBadge change={change.change} pct={change.pct} />
+                  ) : null}
+                </p>
+                <p className="quiet-copy">{state.detail}</p>
+                {tick && (tick.day_low !== null || tick.day_high !== null) ? (
+                  <p className="quiet-copy">
+                    Today’s range {formatPrice(tick.day_low, currency)} –{" "}
+                    {formatPrice(tick.day_high, currency)}
+                    {tick.day_volume
+                      ? ` · traded ${formatCompact(tick.day_volume)}`
+                      : ""}
+                  </p>
+                ) : meta?.day_volume ? (
+                  <p className="quiet-copy">
+                    Traded {formatCompact(meta.day_volume)} in the latest
+                    session
+                  </p>
+                ) : null}
+                <LiveOutlook
+                  symbol={symbol}
+                  price={price}
+                  currency={currency}
+                  marketOpen={meta?.market_open ?? false}
+                  volumeToday={tick?.day_volume ?? meta?.day_volume ?? null}
+                  bars={bars.data}
+                  now={now}
+                />
+                {quote.data ? (
+                  <p className="quiet-copy mono">
+                    {meta?.exchange ?? "exchange unknown"} · {quote.data.source}{" "}
+                    · fetched {formatClock(quote.data.fetched_at)}
+                  </p>
                 ) : null}
               </>
-            ),
-          },
-          {
-            id: "analysis",
-            title: "Advice and analysis",
-            node: (
+            )}
+          </section>
+        </>
+        <>
+          <section
+            className="panel chart-panel"
+            aria-labelledby="history-heading"
+          >
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">
+                  {isIntraday(range)
+                    ? "Minute by minute · moves with live prices"
+                    : "Daily candles · split-adjusted"}
+                </p>
+                <h3 id="history-heading">
+                  {range === "1d" ? "Today" : "Price history"}
+                </h3>
+              </div>
+              <div className="range-picker" role="group" aria-label="Range">
+                {CHART_RANGES.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    className="ghost-button"
+                    aria-pressed={option === range}
+                    onClick={() => setRange(option)}
+                  >
+                    {RANGE_LABEL[option]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {isIntraday(range) ? (
+              <IntradayPanel
+                symbol={symbol}
+                range={range}
+                tick={tick}
+                name={name}
+              />
+            ) : bars.error ? (
+              <p className="error-state" role="alert">
+                {describeApiError(bars.error)}
+              </p>
+            ) : bars.data ? (
               <>
-                <AnalysisPanels
-                  symbol={symbol}
-                  history={bars.data?.chart.bars}
-                  livePrice={tick ? price : null}
-                  extraMaths={
-                    bars.data ? (
-                      <>
-                        <QualityPanel
-                          report={bars.data.quality}
-                          calendar={bars.data.calendar_reference}
-                        />
-                        <CorporateActionsPanel bars={bars.data} />
-                      </>
-                    ) : null
-                  }
+                <CandleChart
+                  bars={bars.data}
+                  tick={tick}
+                  label={`${name} daily candles, ${bars.data.chart.bars.length} sessions`}
                 />
+                <p className="quiet-copy mono">
+                  {bars.data.chart.bars.length} sessions ·{" "}
+                  {bars.data.chart.source} · fetched{" "}
+                  {formatClock(bars.data.chart.fetched_at)}
+                  {bars.data.chart.dropped_partial_bar
+                    ? " · today’s forming bar excluded from history"
+                    : ""}
+                </p>
               </>
-            ),
-          },
-          {
-            id: "news",
-            title: "News",
-            node: (
-              <>
-                <NewsPanel symbol={symbol} />
-              </>
-            ),
-          },
-          {
-            id: "tradingview",
-            title: "TradingView",
-            node: (
-              <>
-                <section
-                  className="panel chart-panel"
-                  aria-labelledby="tv-heading"
-                >
-                  <h3 id="tv-heading" className="visually-hidden">
-                    TradingView chart
-                  </h3>
-                  <TradingViewWidget
-                    tvSymbol={meta?.tradingview_symbol ?? null}
+            ) : (
+              <p className="empty-state">Loading history…</p>
+            )}
+          </section>
+
+          {bars.error && isIntraday(range) ? (
+            <section className="panel" aria-label="Daily history">
+              <p className="error-state" role="alert">
+                Daily history: {describeApiError(bars.error)}
+              </p>
+            </section>
+          ) : null}
+        </>
+        <>
+          <AnalysisPanels
+            symbol={symbol}
+            history={bars.data?.chart.bars}
+            livePrice={tick ? price : null}
+            extraMaths={
+              bars.data ? (
+                <>
+                  <QualityPanel
+                    report={bars.data.quality}
+                    calendar={bars.data.calendar_reference}
                   />
-                </section>
-              </>
-            ),
-          },
-        ]}
-      />
+                  <CorporateActionsPanel bars={bars.data} />
+                </>
+              ) : null
+            }
+          />
+        </>
+        <>
+          <NewsPanel symbol={symbol} />
+        </>
+      </>
     </>
   );
 }
@@ -1186,65 +1116,6 @@ function CorporateActionsPanel({ bars }: { bars: BarsResponse }) {
         returns.
       </p>
     </section>
-  );
-}
-
-const TRADINGVIEW_SCRIPT =
-  "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
-
-function TradingViewWidget({ tvSymbol }: { tvSymbol: string | null }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!open || !container || !tvSymbol || isDomTest) return undefined;
-    const widget = document.createElement("div");
-    widget.className = "tradingview-widget-container__widget";
-    const script = document.createElement("script");
-    script.src = TRADINGVIEW_SCRIPT;
-    script.async = true;
-    script.textContent = JSON.stringify({
-      symbol: tvSymbol,
-      interval: "5",
-      timezone: "Asia/Kolkata",
-      theme: "light",
-      style: "1",
-      locale: "en",
-      allow_symbol_change: false,
-      autosize: true,
-      support_host: "https://www.tradingview.com",
-    });
-    container.replaceChildren(widget, script);
-    return () => container.replaceChildren();
-  }, [open, tvSymbol]);
-
-  return (
-    <details
-      className="tradingview"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>
-        TradingView live chart{" "}
-        {tvSymbol ? `(${tvSymbol})` : "(not available for this symbol)"}
-      </summary>
-      <div
-        className="tradingview-widget-container"
-        ref={containerRef}
-        data-testid="tradingview"
-      />
-      <p className="quiet-copy">
-        Chart and data by{" "}
-        <a
-          href="https://www.tradingview.com/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          TradingView
-        </a>
-        , streamed to your browser only. It is not used in this app’s analysis.
-      </p>
-    </details>
   );
 }
 

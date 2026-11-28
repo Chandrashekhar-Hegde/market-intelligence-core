@@ -249,7 +249,12 @@ b = json.load(open(sys.argv[1]))
 titles = [s["title"] for s in b["sections"]]
 assert titles == ["Do now", "Invest in (3+ years)", "Flagged / going bad", "Get out now / get in now", "1 day · 3 days · day trading"], titles
 assert all(s["bullets"] for s in b["sections"]), b["sections"]
-print(f"  brief: written by {b['writer']}{' (' + b['note'] + ')' if b.get('note') else ''}; do now: {b['sections'][0]['bullets'][0][:80]}")
+import time, urllib.request, os
+req = urllib.request.Request(os.environ["BASE_URL"] + "/api/v1/brief", headers={"Authorization": "Bearer " + os.environ.get("GM_ACCESS_TOKEN", "")})
+t0 = time.time(); urllib.request.urlopen(req, timeout=30).read(); took = time.time() - t0
+# Served from the cache (and the data volume after a restart): never a rebuild on the request.
+assert took < 2.0, f"brief took {took:.1f}s"
+print(f"  brief: served in {took:.2f}s; written by {b['writer']}{' (' + b['note'] + ')' if b.get('note') else ''}; do now: {b['sections'][0]['bullets'][0][:80]}")
 PY
 
   # Calibration run: reports whether it is recording, and if so what it holds.
