@@ -178,3 +178,38 @@ and AI agents can collaborate.
 - **CODEOWNERS** moved to `@Chandrashekhar-Hegde` (`@llMr-Sweetll` was the old username).
   Discussions are enabled, and `main` is protected for everyone: PR plus green CI, no
   force-push.
+
+## 27–28 Nov: Phases 0.9–0.11, actions that mean something (PRs #144–#156)
+
+The owner said the app said "Hold" everywhere and predictions were often wrong. Tests showed why:
+direction forecasts were no better than always guessing "up" (25,000+ forecasts on the NIFTY 50),
+while ranges held about 90 times in 100. So the app now speaks in ranges and chances after costs,
+never a bare Hold. Gemini reads the news in production (two free keys, a queue, honest error
+text); a daily brief is worded by Gemini only when every number in it traces back to the facts.
+A native GPUI desktop app became the main UI. Unrecorded stock splits (TECHM, TRENT) produced
+false "trim" advice until a split detector removed them.
+
+## 28 Nov: Phase 0.12, money in and money out (PRs #157–#162)
+
+- **What the research found:** on NSE bhavcopy 2016–2026, open-to-close day trading loses about
+  0.17% a trade after costs. The gap reversal is real but fades after costs and since 2022. News
+  doesn't move the next day. Spreading ₹10,000 over 10 stocks for 3 days made a profit only 17
+  times in 100, because of the per-stock charges. Merton jump-diffusion ties the simple method at
+  3 months but is better calibrated, so it gives that range. Across the whole NSE, 12-1 month
+  momentum beat the market by 0.67% a month after costs, but with a 63-in-100 chance of being
+  real after allowing for the ideas tried: shown as a lean.
+- **What shipped:** interactive charts and instant cached screens; P&L after costs at 1 day–3
+  months; the "Is the maths real?" scoreboard; the probability mountain; every NSE stock and ETF
+  and every mutual fund, screened; the time-bound planner.
+- **Process:** a force-push of a rebased branch was refused by the agent's safety check; the old
+  branch copy was merged in instead (same content, one extra merge commit).
+
+## 29 Nov: Phase 0.13 planned, one GPUI app
+
+The owner asked for one UI on desktop and web, built on Longbridge's GPUI Kit, with proper app
+chrome, light/dark everywhere, and the futures chart back. GPUI Kit 0.11 compiles to WebAssembly,
+but its guide calls web support "showcase only", so the plan starts with a proof run (#166) with
+pass/fail criteria. The seed of 42 is explained (it keeps answers reproducible; the inputs make
+them current) and will be replaced by a seed derived from the data (#172). Open checks from 0.12:
+the planner replay (#163) and the NSE-hours checks (#164).
+
