@@ -115,6 +115,13 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63 in 100 |
 | `MAX_VOL` | 60% a year | Judgement | A 1-in-20 bad day then costs about 6% of the holding, over three times the NIFTY 50's |
 
+## Planner (`planner.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `PATHS` | 10,000 | Convention | Futures simulated per option |
+| `BLOCK` | 5 days | Convention | Bootstrap blocks of a week keep day-to-day dependence (Politis & Romano 1994) |
+| `DAYS_A_YEAR` | 250 | Market fact | Trading days a year, for a cash-like fund's accrual |
+
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
