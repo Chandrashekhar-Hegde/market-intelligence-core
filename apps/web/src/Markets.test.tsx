@@ -1003,35 +1003,41 @@ describe("Markets view", () => {
     expect(await screen.findByTestId("candle-count")).toHaveTextContent("4");
   });
 
-  test("a live tick recalculates the forecast fan from the live price", async () => {
-    const fetchMock = mockApi({
-      "/api/v1/projection": (url) => {
-        const a = analysis();
-        return Response.json({
-          symbol: url.searchParams.get("symbol"),
-          price: Number(url.searchParams.get("price")),
-          last_close: 25349.65,
-          last_date: "2026-11-24",
-          computed_at: "2026-11-25T05:30:00Z",
-          projections: a.report.projections,
-        });
-      },
+  test("profit or loss after costs is shown for each holding period", async () => {
+    const pct = (f: (i: number) => number) =>
+      Array.from({ length: 101 }, (_, i) => f(i));
+    mockApi({
+      "/api/v1/analyze": () =>
+        Response.json({
+          ...analysis(),
+          plain: {
+            action: "keep",
+            headline: "Keep it all.",
+            answers: [],
+            ranges: [
+              {
+                horizon_days: 3,
+                label: "3 days",
+                returns: [],
+                held: 0.9,
+                n_tested: 100,
+                n_stretches: 2000,
+                percentiles: pct((i) => (i - 50) / 1000),
+                dip_percentiles: pct((i) => -(100 - i) / 2000),
+              },
+            ],
+            direction: null,
+            how: "Worked out from every 3-day stretch.",
+            track_record: null,
+          },
+        }),
     });
     renderMarkets();
-    await screen.findByTestId("meaning-cards");
-    expect(screen.queryByTestId("live-forecast")).not.toBeInTheDocument();
-    FakeEventSource.instances
-      .at(-1)!
-      .emit("tick", tick({ tick_time: new Date().toISOString() }));
-    expect(await screen.findByTestId("live-forecast")).toHaveTextContent(
-      "Live: recalculated from ₹25,410.50 at 11:00:00 am IST (last close ₹25,349.65)",
-    );
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "/api/v1/projection?symbol=%5ENSEI&price=25410.5",
-      ),
-      expect.anything(),
-    );
+    const rows = await screen.findByTestId("pnl-rows");
+    // ₹25 delivery costs + ₹15.93 DP charge on ₹10,000.
+    expect(rows).toHaveTextContent("3 days");
+    expect(rows).toHaveTextContent("costs ₹41");
+    expect(rows).toHaveTextContent("held 90 in 100");
   });
 
   test("ticks for other symbols are ignored", async () => {
@@ -1237,7 +1243,6 @@ describe("analysis panels", () => {
 
     const findings = await screen.findByTestId("findings");
     expect(findings).toHaveTextContent("No evidence of predictability");
-    expect(screen.getByTestId("fan-days")).toHaveTextContent("63");
     // The model validation rates best leads (GARCH-t earns its place here); the others are one click away.
     expect(
       screen.getByRole("button", { name: "GARCH-t · leads" }),

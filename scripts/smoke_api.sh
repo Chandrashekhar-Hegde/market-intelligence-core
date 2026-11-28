@@ -320,7 +320,7 @@ assert v and v["n_forecasts"] > 500 and len(v["models"]) == 3, v and v["n_foreca
 assert all(len(p["typical_path"]) == 63 for p in report["projections"])
 garch_earns = any(m["model"] == "garch_t" and m["verdict"].startswith("Earns") for m in v["models"])
 assert report["lead_model"] == ("garch_t" if garch_earns else "bootstrap"), report["lead_model"]
-assert [c["horizon_days"] for c in v["chance_of_gain"]] == [5, 21, 63], v["chance_of_gain"]
+assert [c["horizon_days"] for c in v["chance_of_gain"]] == [1, 3, 5, 21, 63], v["chance_of_gain"]
 tr = report["track_record"]
 assert tr and len(tr["episodes"]) == 3, tr and tr["episodes"]
 # The holder rule never holds more than fully invested, so its worst fall is no deeper than holding's.
@@ -335,7 +335,8 @@ assert lr[1]["drift_from"] == expected_from, (symbol, lr[1]["drift_from"])
 # The range from past stretches has been tested on past dates; plain words never say a bare "Hold".
 assert all(0.6 < c["range_held"] <= 1.0 and c["range_now"][0] < c["range_now"][4] for c in v["chance_of_gain"]), v["chance_of_gain"]
 pl = payload["plain"]
-assert len(pl["answers"]) == 3 and pl["headline"].strip().lower() != "hold" and len(pl["ranges"]) == 3, pl
+assert len(pl["answers"]) == 3 and pl["headline"].strip().lower() != "hold" and len(pl["ranges"]) == 5, pl
+assert all(len(r["percentiles"]) == 101 and len(r["dip_percentiles"]) == 101 for r in pl["ranges"]), "percentiles"
 print(f"  {symbol}: {pl['headline']}")
 c = v["chance_of_gain"][-1]
 print(f"  {symbol}: leads {report['lead_model']}; 3-month gain said {c['mean_forecast']:.0%}, rose {c['realised']:.0%} over {c['n']} checks, skill vs coin {c['skill_vs_coin']:+.2f} (p={c['vs_coin']['p_value']:.2f})")

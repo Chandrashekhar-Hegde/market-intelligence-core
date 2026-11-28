@@ -43,13 +43,11 @@ test("search, pick an instrument, and see quote, charts and quality", async ({
   await expect(page.getByText(/60 sessions/).first()).toBeVisible();
   await expect(page.getByText(/Dividend ₹5\.50/)).toBeVisible();
 
-  // Analysis of the picked listing: findings, forecast fan, risk, auto benchmark.
+  // Analysis of the picked listing: findings, risk, auto benchmark (the fan chart is gone: the
+  // profit-or-loss rows replace it).
   await expect(page.getByTestId("findings")).toContainText(
     "No evidence of predictability",
   );
-  await expect(
-    page.getByTestId("fan-chart").locator("canvas").first(),
-  ).toBeVisible();
   await expect(page.getByTestId("var-table")).toContainText("2.90%");
   await expect(
     page.getByRole("heading", { name: "Against NIFTY 50 (^NSEI)" }),
