@@ -239,7 +239,8 @@ including its Definition of Done.
 The design behind the queue is in [docs/plans/](docs/plans/README.md). Commit a plan there
 *before* starting significant new work.
 
-Snapshot (2026-11-27):
-- **Shipped:** 0.1–0.10 (0.9: real actions, Gemini, calibrated news, graded rules, constants register; 0.10: track record, short horizons, day-trading evidence, fitted close range).
-- **Ready now:** #45, #71, #64, #91, #9, #94, #67.
+Snapshot (2026-11-29):
+- **Shipped:** 0.1–0.12 (0.11: Gemini, plain actions, native desktop app, daily brief; 0.12: interactive charts, cached screens, P&L after costs, "Is the maths real?", Merton 3-month range, probability mountain, whole NSE + mutual funds with a momentum lean, the planner).
+- **Next (0.13, UI first):** #166 wasm proof run → #167 chrome → #168 theme → #169 futures chart (with #172 seed) → #170 parity → #171 retire React. Also ready: #164 NSE-hours checks, #163 planner replay, #173 constants, #45 (rest), #71, #64, #91, #9, #67.
+- **After the UI:** #174 warnings (0.14), #175 horizon diversification (0.15), #176 investor formulas (0.16).
 - **Waiting on owner decisions:** #80 (Postgres cost), #83, #85, #89, #109 (GDELT from Railway), #121 (Claude news reader: key).

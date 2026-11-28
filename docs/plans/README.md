@@ -15,6 +15,9 @@ explain the *why* and the *order*.
 | [Phase 0.8: today's actions, every asset, news desk, live probabilities, modular UI](phase-0.8.md) | 2026-11-27 | Done | #130–#137 |
 | [Phase 0.9: actions that mean something, numbers from data, Gemini](phase-0.9.md) | 2026-11-27 | Done | #144–#150 |
 | [Phase 0.10: does the advice pay, at every holding period?](phase-0.10.md) | 2026-11-28 | Done | this PR |
+| [Phase 0.11: readable actions, Gemini, short horizons, native desktop app](phase-0.11.md) | 2026-11-28 | Done | #153–#156 |
+| [Phase 0.12: interactive UI, P&L after costs, is the maths real, whole exchange, planner](phase-0.12.md) | 2026-11-28 | Done (replay and live checks open: #163, #164) | #157–#162 |
+| [Phase 0.13: one GPUI app for desktop and web](phase-0.13.md) | 2026-11-29 | Approved | #165–#173 |
 | [Phase 1: real events and fundamentals](phase-1-events-and-fundamentals.md) | 2026-11-25 | Planned | #64, #67, #80–#88, #13, #17, #65, #66 |
 | [Phase 2: portfolio, accounts, broker data](phase-2-portfolio.md) | 2026-11-25 | Planned | #91–#93, #89, #90, #18, #68, #69, #70 |
 
