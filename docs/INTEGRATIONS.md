@@ -75,6 +75,42 @@ include:
 
 The current paper execution provider rejects live orders by construction.
 
+### NSE archive files and feeds (terms, and the owner's decision)
+
+We use the daily files on `nsearchives.nseindia.com`:
+- the bhavcopy and the full file with delivery;
+- the listing file;
+- since 30 Nov 2026, NSE's RSS feeds of company announcements, board meetings and corporate
+  actions.
+
+NSE's [Terms of Use](https://www.nseindia.com/nse-terms-of-use) say: "User is prohibited to
+conduct any systematic or automated data collection activities (including scraping, data mining,
+data extraction and data harvesting) on or in relation to our Website / Mobile Application."
+
+On 30 Nov 2026 the owner accepted that risk. The tool is internal and for their own use, and is
+not distributed. We keep the downloads polite:
+- one file at a time;
+- past files fetched once;
+- feeds read at most once a minute in market hours.
+
+The website's JSON API is still not used. Revisit this before anyone outside the owner uses the
+tool. The licensed routes are NSE Data & Analytics, or a broker API.
+
+### News feeds (RSS)
+
+Headlines and links only; we never fetch or store article bodies.
+- **Publishers:** ET (markets, stocks), Mint (markets, companies), Business Standard (markets,
+  companies), BusinessLine (markets, companies), NDTV Profit, CNBC-TV18, CNBC and Bloomberg.
+- **NSE:** the three feeds above.
+- **Google News:** three topic searches.
+
+Refresh: feeds are read again after 55 s and Google after 170 s. In NSE hours (weekdays 09:00–16:00
+IST) the server reads them every minute; otherwise every 30 minutes.
+
+Not used:
+- **Moneycontrol and Zee Business:** answered 403 to automated clients on 30 Nov 2026.
+- **Financial Express:** offers no market feed.
+
 ## Error Handling
 
 Adapters must classify errors:

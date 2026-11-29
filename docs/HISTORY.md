@@ -361,3 +361,20 @@ The owner found that changing the futures period made the whole page jump and sn
   the new.
 - **Addresses:** the web app had none, so a reload always opened Today and Back left the app.
   Each screen now has one (`#/plan`, `#/instrument/RELIANCE.NS`), checked in Chromium and WebKit.
+
+## 30 Nov (before the open): news as it breaks
+
+The owner asked for news as it breaks ("even a second counts") with Gemini reading all of it.
+- **Before:** the desk had 9 sources. Feeds were read again only after 10 minutes, the server
+  recorded every 30 minutes, and the app fetched the desk once and never again.
+- **Crowding:** 143 of the desk's 150 stories were Google News, because its overnight US stories
+  were the newest.
+- **Now:**
+  - 18 sources: six new publisher feeds, plus NSE's own announcements, board meetings and
+    corporate actions;
+  - every source gets its turn before the 150-story cut;
+  - every minute in NSE hours: the server reads the feeds, Gemini reads the new headlines, and
+    the app refreshes the desk and the markets home;
+  - each story shows how long ago it was published.
+- **Company news:** a company's NSE filings appear in its own news list.
+- **Kept on screen:** a failed refresh keeps what was showing.

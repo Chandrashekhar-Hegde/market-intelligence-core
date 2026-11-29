@@ -446,6 +446,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
     if let Some(rec) = state.recorder.clone() {
         let state = state.clone();
         tokio::spawn(async move {
+            let mut refitted: Option<std::time::Instant> = None;
             loop {
                 let (_, stories) = desk_stories(&state).await;
                 // Keep the model's readings warm for the desk and company news.
@@ -488,19 +489,26 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
                 }
                 // After the NSE close, keep today's 1-minute bars for the NIFTY 50 and NIFTY.
                 keep_intraday(&state, &rec).await;
-                // Refit the news weights on everything recorded so far.
-                match calibrate(&state, Arc::clone(&rec), ReaderChoice::Best).await {
-                    Ok((_, weights)) => {
-                        tracing::info!(
-                            events = weights.n_events,
-                            voting_kinds = weights.per_kind.len(),
-                            "news weights refitted"
-                        );
-                        *state.news_weights.write().expect("weights lock") = Some(weights);
+                // Refit the news weights on everything recorded so far (every half hour: the
+                // refit reads the whole recording).
+                if refitted.is_none_or(|t| t.elapsed() >= RECORD_EVERY) {
+                    refitted = Some(std::time::Instant::now());
+                    match calibrate(&state, Arc::clone(&rec), ReaderChoice::Best).await {
+                        Ok((_, weights)) => {
+                            tracing::info!(
+                                events = weights.n_events,
+                                voting_kinds = weights.per_kind.len(),
+                                "news weights refitted"
+                            );
+                            *state.news_weights.write().expect("weights lock") = Some(weights);
+                        }
+                        Err(error) => tracing::warn!(error = ?error, "news weights not refitted"),
                     }
-                    Err(error) => tracing::warn!(error = ?error, "news weights not refitted"),
                 }
-                tokio::time::sleep(RECORD_EVERY).await;
+                // Every minute while NSE trades (headlines reach the desk and the model within
+                // about a minute), every half hour otherwise.
+                let live = nse_hours(chrono::Utc::now());
+                tokio::time::sleep(if live { LIVE_EVERY } else { RECORD_EVERY }).await;
             }
         });
     }
@@ -1786,6 +1794,18 @@ const DESK_MAX: usize = 150;
 /// and the resulting lean per asset (uncalibrated; shown as a lean, never as a call).
 /// How often the news recorder reads the desk sources.
 const RECORD_EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// How often the desk sources are read while NSE trades.
+const LIVE_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Weekdays 09:00–16:00 IST: NSE's session (09:15–15:30) with its pre-open and the first
+/// half hour after the close, when results and filings land. Holidays count as trading days;
+/// polling a quiet feed once a minute costs little.
+fn nse_hours(now: chrono::DateTime<chrono::Utc>) -> bool {
+    use chrono::{Datelike, Timelike, Weekday};
+    let ist = now + chrono::Duration::minutes(330);
+    let minute = ist.hour() * 60 + ist.minute();
+    !matches!(ist.weekday(), Weekday::Sat | Weekday::Sun) && (9 * 60..16 * 60).contains(&minute)
+}
 
 /// Every desk source at once (each with its outcome), stories newest first, one per title.
 async fn desk_stories(
@@ -2116,7 +2136,8 @@ async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
         .min(chrono::Utc::now());
     let hours = |s: &Story| (now - s.seen_at).num_seconds() as f64 / 3600.0;
     stories.retain(|s| hours(s) <= DESK_HOURS);
-    stories.truncate(DESK_MAX);
+    // Each source in turn, so Google News's hundreds can't crowd out the publishers and NSE.
+    let stories = gm_integrations::news::fair_mix(stories, DESK_MAX);
     // The model's market readings where it has read the headline (queued otherwise); the
     // keyword reader for the rest.
     let titles: Vec<String> = stories.iter().map(|s| s.title.clone()).collect();
@@ -3973,6 +3994,8 @@ mod tests {
     const CNBC_RSS: &str = include_str!("../../gm-integrations/tests/fixtures/cnbc_top.xml");
     const BLOOMBERG_RSS: &str =
         include_str!("../../gm-integrations/tests/fixtures/bloomberg_markets.xml");
+    const NSE_RSS: &str =
+        include_str!("../../gm-integrations/tests/fixtures/nse_corporate_action.xml");
 
     /// Google News and the publisher feeds from recordings; `google_down` answers an HTML page.
     async fn news_stub(google_down: bool) -> String {
@@ -3990,7 +4013,21 @@ mod tests {
             .route("/bs.xml", get(|| async { BS_RSS }))
             .route("/businessline.xml", get(|| async { BUSINESSLINE_RSS }))
             .route("/cnbc.xml", get(|| async { CNBC_RSS }))
-            .route("/bloomberg.xml", get(|| async { BLOOMBERG_RSS }));
+            .route("/bloomberg.xml", get(|| async { BLOOMBERG_RSS }))
+            // Recordings from the same days as the others (the 30 Nov NDTV and CNBC-TV18
+            // recordings are parsed in gm-integrations), so the 36-hour window keeps them all.
+            .route("/ndtvprofit.xml", get(|| async { CNBC_RSS }))
+            .route("/cnbctv18.xml", get(|| async { BLOOMBERG_RSS }))
+            .route("/et_stocks.xml", get(|| async { ET_RSS }))
+            .route("/mint_companies.xml", get(|| async { MINT_RSS }))
+            .route("/bs_companies.xml", get(|| async { BS_RSS }))
+            .route(
+                "/businessline_companies.xml",
+                get(|| async { BUSINESSLINE_RSS }),
+            )
+            .route("/nse_announcements.xml", get(|| async { NSE_RSS }))
+            .route("/nse_board_meetings.xml", get(|| async { NSE_RSS }))
+            .route("/nse_corporate_action.xml", get(|| async { NSE_RSS }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
@@ -4124,13 +4161,24 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn the_desk_polls_every_minute_only_while_nse_trades() {
+        let at = |s: &str| s.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+        // Monday 30 Nov 2026 in IST: 08:59, 09:00, 15:59, 16:00; then Sunday at noon.
+        assert!(!nse_hours(at("2026-11-30T03:29:00Z")));
+        assert!(nse_hours(at("2026-11-30T03:30:00Z")));
+        assert!(nse_hours(at("2026-11-30T10:29:00Z")));
+        assert!(!nse_hours(at("2026-11-30T10:30:00Z")));
+        assert!(!nse_hours(at("2026-11-29T06:30:00Z")));
+    }
+
     #[tokio::test]
     async fn desk_reads_market_news_into_asset_leans() {
         let (status, body) = get_json(news_app(false, true).await, "/api/v1/desk").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let sources = body["sources"].as_array().unwrap();
-        // Six publisher feeds and three topic searches, each reported.
-        assert_eq!(sources.len(), 9, "{sources:?}");
+        // Fifteen publisher and NSE feeds and three topic searches, each reported.
+        assert_eq!(sources.len(), 18, "{sources:?}");
         assert!(sources.iter().all(|s| s["ok"] == true), "{sources:?}");
         let stories = body["stories"].as_array().unwrap();
         assert!(
