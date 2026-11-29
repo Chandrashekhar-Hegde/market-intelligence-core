@@ -156,11 +156,58 @@ impl Render for ScreenPanel {
     }
 }
 
+/// The web address for a screen: `#/plan`, or `#/instrument/RELIANCE.NS` with its symbol.
+#[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
+pub fn route(screen: Screen, symbol: Option<&str>) -> String {
+    match symbol {
+        Some(s) if screen == Screen::Instrument => format!("#/instrument/{s}"),
+        _ => format!("#/{}", screen.name()),
+    }
+}
+
+/// The screen (and symbol) a web address names; None for an address that names no screen.
+#[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
+pub fn parse_route(hash: &str) -> Option<(Screen, Option<String>)> {
+    let path = hash.trim_start_matches('#').trim_start_matches('/');
+    let (name, rest) = path.split_once('/').unwrap_or((path, ""));
+    let screen = Screen::from_name(name)?;
+    let symbol = (screen == Screen::Instrument && !rest.is_empty()).then(|| percent_decode(rest));
+    Some((screen, symbol))
+}
+
+/// Undoes a browser's %XX escapes in an address (symbols such as ^NSEI come back as %5ENSEI).
+#[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%')
+            .then(|| s.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(v) => {
+                out.push(v);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub struct Shell {
     area: Entity<DockArea>,
     panels: Vec<Entity<ScreenPanel>>,
     instrument: Entity<instrument::InstrumentView>,
     current: Screen,
+    /// The web address's #fragment as last read or written (web only).
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
+    route: String,
     status: api::Status,
     _tick: Task<()>,
 }
@@ -242,6 +289,7 @@ impl Shell {
             panels,
             instrument,
             current: Screen::Today,
+            route: String::new(),
             status: api::Status::default(),
             _tick: Task::ready(()),
         };
@@ -384,7 +432,41 @@ impl Shell {
         self.area.read(cx).is_dock_open(DockPlacement::Right)
     }
 
+    /// Keeps the web address in step with the screen: a reload reopens what was shown, and Back
+    /// and Forward move between screens. Checked once a second with the status.
+    #[cfg(target_family = "wasm")]
+    fn sync_route(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(location) = web_sys::window().map(|w| w.location()) else {
+            return;
+        };
+        let hash = location.hash().unwrap_or_default();
+        if hash != self.route {
+            // Changed outside the app: a reload, Back, Forward or a typed address.
+            self.route = hash.clone();
+            if let Some((screen, symbol)) = parse_route(&hash) {
+                match symbol {
+                    Some(s) if self.instrument.read(cx).symbol().as_deref() != Some(&s) => {
+                        self.show_instrument(s, window, cx)
+                    }
+                    _ => self.open(screen, window, cx),
+                }
+            }
+            return;
+        }
+        let symbol = (self.current == Screen::Instrument)
+            .then(|| self.instrument.read(cx).symbol())
+            .flatten();
+        let want = route(self.current, symbol.as_deref());
+        if parse_route(&want) != parse_route(&hash) {
+            let _ = location.set_hash(&want);
+            // Read back: the browser may percent-encode it (^ becomes %5E).
+            self.route = location.hash().unwrap_or(want);
+        }
+    }
+
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_family = "wasm")]
+        self.sync_route(window, cx);
         let now = api::status();
         if now.errors > self.status.errors
             && let Some(e) = &now.error
@@ -702,6 +784,30 @@ impl Render for SettingsView {
             .size_full()
             .min_h(crate::tokens::SETTINGS_MIN_H)
             .child(Settings::new("settings").pages(pages))
+    }
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+
+    #[test]
+    fn every_screen_has_an_address_that_reads_back() {
+        for screen in Screen::ALL {
+            assert_eq!(parse_route(&route(screen, None)), Some((screen, None)));
+        }
+        let r = route(Screen::Instrument, Some("^NSEI"));
+        assert_eq!(r, "#/instrument/^NSEI");
+        // As a browser hands it back, encoded.
+        assert_eq!(
+            parse_route("#/instrument/%5ENSEI"),
+            Some((Screen::Instrument, Some("^NSEI".into())))
+        );
+        assert_eq!(parse_route(&r), parse_route("#/instrument/%5ENSEI"));
+        // A symbol only means something on the Instrument screen; junk names no screen.
+        assert_eq!(parse_route("#/plan/x"), Some((Screen::Plan, None)));
+        assert_eq!(parse_route("#/nowhere"), None);
+        assert_eq!(parse_route(""), None);
     }
 }
 

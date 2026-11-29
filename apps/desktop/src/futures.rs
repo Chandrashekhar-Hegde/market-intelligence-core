@@ -15,6 +15,8 @@ use gpui_kit::{
     fill, point,
 };
 
+use gpui_kit::prelude::FluentBuilder as _;
+
 use crate::{api, fmt, tokens};
 
 /// Tabs: label and trading days ahead.
@@ -48,6 +50,9 @@ pub struct FuturesView {
     bars: Vec<api::Bar>,
     pub(crate) days: usize,
     cache: HashMap<usize, Result<api::Futures, String>>,
+    /// The fan last drawn: kept on screen (dimmed) while another period loads, so the page
+    /// never collapses and jumps.
+    last: Option<api::Futures>,
     /// How past 9-in-10 ranges from this history held at each period: (days, held, tested).
     tested: Vec<(usize, f64, usize)>,
     /// Where the mouse is across the chart (0 to 1), while it is over it.
@@ -70,6 +75,7 @@ impl FuturesView {
                 .and_then(|n| TABS.iter().find(|(t, _)| *t == n))
                 .map_or(TABS[2].1, |(_, d)| *d),
             cache: HashMap::new(),
+            last: None,
             tested: Vec::new(),
             hover: None,
             wheel: 0.0,
@@ -90,6 +96,9 @@ impl FuturesView {
         self.tested = tested;
         if symbol == self.symbol && price == self.price {
             return;
+        }
+        if symbol != self.symbol {
+            self.last = None;
         }
         (self.symbol, self.price, self.bars) = (symbol, price, bars);
         self.cache.clear();
@@ -352,15 +361,31 @@ impl Render for FuturesView {
                 .selected(self.days == days)
                 .on_click(cx.listener(move |this, _, _, cx| this.select(days, cx)))
         }));
-        let head = v_flex().gap_1().child(tabs);
-        let Some(f) = self.shown().cloned() else {
-            let note = match self.cache.get(&self.days) {
-                Some(Err(e)) => div()
-                    .text_color(danger)
-                    .child(format!("Couldn't simulate: {e}")),
-                _ => div().text_color(muted).child("Simulating…"),
-            };
-            return head.child(note);
+        // One fixed status slot: while a period loads (or fails) the last fan stays on screen,
+        // dimmed, so nothing below moves.
+        if let Some(f) = self.shown() {
+            self.last = Some(f.clone());
+        }
+        let (status, color) = match self.cache.get(&self.days) {
+            Some(Ok(_)) => (String::new(), muted),
+            Some(Err(e)) => (
+                format!("Couldn't simulate {}: {e}", label(self.days)),
+                danger,
+            ),
+            None => (format!("Simulating {}…", label(self.days)), muted),
+        };
+        let stale = self.shown().is_none();
+        let head = v_flex().gap_1().child(tabs).child(
+            div()
+                .id("futures-status")
+                .test_support()
+                .h(tokens::STATUS_H)
+                .text_sm()
+                .text_color(color)
+                .child(status),
+        );
+        let Some(f) = self.last.clone() else {
+            return head.child(div().w_full().h(tokens::FUTURES_H));
         };
         let p = &f.projection;
         let past = self.past().to_vec();
@@ -379,15 +404,20 @@ impl Render for FuturesView {
             fmt::count(p.n_paths),
             fmt::price(self.price)
         )));
-        if f.days > TESTED_DAYS {
+        // Always one line, tested or not, so switching periods never adds or removes a line.
+        head = head.child(if f.days > TESTED_DAYS {
             let periods = f.history_days / f.days;
-            head = head.child(div().text_sm().text_color(danger).child(format!(
+            div().text_sm().text_color(danger).child(format!(
                 "Not tested: only {periods} separate {} period{} in {} years of history, so read this as a sketch, not a forecast.",
                 unit(f.days),
                 if periods == 1 { "" } else { "s" },
                 f.history_days / DAYS_A_YEAR
-            )));
-        }
+            ))
+        } else {
+            div().text_sm().text_color(muted).child(
+                "Tested: ranges built this way were checked on past periods they hadn't seen (below).",
+            )
+        });
         // Three examples among all the simulated futures, each labelled with what is true of it:
         // where it ends among all of them (it was picked to end there).
         let n = fmt::count(p.n_paths);
@@ -563,6 +593,8 @@ impl Render for FuturesView {
         head.child(legend)
             .child(
                 div()
+                    .h(tokens::HINT_H)
+                    .overflow_hidden()
                     .text_sm()
                     .text_color(muted)
                     .child(hover.unwrap_or_else(|| "Hover over the chart to read any day · Ctrl/⌘ + scroll or pinch for a longer or shorter range.".into())),
@@ -574,6 +606,7 @@ impl Render for FuturesView {
                     .relative()
                     .w_full()
                     .h(tokens::FUTURES_H)
+                    .when(stale, |d| d.opacity(tokens::STALE_OPACITY))
                     .child(chart)
                     // Zooming in time (Ctrl/⌘ + wheel or a pinch): out for a longer range, in for
                     // a shorter one, once per ZOOM_STEP so a trackpad flick doesn't skip ranges.
@@ -680,6 +713,104 @@ mod tests {
         let all = made_from(&y, &[(21, 0.84, 93)]).join(" ");
         assert!(!all.contains("Checked:"), "{all}");
         assert!(all.contains("set to NIFTY 50's long-run rate"), "{all}");
+    }
+
+    /// A page that scrolls, with something above the futures and nothing much below: the case
+    /// where a collapsing chart would pull the page up.
+    struct Page {
+        futures: gpui_kit::Entity<FuturesView>,
+        scroll: gpui_kit::ScrollHandle,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("page")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .child(
+                    v_flex()
+                        .child(div().h(px(600.)))
+                        .child(self.futures.clone()),
+                )
+        }
+    }
+
+    /// Every period, whether ready, still loading or failed, leaves the page and the tabs exactly
+    /// where they were (the owner saw the page jump and snap back when changing period).
+    #[gpui_kit::test]
+    async fn changing_period_never_moves_the_page(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (window, page) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: P::default(),
+                    size: size(px(1000.), px(700.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |_, cx| {
+                let futures = cx.new(|_| {
+                    let mut v = FuturesView::new();
+                    v.preload("X", 100.0, fake(21));
+                    v.preload("X", 100.0, fake(63));
+                    v.cache.insert(5, Err("server unreachable".into()));
+                    v
+                });
+                cx.new(|_| Page {
+                    futures,
+                    scroll: gpui_kit::ScrollHandle::new(),
+                })
+            })
+            .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            // Scrolled down so the tabs sit near the top and the chart fills the view: if the
+            // chart collapsed while loading, the page would be too short to stay here.
+            let max = page.read(cx).scroll.max_offset().y;
+            assert!(
+                max > px(560.),
+                "the page must be taller than the window: {max:?}"
+            );
+            page.read(cx)
+                .scroll
+                .set_offset(gpui_kit::point(px(0.), px(-560.)));
+            window.render_frame(cx);
+            let before = page.read(cx).scroll.offset();
+            let tab_at = window.find("futures-1M").bounds();
+            let chart = window.find("futures-chart").bounds();
+            // 3M is ready, 1W failed, 1Y and 5Y are still loading (no server in tests).
+            for (tab, days) in [
+                ("futures-3M", 63),
+                ("futures-1W", 5),
+                ("futures-1Y", 250),
+                ("futures-5Y", 1250),
+                ("futures-1D", 1),
+                ("futures-1M", 21),
+            ] {
+                window.click(tab, cx);
+                window.render_frame(cx);
+                assert_eq!(page.read(cx).futures.read(cx).days, days);
+                assert_eq!(
+                    page.read(cx).scroll.offset(),
+                    before,
+                    "{tab}: the page moved"
+                );
+                assert_eq!(
+                    window.find("futures-1M").bounds(),
+                    tab_at,
+                    "{tab}: the tabs moved"
+                );
+                assert_eq!(
+                    window.find("futures-chart").bounds().size,
+                    chart.size,
+                    "{tab}: the chart changed size"
+                );
+            }
+        })
+        .unwrap();
     }
 
     #[gpui_kit::test]

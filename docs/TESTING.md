@@ -86,6 +86,28 @@ it on the Docker image after building it.
 It also wheels down over the page and fails if nothing moved (a chart under the pointer must not
 swallow the page's scroll), and fails if Ctrl + wheel zoomed the browser.
 
+It checks routing too:
+- opening How it works sets the address to `#/guide`;
+- a reload on `#/plan` reopens the Plan screen;
+- Back from How it works returns to `#/plan`, and the app follows the address rather than
+  rewriting it.
+
+### Layout stability (0.14, after the owner saw the page jump)
+
+Rule: a screen never removes content while it loads. The old content stays dimmed
+(`tokens::STALE_OPACITY`), and status lines and hover read-outs have fixed heights
+(`tokens::STATUS_H`, `HINT_H`).
+
+| Screen | Control | Test |
+|---|---|---|
+| Instrument, futures | every period tab: ready, loading or failed | `futures::tests::changing_period_never_moves_the_page` checks that the scroll offset, tab position and chart size stay identical. It fails against the old code ("futures-1W: the page moved"). |
+| Instrument, futures | Ctrl + wheel and pinch step ranges; a plain wheel scrolls | `futures::tests::the_wheel_steps_through_ranges` |
+| Instrument, price chart | 1Y/5Y/10Y, Ctrl + wheel, drag | `chart::tests::a_plain_wheel_scrolls_the_page_and_ctrl_wheel_zooms_the_chart` |
+| Explore | exchange picker | `explore::tests::choosing_an_exchange_loads_its_list_and_hides_india_only_tabs`: the old list stays while the next one loads |
+| Compare | range and add/remove | the old comparison stays, dimmed, while the next one loads (same rule; no UI test yet) |
+| Every screen | opens and draws | `shell::tests::every_screen_opens_and_draws` |
+| Web routing | address ↔ screen | `shell::route_tests` (every screen round-trips, and `%5E` decodes to `^`), plus the browser smoke above |
+
 ### Manual checks, 2026-11-29 (local web build against real Yahoo, Chromium)
 
 | Screen or interaction | Result |

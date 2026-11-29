@@ -348,3 +348,16 @@ is how many separate periods ten years hold:
 - 117 months, so a monthly chance is good to about ±9 in 100;
 - 9 years, so a yearly chance is good to about ±33;
 - one five-year stretch.
+
+## 30 Nov (early): the page stops jumping, and the web app gets addresses
+
+The owner found that changing the futures period made the whole page jump and snap back.
+- **Cause:** while a period loaded, the futures view drew only its tab row. The 340 px chart, the
+  legend and the "How this forecast is made" panel vanished, so the page got shorter and its
+  scroll position was pulled up. A fresh price after the cached copy did the same, because it
+  cleared the fans. Explore and Compare blanked their lists the same way.
+- **Fix:** the last content stays on screen, dimmed, until the new one arrives, and status lines
+  have fixed heights. A UI test reproduces the owner's jump against the old code and passes on
+  the new.
+- **Addresses:** the web app had none, so a reload always opened Today and Back left the app.
+  Each screen now has one (`#/plan`, `#/instrument/RELIANCE.NS`), checked in Chromium and WebKit.
