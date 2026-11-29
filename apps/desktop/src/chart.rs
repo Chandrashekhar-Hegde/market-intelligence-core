@@ -5,7 +5,7 @@ use std::{cell::Cell, rc::Rc};
 use gpui_kit::component::{ActiveTheme, chart::CandlestickChart, h_flex, v_flex};
 use gpui_kit::{
     Bounds, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement as _, Pixels, Render, ScrollEvent,
+    MouseMoveEvent, ParentElement as _, PinchEvent, Pixels, Render, ScrollEvent,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, canvas, div,
 };
 
@@ -15,11 +15,24 @@ use crate::{api::Bar, fmt};
 const MIN_BARS: usize = 20;
 /// One press of + or −: the same as this many pixels of wheel (about a third wider or narrower).
 pub(crate) const ZOOM_STEP: f32 = 100.0;
+/// The range buttons: about a year, five and ten of trading sessions.
+const RANGES: [(&str, usize); 3] = [("1Y", 250), ("5Y", 1250), ("10Y", 2500)];
 
-/// How far a wheel or pinch asks to zoom out, in pixels: GPUI reports a wheel turned up (or a
-/// pinch opening) as a positive scroll on every platform, and both mean "zoom in".
-pub(crate) fn zoom_out_by(ev: &ScrollEvent) -> f32 {
-    -f32::from(ev.delta.pixel_delta(crate::tokens::SCROLL_LINE).y)
+/// How much one pixel of wheel widens the view (0.3%): `ZOOM_STEP` of wheel is about a third.
+const ZOOM_PER_PIXEL: f32 = 0.003;
+
+/// A wheel over a chart zooms it only with Ctrl or ⌘ held (how browsers also deliver a trackpad
+/// pinch); a plain wheel belongs to the page, which must keep scrolling with the pointer over a
+/// chart (owner, 29 Nov). The answer is how far to zoom out, in pixels: GPUI reports a wheel
+/// turned up as a positive scroll on every platform, and that means "zoom in".
+pub(crate) fn zoom_request(ev: &ScrollEvent) -> Option<f32> {
+    (ev.modifiers.control || ev.modifiers.platform)
+        .then(|| -f32::from(ev.delta.pixel_delta(crate::tokens::SCROLL_LINE).y))
+}
+
+/// A trackpad pinch (GPUI's own gesture on the desktop): opening the fingers zooms in.
+pub(crate) fn pinch_out_by(ev: &PinchEvent) -> f32 {
+    -ev.delta / ZOOM_PER_PIXEL
 }
 
 pub struct PriceChart {
@@ -64,9 +77,9 @@ impl PriceChart {
     }
 
     fn zoom(&mut self, ev: &ScrollEvent, cx: &mut Context<Self>) {
-        // The chart takes the wheel: the page under it stays still.
+        // A plain wheel scrolls the page; only Ctrl/⌘ + wheel zooms (and then the page stays).
+        let Some(dy) = zoom_request(ev) else { return };
         cx.stop_propagation();
-        let dy = zoom_out_by(ev);
         (self.start, self.end) = zoom_window(
             self.start,
             self.end,
@@ -163,13 +176,22 @@ impl Render for PriceChart {
                         "{first} to {last} · {n} sessions · {}",
                         fmt::pct(change)
                     ))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_color(muted)
-                            .child("Scroll or pinch to zoom · drag to move · hover for the day"),
-                    )
+                    .child(div().flex_1())
+                    // The ranges sit next to the chart they change.
+                    .children(RANGES.map(|(label, sessions)| {
+                        use gpui_kit::component::Selectable as _;
+                        use gpui_kit::component::button::{Button, ButtonVariants as _};
+                        let shown = self.end - self.start;
+                        Button::new(label)
+                            .label(label)
+                            .ghost()
+                            .compact()
+                            .selected(
+                                shown == sessions.min(self.bars.len())
+                                    && self.end == self.bars.len(),
+                            )
+                            .on_click(cx.listener(move |c, _, _, cx| c.show_last(sessions, cx)))
+                    }))
                     .child(zoom_buttons(
                         "price-zoom",
                         cx,
@@ -177,6 +199,12 @@ impl Render for PriceChart {
                         |c, cx| c.step(ZOOM_STEP, cx),
                         |c, cx| c.show_all(cx),
                     )),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child("Ctrl/⌘ + scroll or pinch to zoom · drag to move · hover for the day"),
             )
             .child(
                 div()
@@ -205,6 +233,13 @@ impl Render for PriceChart {
                             .tooltip_value(|_, _, v| fmt::price(v).into()),
                     )
                     .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.zoom(ev, cx)))
+                    .on_pinch(cx.listener(|this, ev: &PinchEvent, _, cx| {
+                        cx.stop_propagation();
+                        let f = this.across(ev.position.x);
+                        (this.start, this.end) =
+                            zoom_window(this.start, this.end, this.bars.len(), pinch_out_by(ev), f);
+                        cx.notify();
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, ev: &MouseDownEvent, _, _| {
@@ -228,7 +263,7 @@ impl Render for PriceChart {
 /// the mouse (at fraction `f` across) where it is. Scrolling down (positive) widens the view.
 pub(crate) fn zoom_window(start: usize, end: usize, len: usize, dy: f32, f: f32) -> (usize, usize) {
     let n = (end - start).max(1) as f32;
-    let new_n = (n * (1.0 + dy * 0.003))
+    let new_n = (n * (1.0 + dy * ZOOM_PER_PIXEL))
         .clamp(MIN_BARS.min(len) as f32, len as f32)
         .round() as usize;
     let anchor = start as f32 + f * n;
@@ -242,6 +277,45 @@ pub(crate) fn pan_window(s0: usize, e0: usize, len: usize, frac: f32) -> (usize,
     let shift = (frac * n as f32).round() as i64;
     let s = (s0 as i64 - shift).clamp(0, (len - n) as i64) as usize;
     (s, s + n)
+}
+
+/// Test help shared by the chart tests: a wheel with Ctrl held, as browsers send a pinch.
+#[cfg(test)]
+pub(crate) mod test_util {
+    use gpui_kit::{
+        App, InputEvent as _, Modifiers, MouseMoveEvent, ScrollDelta, ScrollEvent, Window, point,
+        px,
+    };
+
+    pub fn ctrl_scroll(window: &mut Window, id: &'static str, dy: f32, cx: &mut App) {
+        use gpui_kit::test::TestWindowExt as _;
+        window.render_frame(cx);
+        let position = window.find(id).bounds().center();
+        let ctrl = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        window.dispatch_event(
+            MouseMoveEvent {
+                position,
+                modifiers: ctrl,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            ScrollEvent {
+                position,
+                delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+                modifiers: ctrl,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+    }
 }
 
 #[cfg(test)]
@@ -267,7 +341,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    async fn the_wheel_over_the_chart_zooms_it_and_the_page_stays_still(
+    async fn a_plain_wheel_scrolls_the_page_and_ctrl_wheel_zooms_the_chart(
         cx: &mut gpui_kit::TestAppContext,
     ) {
         use gpui_kit::test::TestWindowExt as _;
@@ -305,17 +379,38 @@ mod tests {
         });
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
-            // Wheel up: zoom in.
+            // A plain wheel down over the chart scrolls the page; the chart stays as it was.
             window.scroll(
                 "price-chart",
-                ScrollDelta::Pixels(point(px(0.), px(120.))),
+                ScrollDelta::Pixels(point(px(0.), px(-120.))),
                 cx,
             );
             window.render_frame(cx);
             let p = page.read(cx);
+            assert_eq!(
+                p.chart.read(cx).end - p.chart.read(cx).start,
+                100,
+                "the chart moved"
+            );
+            assert!(p.scroll.offset().y < px(0.), "the page must scroll");
+            let scrolled = p.scroll.offset().y;
+            // Ctrl + wheel up zooms the chart in, and the page stays where it is.
+            test_util::ctrl_scroll(window, "price-chart", 120., cx);
+            let p = page.read(cx);
             let c = p.chart.read(cx);
             assert!(c.end - c.start < 100, "zoomed in: {}..{}", c.start, c.end);
-            assert_eq!(p.scroll.offset().y, px(0.), "the page must not move");
+            assert_eq!(p.scroll.offset().y, scrolled, "the page must not move");
+            // A range button shows the last year again.
+            p.chart.clone().update(cx, |c, cx| c.show_all(cx));
+            page.read(cx).scroll.set_offset(point(px(0.), px(0.)));
+            window.render_frame(cx);
+            window.click("1Y", cx);
+            let c = page.read(cx).chart.read(cx);
+            assert_eq!(
+                (c.start, c.end),
+                (50, 300),
+                "1Y shows the last 250 sessions"
+            );
         })
         .unwrap();
     }

@@ -34,6 +34,11 @@ pub fn money(v: f64, currency: &str) -> String {
     }
 }
 
+/// A count with Indian grouping: 2,000 or 1,23,456.
+pub fn count(n: usize) -> String {
+    money(n as f64, "INR").trim_start_matches('₹').to_string()
+}
+
 pub fn price(v: f64) -> String {
     let s = format!("{:.2}", v.abs());
     let (whole, cents) = s.split_once('.').unwrap_or((&s, "00"));
@@ -93,6 +98,8 @@ mod tests {
 
     #[test]
     fn lakh_grouping() {
+        assert_eq!(count(2000), "2,000");
+        assert_eq!(count(123456), "1,23,456");
         assert_eq!(money(10_000.0, "INR"), "₹10,000");
         assert_eq!(money(123_456.0, "INR"), "₹1,23,456");
         assert_eq!(money(12_345_678.0, "INR"), "₹1,23,45,678");

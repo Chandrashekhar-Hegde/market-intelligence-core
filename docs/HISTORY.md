@@ -312,3 +312,16 @@ buy. For ₹300 in a month on ₹10,000 with a ₹500 limit, only the overnight 
 limit, and it makes ₹46. The momentum lean made ₹300 in 47 of 100 futures, but its worst 5 in 100
 averaged a ₹2,690 loss.
 
+## 29 Nov (night): the wheel belongs to the page
+
+The owner found the page still wouldn't scroll with the pointer over a chart. That was our own
+choice in #188: the wheel over a chart zoomed it and was stopped there, and with charts 320 px
+tall a long page became a maze. Now a plain wheel always scrolls the page, and zooming takes
+Ctrl/⌘ + wheel (also how browsers send a trackpad pinch) or a pinch on the desktop.
+
+Two more things from the same review:
+- The 1Y / 5Y / 10Y buttons sat in the search row and changed a chart far down the page, so they
+  looked dead. They now sit in the chart's own header.
+- The futures labels said "typical future: 41 in 100 end higher". That path was the one closest
+  to the median day by day, and where it ended was luck. Highlighted futures are now picked by
+  where they end first, so "half ended higher" is true of the middle one.

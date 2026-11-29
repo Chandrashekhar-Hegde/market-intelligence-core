@@ -47,6 +47,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `REALISTIC` (`planner.rs`) | 1 in 20 | Judgement | A profit goal no choice reaches in at least 1 of 20 futures is called unrealistic for the period |
 | `GOAL_HORIZONS` (`goal.rs`) | 1, 3, 5, 21, 63 sessions | Product | Profit goals are asked about the same periods as the profit-or-loss ranges |
 | `BAD_Q`, `GOOD_Q` (`montecarlo.rs`) | 0.1, 0.9 | Convention | The tracks the highlighted "bad" and "good" futures follow: 1 in 10 futures end below / above them |
+| `END_BAND` (`montecarlo.rs`) | 2.5 percentiles | Convention | A highlighted future must end within this of its quantile, so its label ("1 in 10 ended higher") is true of it |
 | `Z95` (`montecarlo.rs`) | 1.959964 | Math | Two-sided 95% normal quantile, for the simulation's margin of error on a chance (`chance_error`: Z95 · √(0.25/n)) |
 
 ## Validation (`validation.rs`)

@@ -112,11 +112,16 @@ honest finding (Fama 1970).
   distance Σ<sub>d</sub>|log P<sub>d</sub> − median<sub>d</sub>| from the day-by-day median (the
   medoid under that distance), drawn in orange. A random walk has no single "most likely
   path"; this is the most ordinary of the simulated ones, and the chart says so.
-- **Three highlighted futures (`highlights`, U4).** The same rule against three tracks: the
-  simulated path closest to the 10th-percentile track ("bad"), to the median ("typical") and to
-  the 90th ("good"). Each carries the share of all futures that end above it: the path that hugs
-  a track day by day need not end exactly on it, so the label states its own share (for example
-  "16 in 100 end higher") rather than assuming 10. Tested: they are simulated paths, in order.
+- **Three highlighted futures (`highlights`, U4; chosen by their end since 0.14, #191).** First by
+  where they end: only simulated paths whose end lies within `END_BAND` (2.5 percentiles) of the
+  90th, 50th or 10th percentile of all end values qualify. Then, among those, the one closest to
+  that percentile's day-by-day track (the same distance as the typical path), so the path is also
+  ordinary for its ending. The label is therefore true of the path drawn: about 1 in 10 of all
+  futures ended above the good case, about half above the middle case, about 9 in 10 above the
+  bad case, and the exact share is shown. Before 0.14 only the track counted, and where the path
+  ended was left to chance (a "typical" future with only 41 in 100 above it, the owner's
+  complaint). They are three examples of 2,000, not predictions; the bands are the forecast.
+  Tested: each ends within its band (±0.03), they are simulated paths, in order.
 - **The futures chart (desktop and web, U4).** Tabs 1D, 1W, 1M, 3M, 1Y and 5Y ask
   `/projection?days=` for one fan of 1, 5, 21, 63, 250 or 1,250 sessions from the live price.
   It shows the replay of the instrument's own days (`bootstrap`). For a single stock those days

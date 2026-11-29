@@ -286,20 +286,6 @@ impl InstrumentView {
         }));
         cx.notify();
     }
-
-    fn range_button(&self, range: &'static str, cx: &mut Context<Self>) -> Button {
-        Button::new(range)
-            .label(range)
-            .ghost()
-            .compact()
-            .selected(self.range == range)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.range = range;
-                this.chart
-                    .update(cx, |c, cx| c.show_last(sessions(range), cx));
-                cx.notify();
-            }))
-    }
 }
 
 impl InstrumentView {
@@ -687,10 +673,7 @@ impl Render for InstrumentView {
                 div()
                     .w(crate::tokens::INPUT_SEARCH)
                     .child(Input::new(&self.search)),
-            )
-            .child(self.range_button("1y", cx))
-            .child(self.range_button("5y", cx))
-            .child(self.range_button("10y", cx));
+            );
         let body = match &self.state {
             Load::Home => div().mt_4().child(self.home.clone()),
             Load::Loading(what) => div().mt_6().child(SharedString::from(format!(
