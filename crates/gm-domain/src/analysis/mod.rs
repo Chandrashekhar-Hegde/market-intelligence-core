@@ -4,6 +4,7 @@
 
 pub mod close_range;
 pub mod distribution;
+pub mod goal;
 pub mod long_run;
 pub mod macro_news;
 pub mod mix;

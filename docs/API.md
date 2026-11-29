@@ -139,6 +139,14 @@ symbol until the next close. A price more than about 50% away from the last clos
 - Each projection has `highlights` (`bad`, `typical`, `good`: `path` and `ends_above`, the share
   of futures ending higher) and `chance_error` (the simulation's 95% margin on any chance).
 
+`GET /api/v1/goal?symbol=&amount=10000&goal=&max_loss=` (profit goals): `{symbol, amount, goal,
+max_loss, model, rows}`, one row per period (1, 3, 5, 21, 63 sessions) with `n_stretches`,
+`ends_at_goal`, `touches_goal`, `goal_first`, `limit_first`, `neither` (shares),
+`median_days_to_goal`, and the realistic goals `realistic_touch_half`,
+`realistic_touch_two_in_three`, `realistic_end_half` (₹ after costs). `goal` 0 or none answers with
+the realistic goals; `max_loss` defaults to 5% of the amount. `/api/v1/plan` takes `goal=` too:
+each option then carries `goal_chance` and the pick is the likeliest to reach it within the limit.
+
 `GET /api/v1/market` (the Instrument home): `{as_of, source, gainers, losers, most_traded}`, each
 up to 10 `{symbol, name, close, change, traded}` from NSE's latest daily file, among listings the
 screen marks fit to consider (liquid, two years of history, not too jumpy), so thinly traded shares

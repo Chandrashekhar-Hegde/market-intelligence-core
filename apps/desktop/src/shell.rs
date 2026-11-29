@@ -634,7 +634,7 @@ impl Render for SettingsView {
         let planner = SettingPage::new("Planner").group(
             SettingGroup::new()
                 .title("Starting values")
-                .description("Filled in on the Plan screen when the app opens.")
+                .description("Filled in on the Plan and Instrument screens when the app opens.")
                 .item(SettingItem::new(
                     "Amount (₹)",
                     SettingField::number_input(
@@ -651,6 +651,17 @@ impl Render for SettingsView {
                         |v, cx| settings::update(cx, |p| p.max_loss = v),
                     ),
                 ))
+                .item(
+                    SettingItem::new(
+                        "Profit you want (₹)",
+                        SettingField::number_input(
+                            money(100.),
+                            |cx| settings::get(cx).goal,
+                            |v, cx| settings::update(cx, |p| p.goal = v),
+                        ),
+                    )
+                    .description("0 for none. With a goal, the Plan picks the choice most likely to reach it, and Instrument shows your odds."),
+                )
                 .item(SettingItem::new(
                     "For how long",
                     SettingField::dropdown(

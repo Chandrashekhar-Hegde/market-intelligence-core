@@ -60,6 +60,9 @@ pub struct Outcome {
     /// Every percentile (0..=100) of the result, for the mountain.
     pub percentiles: Vec<f64>,
     pub within_limit: bool,
+    /// With a profit goal: the share of futures that end at or above it, after costs.
+    #[serde(default)]
+    pub goal_chance: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -97,6 +100,7 @@ fn buy(holdings: &[Holding], spec: &OptionSpec, amount: f64) -> (Vec<(usize, f64
 
 /// Simulates `spec` over `days` from `returns[i]` (aligned daily log returns of holding i; empty
 /// for cash-like funds), and reports its results after costs.
+#[allow(clippy::too_many_arguments)]
 pub fn simulate(
     holdings: &[Holding],
     returns: &[Vec<f64>],
@@ -104,6 +108,7 @@ pub fn simulate(
     amount: f64,
     days: usize,
     max_loss: f64,
+    goal: Option<f64>,
     seed: u64,
 ) -> Outcome {
     let (units, cash_left) = buy(holdings, spec, amount);
@@ -170,11 +175,18 @@ pub fn simulate(
         profit_chance: results.iter().filter(|r| **r > 0.0).count() as f64 / PATHS as f64,
         percentiles: (0..=100).map(|p| q(p as f64 / 100.0)).collect(),
         within_limit: worst_5_avg >= -max_loss,
+        goal_chance: goal
+            .map(|g| results.iter().filter(|r| **r >= g).count() as f64 / PATHS as f64),
     }
 }
 
-/// All options, and the pick: the best typical result among those within the loss limit (the
-/// cash-like option, first in `specs` by convention, if none is).
+/// A profit goal reached in fewer futures than this is not realistic for the period.
+pub const REALISTIC: f64 = 0.05;
+
+/// All options, and the pick among those within the loss limit (the cash-like option, first in
+/// `specs` by convention, if none is): with a profit goal, the one most likely to end at or
+/// above it; without one, the best typical result.
+#[allow(clippy::too_many_arguments)]
 pub fn plan(
     holdings: &[Holding],
     returns: &[Vec<f64>],
@@ -182,31 +194,66 @@ pub fn plan(
     amount: f64,
     days: usize,
     max_loss: f64,
+    goal: Option<f64>,
     seed: u64,
 ) -> Plan {
     let options: Vec<Outcome> = specs
         .iter()
-        .map(|s| simulate(holdings, returns, s, amount, days, max_loss, seed))
+        .map(|s| simulate(holdings, returns, s, amount, days, max_loss, goal, seed))
         .collect();
+    let chance = |o: &Outcome| o.goal_chance.unwrap_or(0.0);
     let pick = (0..options.len())
         .filter(|&i| options[i].within_limit)
         .max_by(|&a, &b| {
-            options[a].median.total_cmp(&options[b].median).then(
-                options[a]
-                    .profit_chance
-                    .total_cmp(&options[b].profit_chance),
-            )
+            let (a, b) = (&options[a], &options[b]);
+            let by_goal = if goal.is_some() {
+                chance(a).total_cmp(&chance(b))
+            } else {
+                std::cmp::Ordering::Equal
+            };
+            by_goal
+                .then(a.median.total_cmp(&b.median))
+                .then(a.profit_chance.total_cmp(&b.profit_chance))
         })
         .unwrap_or(0);
     let p = &options[pick];
     let rs = |v: f64| format!("{}₹{:.0}", if v < 0.0 { "−" } else { "+" }, v.abs());
-    let why = format!(
-        "{} gave the best typical result after costs ({}, profit in {} of 100 futures) among the choices whose worst 5 in 100 averaged a loss within ₹{:.0}.",
-        p.name,
-        rs(p.median),
-        (p.profit_chance * 100.0).round(),
-        max_loss
-    );
+    let in_100 = |c: f64| (c * 100.0).round();
+    let why = match goal {
+        Some(g) if chance(p) < REALISTIC => {
+            // What a bigger loss limit would buy: the choice most likely to reach the goal at all.
+            let riskier = options
+                .iter()
+                .filter(|o| !o.within_limit && chance(o) >= REALISTIC)
+                .max_by(|a, b| chance(a).total_cmp(&chance(b)));
+            format!(
+                "No choice whose worst 5 in 100 stays within ₹{max_loss:.0} made {} in even 1 of 20 futures over this period, so that goal isn't realistic within your limit.{}",
+                rs(g),
+                match riskier {
+                    Some(o) => format!(
+                        " Accepting a bigger loss, {} made it in {} of 100 futures, but its worst 5 in 100 averaged {}.",
+                        o.name,
+                        in_100(chance(o)),
+                        rs(o.worst_5_avg)
+                    ),
+                    None => " No choice reached it in 1 of 20 futures even with a bigger loss: try a smaller goal or a longer period.".into(),
+                }
+            )
+        }
+        Some(g) => format!(
+            "{} is the most likely to make {} after costs: {} of 100 futures ended there or above (typical {}), among the choices whose worst 5 in 100 averaged a loss within ₹{max_loss:.0}.",
+            p.name,
+            rs(g),
+            in_100(chance(p)),
+            rs(p.median),
+        ),
+        None => format!(
+            "{} gave the best typical result after costs ({}, profit in {} of 100 futures) among the choices whose worst 5 in 100 averaged a loss within ₹{max_loss:.0}.",
+            p.name,
+            rs(p.median),
+            in_100(p.profit_chance),
+        ),
+    };
     Plan {
         amount,
         days,
@@ -284,9 +331,36 @@ mod tests {
     }
 
     #[test]
+    fn a_profit_goal_picks_the_choice_most_likely_to_reach_it() {
+        let (h, r, s) = setup();
+        // ₹200 in a month: the overnight fund can't (it makes about ₹50); an ETF sometimes can.
+        let p = plan(&h, &r, &s, 10_000.0, 21, 1_000.0, Some(200.0), 7);
+        let picked = &p.options[p.pick];
+        assert_ne!(picked.name, "Overnight fund", "{}", p.why);
+        let best = p
+            .options
+            .iter()
+            .filter(|o| o.within_limit)
+            .map(|o| o.goal_chance.unwrap())
+            .fold(0.0, f64::max);
+        assert_eq!(picked.goal_chance, Some(best));
+        assert!(p.why.contains("most likely to make +₹200"), "{}", p.why);
+        // Without a goal the same plan keeps the best typical result and reports no chance.
+        let q = plan(&h, &r, &s, 10_000.0, 21, 1_000.0, None, 7);
+        assert!(q.options.iter().all(|o| o.goal_chance.is_none()));
+    }
+
+    #[test]
+    fn an_unreachable_goal_is_called_unrealistic() {
+        let (h, r, s) = setup();
+        let p = plan(&h, &r, &s, 10_000.0, 1, 200.0, Some(5_000.0), 7);
+        assert!(p.why.contains("isn't realistic"), "{}", p.why);
+    }
+
+    #[test]
     fn for_three_days_cash_wins_and_for_three_years_the_index_does() {
         let (h, r, s) = setup();
-        let short = plan(&h, &r, &s, 10_000.0, 3, 1_000.0, 7);
+        let short = plan(&h, &r, &s, 10_000.0, 3, 1_000.0, None, 7);
         assert_eq!(
             short.options[short.pick].name, "Overnight fund",
             "{:?}",
@@ -295,14 +369,14 @@ mod tests {
         assert!(short.options[0].profit_chance > 0.99 && short.options[0].median > 0.0);
         // Two stocks pay the DP charge twice.
         assert!((short.options[2].costs - short.options[1].costs - DP_CHARGE).abs() < 30.0);
-        let long = plan(&h, &r, &s, 10_000.0, 750, 5_000.0, 7);
+        let long = plan(&h, &r, &s, 10_000.0, 750, 5_000.0, None, 7);
         assert_ne!(
             long.options[long.pick].name, "Overnight fund",
             "{:?}",
             long.why
         );
         // A tight loss limit rules the jumpy options out.
-        let tight = plan(&h, &r, &s, 10_000.0, 750, 100.0, 7);
+        let tight = plan(&h, &r, &s, 10_000.0, 750, 100.0, None, 7);
         assert_eq!(tight.options[tight.pick].name, "Overnight fund");
         for o in &long.options {
             assert!(

@@ -871,6 +871,32 @@ narrower 9-in-10 range (−₹130 to +₹9,945 on ₹10,000) and a smaller worst
 either alone (−₹1,413 and −₹3,884), for about the same typical result, because they rarely fall
 together. Over 3 days every market choice loses on average after costs.
 
+## Profit goals (`analysis/goal.rs`, `/api/v1/goal`, `/plan?goal`)
+
+The owner asked for the other side of the loss limit: "I want to make ₹X".
+- **Stretches:** every past stretch of 1, 3, 5, 21 and 63 sessions in the instrument's ten
+  years (the same overlapping stretches as the profit-or-loss ranges). The result on day k is
+  amount · (e^{Σr} − 1) − costs, with the round trip and the DP charge of `plain::pnl`, paid on
+  selling.
+- **Ended at the goal:** the share of stretches whose result on the last day is at least the goal.
+- **Reached it on the way:** the share whose best day reaches it (selling the moment it does),
+  with the typical day it happened. Always at least as likely as ending there (tested).
+- **Which came first:** walking each stretch day by day, the goal (a take-profit) or minus the
+  loss limit (a stop-loss); the rest reached neither. The three shares add up to one (tested).
+- **Realistic goals:** the best result after costs reached in half and in two of three stretches,
+  and the result half of them ended above.
+- **Checked by hand:** for RELIANCE.NS, ₹10,000, a ₹1,000 goal and a ₹500 limit over a month, an
+  independent recomputation from the cached closes gave the same shares to four decimals
+  (12.7% ended there, 18.3% reached it, the goal came first in 17.3%, the limit in 37.0%).
+- **The planner** (`planner.rs`): with a goal, each choice gets the share of its 10,000 futures
+  that end at or above it (ending only: the planner simulates results, not paths), and the pick
+  is the choice most likely to reach it among those within the loss limit (ties: the better
+  typical result). If none reaches it in 1 of 20 futures (`REALISTIC`), the answer says the goal
+  isn't realistic within the limit and names the choice that would reach it with a bigger loss,
+  with that loss.
+- **The ranges** also report how high each stretch rose on the way (`peak_percentiles`, the
+  mirror of the dips), shown as "rose ₹X on the way (1 in 20)".
+
 ## Your mix (`analysis/mix.rs`, desktop "Your mix")
 
 Each picked holding gets the same share of the mix's risk (equal risk contribution, Maillard,

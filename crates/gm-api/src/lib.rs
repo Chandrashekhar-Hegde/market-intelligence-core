@@ -538,6 +538,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))
+        .route("/api/v1/goal", get(goal_odds))
         .route("/api/v1/compare", get(compare_instruments))
         .route("/access", post(grant_access))
         // The app lived at /app/ while React held /; old links land on the one app now.
@@ -1196,6 +1197,59 @@ async fn analyze_instrument(
             "currency": bench_currency,
             "note": currency_note,
         })),
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+struct GoalQuery {
+    symbol: String,
+    /// ₹ put in (default 10,000).
+    amount: Option<f64>,
+    /// ₹ profit wanted after costs; 0 or none answers with the realistic goals only.
+    goal: Option<f64>,
+    /// ₹ the most you'd lose before selling (default 5% of the amount).
+    max_loss: Option<f64>,
+}
+
+/// "I want to make ₹X": for each holding period, how often the instrument's past stretches of
+/// that length ended at or above the goal after costs, touched it along the way, reached it
+/// before the loss limit, and what goal was realistic (`analysis/goal.rs`).
+async fn goal_odds(
+    State(state): State<AppState>,
+    Query(q): Query<GoalQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use gm_domain::analysis::goal::{GOAL_HORIZONS, goal_odds};
+    let amount = q.amount.unwrap_or(10_000.0);
+    if !(100.0..=1e10).contains(&amount) {
+        return Err(ApiError::bad_request("amount must be ₹100 to ₹1,000 crore"));
+    }
+    let goal = q.goal.unwrap_or(0.0).max(0.0);
+    let max_loss = q.max_loss.unwrap_or(amount * 0.05).max(0.0);
+    let chart = state
+        .yahoo
+        .chart(&q.symbol, "10y")
+        .await
+        .map_err(ApiError::provider)?;
+    let closes: Vec<f64> = chart.bars.iter().map(|b| b.adjusted_close()).collect();
+    let returns: Vec<f64> = closes.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
+    if returns.len() < GOAL_HORIZONS[0] + 20 {
+        return Err(ApiError::bad_request(format!(
+            "{}: too little history",
+            chart.meta.symbol
+        )));
+    }
+    let rows = tokio::task::spawn_blocking(move || {
+        goal_odds(&returns, &GOAL_HORIZONS, amount, goal, max_loss)
+    })
+    .await
+    .map_err(|e| ApiError::bad_request(format!("goal task failed: {e}")))?;
+    Ok(Json(serde_json::json!({
+        "symbol": chart.meta.symbol,
+        "amount": amount,
+        "goal": goal,
+        "max_loss": max_loss,
+        "model": "past stretches",
+        "rows": rows,
     })))
 }
 
@@ -2955,9 +3009,22 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "amount", "in": "query", "required": true, "schema": { "type": "number", "minimum": 1000 } },
                         { "name": "days", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 750 } },
                         { "name": "max_loss", "in": "query", "required": false, "description": "₹; default 5% of the amount", "schema": { "type": "number" } },
-                        { "name": "picks", "in": "query", "required": false, "description": "Your NSE symbols, comma-separated", "schema": { "type": "string" } }
+                        { "name": "picks", "in": "query", "required": false, "description": "Your NSE symbols, comma-separated", "schema": { "type": "string" } },
+                        { "name": "goal", "in": "query", "required": false, "description": "₹ profit wanted after costs: the pick is then the choice most likely to reach it", "schema": { "type": "number" } }
                     ],
-                    "responses": { "200": { "description": "plan {amount, days, max_loss, options [{name, bought, cash_left, costs, median, low, high, worst_5_avg, profit_chance, percentiles, within_limit}], pick, why}, history_days, method" } }
+                    "responses": { "200": { "description": "plan {amount, days, max_loss, options [{name, bought, cash_left, costs, median, low, high, worst_5_avg, profit_chance, percentiles, within_limit, goal_chance}], pick, why}, history_days, method" } }
+                }
+            },
+            "/api/v1/goal": {
+                "get": {
+                    "summary": "Profit goal odds per holding period from the instrument's own past stretches: ends at or above, touched on the way, goal before the loss limit, realistic goals",
+                    "parameters": [
+                        { "name": "symbol", "in": "query", "required": true, "schema": { "type": "string" } },
+                        { "name": "amount", "in": "query", "required": false, "schema": { "type": "number", "default": 10000 } },
+                        { "name": "goal", "in": "query", "required": false, "description": "₹ after costs; 0 for the realistic goals only", "schema": { "type": "number", "default": 0 } },
+                        { "name": "max_loss", "in": "query", "required": false, "description": "₹; default 5% of the amount", "schema": { "type": "number" } }
+                    ],
+                    "responses": { "200": { "description": "symbol, amount, goal, max_loss, model, rows [{horizon_days, n_stretches, ends_at_goal, touches_goal, goal_first, limit_first, neither, median_days_to_goal, realistic_touch_half, realistic_touch_two_in_three, realistic_end_half}]" } }
                 }
             },
             "/api/v1/funds": {
@@ -4336,6 +4403,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn goal_odds_come_from_the_instruments_own_stretches() {
+        let app = market_app(false, None).await;
+        let (status, body) = get_json(
+            app.clone(),
+            "/api/v1/goal?symbol=RELIANCE.NS&amount=10000&goal=500&max_loss=500",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let rows = body["rows"].as_array().unwrap();
+        let days: Vec<u64> = rows
+            .iter()
+            .map(|r| r["horizon_days"].as_u64().unwrap())
+            .collect();
+        assert_eq!(days, [1, 3, 5, 21, 63]);
+        for r in rows {
+            let f = |k: &str| r[k].as_f64().unwrap();
+            assert!(f("touches_goal") >= f("ends_at_goal"), "{r}");
+            assert!((f("goal_first") + f("limit_first") + f("neither") - 1.0).abs() < 1e-9);
+        }
+        // A month gives a ₹500 goal more chances than a day does.
+        let touch = |i: usize| rows[i]["touches_goal"].as_f64().unwrap();
+        assert!(touch(3) > touch(0), "{body}");
+        // No goal: the realistic goals still come back.
+        let (_, plain) = get_json(app.clone(), "/api/v1/goal?symbol=RELIANCE.NS").await;
+        assert!(plain["rows"][3]["realistic_touch_half"].is_number());
+        let (status, _) = get_json(app, "/api/v1/goal?symbol=RELIANCE.NS&amount=5").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
     async fn the_home_page_lists_todays_movers_among_listings_fit_to_consider() {
         let dir = std::env::temp_dir().join(format!("gm-market-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -4483,6 +4580,18 @@ mod tests {
         })
         .await
         .unwrap();
+        // With a profit goal the overnight fund can't reach, the pick changes or says why not.
+        let (status, with_goal) =
+            get_json(app.clone(), "/api/v1/plan?amount=10000&days=3&goal=150").await;
+        assert_eq!(status, StatusCode::OK, "{with_goal}");
+        let p = &with_goal["plan"];
+        let picked = &p["options"][p["pick"].as_u64().unwrap() as usize];
+        assert!(picked["goal_chance"].is_number(), "{p}");
+        let why = p["why"].as_str().unwrap();
+        assert!(
+            why.contains("most likely to make +₹150") || why.contains("isn't realistic"),
+            "{why}"
+        );
         let (status, body) = get_json(app.clone(), "/api/v1/plan?amount=10000&days=3").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let plan = &body["plan"];

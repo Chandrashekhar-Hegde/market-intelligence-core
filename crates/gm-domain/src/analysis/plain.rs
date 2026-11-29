@@ -58,6 +58,9 @@ pub struct RangeRow {
     /// reached on the way (see `validation::ChanceCheck`).
     pub percentiles: Vec<f64>,
     pub dip_percentiles: Vec<f64>,
+    /// Every percentile of the highest point reached on the way (empty for a simulated row).
+    #[serde(default)]
+    pub peak_percentiles: Vec<f64>,
     /// "past stretches" or "jump-diffusion".
     #[serde(default)]
     pub model: String,
@@ -367,6 +370,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
             n_stretches: c.n_stretches,
             percentiles: c.percentiles.clone(),
             dip_percentiles: c.dip_percentiles.clone(),
+            peak_percentiles: c.peak_percentiles.clone(),
             model: c.model.clone(),
         })
         .collect();

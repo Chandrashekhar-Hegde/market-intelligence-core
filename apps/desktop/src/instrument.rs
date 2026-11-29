@@ -21,6 +21,8 @@ use gpui_kit::{
 use crate::{api, chart::PriceChart, fmt};
 
 const AMOUNT: f64 = 10_000.0;
+/// After typing in the amount, goal or limit, wait this long before asking for the odds.
+const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
 /// How often the price is checked while the market is open.
 const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -39,6 +41,11 @@ pub struct InstrumentView {
     futures: Entity<crate::futures::FuturesView>,
     home: Entity<crate::home::HomeView>,
     amount: Entity<InputState>,
+    /// "I want to make ₹" and "the most I'd lose ₹", and the odds for them.
+    goal_in: Entity<InputState>,
+    limit_in: Entity<InputState>,
+    goals: Option<Result<Vec<gm_domain::analysis::goal::GoalRow>, String>>,
+    _goal_task: Option<Task<()>>,
     /// The holding period whose mountain is shown (click a row to change it).
     selected: usize,
     state: Load,
@@ -68,9 +75,27 @@ impl InstrumentView {
             }
         })
         .detach();
+        let prefs = crate::settings::get(cx).clone();
         let amount = cx.new(|cx| InputState::new(window, cx).default_value("10000"));
-        cx.subscribe(&amount, |_, _, _: &InputEvent, cx| cx.notify())
+        let goal_in = cx.new(|cx| {
+            let s = InputState::new(window, cx).placeholder("say ₹1,000");
+            if prefs.goal > 0.0 {
+                s.default_value(format!("{}", prefs.goal))
+            } else {
+                s
+            }
+        });
+        let limit_in =
+            cx.new(|cx| InputState::new(window, cx).default_value(format!("{}", prefs.max_loss)));
+        for input in [&amount, &goal_in, &limit_in] {
+            cx.subscribe(input, |this, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    this.ask_goal(true, cx);
+                }
+                cx.notify();
+            })
             .detach();
+        }
         // Opens on the markets home unless a symbol is given (screenshots).
         let symbol = std::env::var("GM_DESKTOP_SYMBOL").ok();
         let home = cx.new(crate::home::HomeView::new);
@@ -84,6 +109,10 @@ impl InstrumentView {
             chart: cx.new(|_| PriceChart::new()),
             futures: cx.new(|_| crate::futures::FuturesView::new()),
             amount,
+            goal_in,
+            limit_in,
+            goals: None,
+            _goal_task: None,
             selected: 3,
             state: Load::Home,
             home,
@@ -160,6 +189,35 @@ impl InstrumentView {
         }));
     }
 
+    fn number(input: &Entity<InputState>, cx: &App) -> f64 {
+        input
+            .read(cx)
+            .value()
+            .replace([',', '₹', ' '], "")
+            .parse()
+            .unwrap_or(0.0)
+    }
+
+    /// Asks for the goal odds of the instrument shown, after a pause when typing.
+    fn ask_goal(&mut self, after_typing: bool, cx: &mut Context<Self>) {
+        let Load::Ready(i) = &self.state else { return };
+        let symbol = i.symbol.clone();
+        let amount = Self::number(&self.amount, cx).max(1.0);
+        let goal = Self::number(&self.goal_in, cx).max(0.0);
+        let limit = Self::number(&self.limit_in, cx).max(0.0);
+        self._goal_task = Some(cx.spawn(async move |this, cx| {
+            if after_typing {
+                cx.background_executor().timer(TYPING_PAUSE).await;
+            }
+            let rows = api::goal(&symbol, amount, goal, limit).await;
+            this.update(cx, |v, cx| {
+                v.goals = Some(rows);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     /// Back to the markets home, with fresh prices.
     pub fn go_home(&mut self, cx: &mut Context<Self>) {
         self.state = Load::Home;
@@ -187,6 +245,7 @@ impl InstrumentView {
             self.futures.update(cx, |f, cx| f.set(sym, price, bars, cx));
             self.state = Load::Ready(Box::new(i));
             self.stale = Some(at);
+            self.ask_goal(false, cx);
         }
         self._task = Some(cx.spawn(async move |this, cx| {
             // Ten years once; the range tabs only move the chart's window.
@@ -214,7 +273,10 @@ impl InstrumentView {
                         let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
                         view.futures.update(cx, |f, cx| f.set(sym, price, bars, cx));
                         crate::settings::remember(cx, &i.symbol);
-                        Load::Ready(Box::new(i))
+                        view.goals = None;
+                        view.state = Load::Ready(Box::new(i));
+                        view.ask_goal(false, cx);
+                        return cx.notify();
                     }
                     Err(e) => Load::Failed(e),
                 };
@@ -322,6 +384,98 @@ impl InstrumentView {
             .child(chips)
             .children(source.map(|s| div().text_xs().text_color(muted).child(s)))
             .children(rows)
+    }
+}
+
+impl InstrumentView {
+    /// "I want to make ₹X": the odds for each period from the instrument's own past stretches,
+    /// next to the loss limit, and what goal was realistic.
+    fn goal_block(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let t = cx.theme();
+        let (muted, danger) = (t.muted_foreground, t.danger);
+        let goal = Self::number(&self.goal_in, cx);
+        let limit = Self::number(&self.limit_in, cx);
+        let rs = |v: f64| fmt::money(v, "INR");
+        let in_100 = |c: f64| format!("{:.0} in 100", c * 100.0);
+        let inputs = h_flex()
+            .gap_3()
+            .items_center()
+            .child(div().child("I want to make ₹"))
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_S)
+                    .child(Input::new(&self.goal_in)),
+            )
+            .child(div().child("Most I'd lose ₹"))
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_S)
+                    .child(Input::new(&self.limit_in)),
+            );
+        let rows = match &self.goals {
+            None => div().text_color(muted).child("Working out the odds…"),
+            Some(Err(e)) => div().text_color(danger).child(SharedString::from(e.clone())),
+            Some(Ok(rows)) => v_flex().gap_2().children(rows.iter().map(|r| {
+                let realistic = format!(
+                    "Realistic, after costs: at their best, half the stretches got to {} and 2 in 3 to {}; half ended above {}.",
+                    rs(r.realistic_touch_half),
+                    rs(r.realistic_touch_two_in_three),
+                    rs(r.realistic_end_half)
+                );
+                let mut cell = v_flex().flex_1().min_w_0();
+                if goal > 0.0 {
+                    cell = cell
+                        .child(div().child(format!(
+                            "Ended at {}+ after costs in {} · reached it on the way in {}{}",
+                            rs(goal),
+                            in_100(r.ends_at_goal),
+                            in_100(r.touches_goal),
+                            r.median_days_to_goal
+                                .map_or(String::new(), |d| format!(", typically by day {d:.0}"))
+                        )))
+                        .child(div().text_sm().child(format!(
+                            "Came first: your goal {} · your {} limit {} · neither {}",
+                            in_100(r.goal_first),
+                            rs(limit),
+                            in_100(r.limit_first),
+                            in_100(r.neither)
+                        )));
+                }
+                h_flex()
+                    .gap_4()
+                    .items_start()
+                    .child(
+                        div()
+                            .w(crate::tokens::COL_NUM_S)
+                            .flex_none()
+                            .font_weight(FontWeight::BOLD)
+                            .child(period_label(r.horizon_days)),
+                    )
+                    .child(cell.child(div().text_sm().text_color(muted).child(realistic)))
+            })),
+        };
+        v_flex()
+            .mt_6()
+            .gap_2()
+            .child(div().text_lg().font_weight(FontWeight::BOLD).child("Your goal"))
+            .child(inputs)
+            .child(div().text_sm().text_color(muted).child(if goal > 0.0 {
+                "From every past stretch of each length in its ten years, after costs. \"Reached on the way\" is if you sell the moment you hit the goal; \"came first\" is a take-profit against a stop-loss. Past stretches, not a promise."
+            } else {
+                "Type the profit you want to see how often it was reached. Until then: what was realistic, from every past stretch of each length, after costs."
+            }))
+            .child(rows)
+    }
+}
+
+fn period_label(days: usize) -> &'static str {
+    match days {
+        1 => "1 day",
+        3 => "3 days",
+        5 => "1 week",
+        21 => "1 month",
+        63 => "3 months",
+        _ => "",
     }
 }
 
@@ -439,9 +593,16 @@ fn pnl_rows(
                         in_100(p.profit_chance)
                     )))
                     .child(div().text_sm().text_color(t.muted_foreground).child(format!(
-                        "worst 1 in 20 {} · dipped {} on the way (1 in 20) · costs {} · tested: held {}",
+                        "worst 1 in 20 {} · dipped {} on the way (1 in 20){} · costs {} · tested: held {}",
                         rs(p.worst_1_in_20),
                         fmt::money(-p.dip_1_in_20, "INR"),
+                        // The mirror of the dip: how high it rose on the way (1 in 20).
+                        row.peak_percentiles
+                            .get(95)
+                            .map_or(String::new(), |r| format!(
+                                " · rose {} on the way (1 in 20)",
+                                fmt::money(amount * r, "INR")
+                            )),
                         fmt::money(p.costs, "INR"),
                         in_100(row.held)
                     ))),
@@ -545,7 +706,13 @@ impl Render for InstrumentView {
             }
             Load::Ready(i) => {
                 // The futures section signals itself once its fan has arrived.
-                if section.as_deref() != Ok("futures") {
+                // So do the goal odds.
+                let waits = match section.as_deref() {
+                    Ok("futures") => true,
+                    Ok("goal") => self.goals.is_none(),
+                    _ => false,
+                };
+                if !waits {
                     crate::ready(window, cx, "instrument");
                 }
                 let p = &i.plain;
@@ -691,6 +858,11 @@ impl Render for InstrumentView {
                                 .clone()
                                 .map(|d| div().mt_2().text_sm().text_color(muted).child(d)),
                         );
+                    // GM_DESKTOP_SECTION=goal starts at "Your goal".
+                    if section.as_deref() == Ok("goal") {
+                        body = v_flex();
+                    }
+                    body = body.child(self.goal_block(cx));
                 }
                 body = body
                     .child(heading("Price history"))

@@ -471,11 +471,12 @@ pub async fn plan(
     amount: f64,
     days: usize,
     max_loss: f64,
+    goal: f64,
     picks: &str,
 ) -> Result<PlanAnswer, String> {
     serde_json::from_value(
         get(&format!(
-            "/api/v1/plan?amount={amount}&days={days}&max_loss={max_loss}&picks={}",
+            "/api/v1/plan?amount={amount}&days={days}&max_loss={max_loss}&goal={goal}&picks={}",
             enc(picks)
         ))
         .await?,
@@ -638,6 +639,21 @@ pub struct Movers {
 
 pub async fn market() -> Result<Movers, String> {
     serde_json::from_value(get("/api/v1/market").await?).map_err(|e| format!("market: {e}"))
+}
+
+/// "I want to make ₹X": the odds per holding period from the instrument's own past stretches.
+pub async fn goal(
+    symbol: &str,
+    amount: f64,
+    goal: f64,
+    max_loss: f64,
+) -> Result<Vec<gm_domain::analysis::goal::GoalRow>, String> {
+    let v = get(&format!(
+        "/api/v1/goal?symbol={}&amount={amount}&goal={goal}&max_loss={max_loss}",
+        enc(symbol)
+    ))
+    .await?;
+    serde_json::from_value(v["rows"].clone()).map_err(|e| format!("goal: {e}"))
 }
 
 #[cfg(test)]
