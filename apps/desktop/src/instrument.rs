@@ -242,7 +242,9 @@ impl InstrumentView {
             let n = sessions(self.range);
             self.chart.update(cx, |c, cx| c.set(bars, n, cx));
             let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
-            self.futures.update(cx, |f, cx| f.set(sym, price, bars, cx));
+            let tested = tested_ranges(&i.plain.ranges);
+            self.futures
+                .update(cx, |f, cx| f.set(sym, price, bars, tested, cx));
             self.state = Load::Ready(Box::new(i));
             self.stale = Some(at);
             self.ask_goal(false, cx);
@@ -271,7 +273,9 @@ impl InstrumentView {
                         let bars = i.bars.clone();
                         view.chart.update(cx, |c, cx| c.set(bars, sessions, cx));
                         let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
-                        view.futures.update(cx, |f, cx| f.set(sym, price, bars, cx));
+                        let tested = tested_ranges(&i.plain.ranges);
+                        view.futures
+                            .update(cx, |f, cx| f.set(sym, price, bars, tested, cx));
                         crate::settings::remember(cx, &i.symbol);
                         view.goals = None;
                         view.state = Load::Ready(Box::new(i));
@@ -486,6 +490,14 @@ fn quality_note(q: &serde_json::Value, cx: &App) -> gpui_kit::Div {
         .text_color(t.warning)
         .child("Data checks found:")
         .children(warnings.into_iter().map(|w| div().child(format!("• {w}"))))
+}
+
+/// How the instrument's 9-in-10 ranges held on unseen past periods: (days, held, tested).
+fn tested_ranges(ranges: &[RangeRow]) -> Vec<(usize, f64, usize)> {
+    ranges
+        .iter()
+        .map(|r| (r.horizon_days, r.held, r.n_tested))
+        .collect()
 }
 
 fn sessions(range: &str) -> usize {

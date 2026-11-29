@@ -43,15 +43,13 @@ Item states (GitHub labels):
 | 0.11 Readable actions | Gemini in production with two keys and a queue; plain answers (never a bare Hold) with ranges tested per period; 1-day and 3-day answers; a split detector; the native GPUI desktop app; a Gemini-worded daily brief traceable to its numbers | #153–#156, [plan](plans/phase-0.11.md) |
 | 0.12 Money in, money out | Interactive desktop charts and instant cached screens; profit or loss after costs at 1 day–3 months; "Is the maths real?" scoreboard; Merton jump-diffusion for the 3-month range; probability mountain; every NSE stock and ETF (bhavcopy) and every mutual fund (AMFI), screened, with a momentum lean; the time-bound planner | #157–#162, [plan](plans/phase-0.12.md) |
 | 0.13 One GPUI app | U1: the GPUI app also runs in the browser at `/app/`, same code. U2: Longbridge-style frame: title bar with theme switch, folding sidebar, dock panels that open, close, resize and move (layout saved), status bar, error notifications, a Settings page (theme, panels, planner defaults, server), saved on disk or in the browser. U3: the theme reaches every chart and label (contrast-tested), all sizes named in one file. U4: the possible-futures chart (1D–5Y, three highlighted futures) and a seed from the data with its simulation error stated U5–U6: Compare, How it works and every number behind an answer in the app; the app is the website at `/`; React retired, with a browser smoke on the image in CI. Search backups (NSE listings, OpenFIGI) | #178, #179, #180, #182, #183, #184, [plan](plans/phase-0.13.md) |
-
 | 0.13.1 Owner's round | Chart zoom without moving the page and pages that fill the panel; a markets home in Instrument; profit goals (odds, goal vs loss limit, realistic goals, goal-led plans) | #188, #189, #190 (closes #185–#187) |
-| 0.14 (in progress) | Plain wheel scrolls, Ctrl/⌘ or pinch zooms, ranges beside the chart, futures labels true of their path; every exchange in Explore | #191, #192 |
+| 0.14 (in progress) | Plain wheel scrolls, Ctrl/⌘ or pinch zooms, ranges beside the chart, futures labels true of their path; every exchange in Explore; each forecast explains how it is made ([plan](plans/phase-0.14.md)) | #194 (closes #191), #195 (closes #192), #193 |
 
 ## Next, in order
 
 | Order | Issue | Goal | State | Blocked by |
 |---|---|---|---|---|
-| 0 | [#193](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/193) | How each forecast is made, with its own numbers; the methodology justified | `agent-ready` | — |
 | 1 | [#164](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/164) | Watch the live parts in NSE hours (close range, 1-day P&L, brief refresh, evening bhavcopy) | `agent-ready` | a trading day |
 | 2 | [#173](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/173) | Constants register for `gm-api` and UI tokens | `agent-ready` | — |
 | 3 | [#163](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/163) | Replay the planner's past picks | `agent-ready` | — |

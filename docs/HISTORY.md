@@ -337,3 +337,14 @@ Europe and the US, and chose to screen each on its main index's members, with NS
 - **BSE:** its website serves a script shell to automated clients, so its terms couldn't be read.
   As agreed, Explore lists the BSE listings of NSE's shares instead.
 - **Beijing:** left out; Yahoo doesn't carry it.
+## 30 Nov: the forecasts explain themselves
+
+The owner asked what the futures mean, for the real methodology and for a justification of every
+choice so far and next. `docs/plans/phase-0.14.md` answers with the evidence in the repo, and
+every futures chart now lists its own numbers.
+
+The new point it makes plainly is that the simulation's error is the small part. The large part
+is how many separate periods ten years hold:
+- 117 months, so a monthly chance is good to about ±9 in 100;
+- 9 years, so a yearly chance is good to about ±33;
+- one five-year stretch.

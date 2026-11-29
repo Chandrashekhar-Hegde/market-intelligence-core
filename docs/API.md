@@ -167,6 +167,9 @@ Wikipedia source and date) and are screened on five years of Yahoo daily bars, r
 at one symbol a second; `median_value` is in rupees at the day's rate, `last_close` in the market's
 `currency`. Every answer also carries `markets` (each with its `as_of`), `suffix`, `names` and a
 `note`; a market not yet fetched says so in `note` rather than looking empty.
+`GET /api/v1/projection` also returns `first_date` (the first daily bar used) and `drift_annual`
+(the average daily log return the futures use × 252: the home index's for a single stock, see
+`drift_from`) since 0.14 (#193).
 
 `GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
 with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.

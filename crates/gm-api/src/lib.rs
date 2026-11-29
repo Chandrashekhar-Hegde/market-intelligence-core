@@ -1426,6 +1426,14 @@ async fn live_projection(
     let drift_from = index
         .as_ref()
         .map_or("own history".to_string(), |(_, n)| n.clone());
+    // The average daily move the futures use, as a yearly rate (252 sessions), for the
+    // "how this forecast is made" panel.
+    let drift_annual = 252.0
+        * index.as_ref().map_or_else(
+            || fit.returns.iter().sum::<f64>() / fit.returns.len() as f64,
+            |(m, _)| *m,
+        );
+    let first_date = chart.bars.first().map(|b| b.date);
     let (price, sym) = (query.price, symbol.clone());
     let projections = tokio::task::spawn_blocking(move || {
         let returns: Vec<f64> = match index {
@@ -1457,7 +1465,9 @@ async fn live_projection(
         "last_date": last_date,
         "computed_at": chrono::Utc::now(),
         "history_days": history_days,
+        "first_date": first_date,
         "drift_from": drift_from,
+        "drift_annual": drift_annual,
         "projections": projections,
     })))
 }
@@ -5254,6 +5264,20 @@ mod tests {
         assert!(body["history_days"].as_u64().unwrap() > 0);
         // A single stock takes its home index's growth.
         assert_ne!(body["drift_from"], "own history", "{}", body["drift_from"]);
+        // What the "how it's made" panel quotes: the span used and the growth as a yearly rate
+        // (the fixture is the index's 10 years under its own name, so its own mean).
+        let closes: Vec<f64> = base["chart"]["bars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["adj_close"].as_f64().unwrap())
+            .collect();
+        let mean = (closes[closes.len() - 1] / closes[0]).ln() / (closes.len() - 1) as f64;
+        assert!(
+            (body["drift_annual"].as_f64().unwrap() - 252.0 * mean).abs() < 1e-9,
+            "{body}"
+        );
+        assert_eq!(body["first_date"], base["chart"]["bars"][0]["date"]);
         let boot = &body["projections"][2];
         let fan = boot["fan"].as_array().unwrap();
         // Thinned for drawing, but it still ends on day 1,250.
