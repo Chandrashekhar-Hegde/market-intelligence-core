@@ -16,7 +16,7 @@ use gpui_kit::{
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     PathBuilder, PinchEvent, Pixels, Render, ScrollEvent, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window, canvas, div,
-    point,
+    point, prelude::FluentBuilder as _,
 };
 
 use crate::{api, fmt, tokens};
@@ -51,6 +51,9 @@ pub struct CompareView {
     window: Option<(usize, usize)>,
     drag: Option<(f32, usize, usize)>,
     bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// A new comparison is on its way: the old one stays on screen, dimmed, so the page
+    /// doesn't collapse and jump.
+    loading: bool,
     _task: Option<Task<()>>,
 }
 
@@ -117,6 +120,7 @@ impl CompareView {
             show_maths: false,
             hover: None,
             window: None,
+            loading: false,
             drag: None,
             bounds: Rc::default(),
             _task: None,
@@ -147,12 +151,13 @@ impl CompareView {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.data = None;
         self.window = None;
         cx.notify();
         if self.symbols.len() < 2 {
+            self.data = None;
             return;
         }
+        self.loading = true;
         let (symbols, range) = (self.symbols.clone(), self.range);
         self._task = Some(cx.spawn(async move |this, cx| {
             let result = api::compare(&symbols, range).await;
@@ -164,6 +169,7 @@ impl CompareView {
                     v.matrix = if apart { Matrix::Weekly } else { Matrix::Daily };
                 }
                 v.data = Some(result);
+                v.loading = false;
                 cx.notify();
             })
             .ok();
@@ -266,7 +272,20 @@ impl Render for CompareView {
                 "Which did better, which is riskier, and do they move together? Two to ten instruments from any exchange, on the days they all traded.",
             ))
             .child(chips)
-            .child(controls);
+            .child(controls)
+            .child(
+                div()
+                    .id("compare-status")
+                    .test_support()
+                    .h(tokens::STATUS_H)
+                    .text_sm()
+                    .text_color(muted)
+                    .child(if self.loading && self.data.is_some() {
+                        format!("Aligning {} price histories…", self.symbols.len())
+                    } else {
+                        String::new()
+                    }),
+            );
         let page = v_flex().w_full().gap_4().child(head);
         let c = match &self.data {
             _ if self.symbols.len() < 2 => {
@@ -592,7 +611,10 @@ impl Render for CompareView {
                     })),
             );
 
-        let mut page = page
+        let mut body = v_flex()
+            .w_full()
+            .gap_4()
+            .when(self.loading, |d| d.opacity(tokens::STALE_OPACITY))
             .child(div().text_sm().text_color(muted).child(format!(
                 "Over the last {years:.0} year{} ({} trading days all of them traded).",
                 if years == 1.0 { "" } else { "s" },
@@ -615,9 +637,9 @@ impl Render for CompareView {
                     })),
             );
         if self.show_maths {
-            page = page.child(self.maths(&c, cx));
+            body = body.child(self.maths(&c, cx));
         }
-        page
+        page.child(body)
     }
 }
 

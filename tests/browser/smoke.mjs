@@ -49,6 +49,26 @@ for (const [name, engine, args] of engines) {
   await page.waitForTimeout(500)
   const scale = await page.evaluate(() => window.visualViewport?.scale ?? 1)
   if (out) await page.screenshot({ path: `${out}/smoke-${name}.png` })
+  // Routing: the address names the screen; a reload reopens it; Back returns to the last one.
+  // The app syncs the address once a second, so each check waits a little longer than that.
+  const hash = () => page.evaluate(() => location.hash)
+  const routes = []
+  const opened = await hash()
+  if (opened !== '#/guide') routes.push(`after opening How it works the address is "${opened}", not #/guide`)
+  await page.goto(new URL('#/plan', url).href)
+  await page.reload()
+  await page.waitForFunction(() => !document.querySelector('#loading:not(.error)'), null, { timeout: 60_000 })
+  await page.waitForTimeout(4_000)
+  const reloaded = await hash()
+  if (reloaded !== '#/plan') routes.push(`a reload on #/plan ended on "${reloaded}"`)
+  await page.mouse.click(70, 311)
+  await page.waitForTimeout(2_500)
+  const moved = await hash()
+  if (moved !== '#/guide') routes.push(`the sidebar didn't move the address to #/guide ("${moved}")`)
+  await page.goBack()
+  await page.waitForTimeout(3_000)
+  const back = await hash()
+  if (back !== '#/plan') routes.push(`Back ended on "${back}", not #/plan (the app must follow, not rewrite it)`)
   const problems = [
     ...errors.map((e) => `page error: ${e}`),
     ...(loaderError ? [`loader: ${loaderError}`] : []),
@@ -56,6 +76,7 @@ for (const [name, engine, args] of engines) {
     ...(api.length === 0 ? ['the app made no API calls'] : []),
     ...(scale !== 1 ? [`the browser zoomed the page (scale ${scale})`] : []),
     ...(!scrolled ? ['a plain wheel did not scroll the page'] : []),
+    ...routes,
   ]
   console.log(`${name}: ${problems.length ? problems.join('; ') : 'ok'} (canvas ${canvases}, API calls ${api.length})`)
   failed ||= problems.length > 0

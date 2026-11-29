@@ -293,6 +293,16 @@ impl InstrumentView {
 }
 
 impl InstrumentView {
+    /// The symbol shown or being opened, for the web address; None on the markets home.
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
+    pub fn symbol(&self) -> Option<String> {
+        match &self.state {
+            Load::Ready(i) => Some(i.symbol.clone()),
+            Load::Loading(t) => Some(t.clone()),
+            Load::Home | Load::Failed(_) => None,
+        }
+    }
+
     /// Matches to pick from, with a chip per exchange they came from.
     fn results(&self, found: &Result<api::Found, String>, cx: &mut Context<Self>) -> gpui_kit::Div {
         let t = cx.theme();

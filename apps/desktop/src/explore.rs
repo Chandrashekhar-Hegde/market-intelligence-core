@@ -10,7 +10,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, Window, div, prelude::FluentBuilder as _,
+    Styled as _, Task, TestSupportExt as _, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::{api, fmt, today::Open};
@@ -25,6 +25,8 @@ pub struct ExploreView {
     search: Entity<InputState>,
     data: Option<Result<api::Universe, String>>,
     funds: Option<Result<api::Funds, String>>,
+    /// A new list is on its way: the old one stays on screen, dimmed, so the page doesn't jump.
+    loading: bool,
     _task: Option<Task<()>>,
 }
 
@@ -60,6 +62,7 @@ impl ExploreView {
             search,
             data: None,
             funds: None,
+            loading: false,
             _task: None,
         };
         v.load(cx);
@@ -85,10 +88,10 @@ impl ExploreView {
             }));
             return;
         }
-        if self.data.is_none() {
-            self.data =
-                api::from_disk(|| api::universe(&market, view, kind, &q)).map(|(u, _)| Ok(u));
+        if let Some((u, _)) = api::from_disk(|| api::universe(&market, view, kind, &q)) {
+            self.data = Some(Ok(u));
         }
+        self.loading = true;
         self._task = Some(cx.spawn(async move |this, cx| {
             let data = api::universe(&market, view, kind, &q).await;
             this.update(cx, |v, cx| {
@@ -100,6 +103,7 @@ impl ExploreView {
                 if data.is_ok() || v.data.is_none() {
                     v.data = Some(data);
                 }
+                v.loading = false;
                 cx.notify();
             })
             .ok();
@@ -119,7 +123,6 @@ impl ExploreView {
                 self.view = "consider";
             }
         }
-        self.data = None;
         self.load(cx);
         cx.notify();
     }
@@ -206,7 +209,25 @@ impl Render for ExploreView {
                             .child(self.tab("f-active", "Active funds", None, Some("fund-active"), cx))
                     })
                     .child(div().w(crate::tokens::INPUT_L).child(Input::new(&self.search)))
-            });
+            })
+            .child(
+                div()
+                    .id("explore-status")
+                    .test_support()
+                    .h(crate::tokens::STATUS_H)
+                    .text_sm()
+                    .text_color(muted)
+                    .child(if self.loading {
+                        let name = self
+                            .markets
+                            .iter()
+                            .find(|m| m.code == self.market)
+                            .map_or("the list".to_string(), |m| m.name.clone());
+                        format!("Loading {name}…")
+                    } else {
+                        String::new()
+                    }),
+            );
         if self.kind.starts_with("fund-") {
             let body = match &self.funds {
                 None => div().mt_6().child("Loading AMFI's fund list…"),
@@ -401,10 +422,12 @@ impl Render for ExploreView {
                 list
             }
         };
-        v_flex()
-            .w_full()
-            .child(header)
-            .child(crate::tokens::wide_table("stocks-table", body))
+        v_flex().w_full().child(header).child(
+            div()
+                .w_full()
+                .when(self.loading, |d| d.opacity(crate::tokens::STALE_OPACITY))
+                .child(crate::tokens::wide_table("stocks-table", body)),
+        )
     }
 }
 
@@ -471,7 +494,11 @@ mod tests {
             window.click("m-jp", cx);
             let v = view.read(cx);
             assert_eq!(v.market, "jp");
-            assert!(v.data.is_none(), "the Japanese list is being loaded");
+            assert!(v.loading, "the Japanese list is being loaded");
+            assert!(
+                v.data.is_some(),
+                "the old list stays on screen (dimmed) so the page doesn't jump"
+            );
             assert_eq!(
                 (v.view, v.kind),
                 ("consider", "all"),

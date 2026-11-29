@@ -33,6 +33,13 @@ pub const ZERO_LINE_OVERHANG: Pixels = px(3.);
 pub const ZERO_LINE_W: Pixels = px(2.);
 /// The futures chart: its height, and line widths for the faint and highlighted futures.
 pub const FUTURES_H: Pixels = px(340.);
+/// A one-line status slot (small text) that keeps its height when empty, so loading never moves
+/// the page.
+pub const STATUS_H: Pixels = px(20.);
+/// The hover read-out over a chart: two lines of small text, fixed so the chart never shifts.
+pub const HINT_H: Pixels = px(40.);
+/// Content kept on screen while its replacement loads is drawn at this opacity.
+pub const STALE_OPACITY: f32 = 0.4;
 pub const LINE_THIN: Pixels = px(1.);
 pub const LINE_BOLD: Pixels = px(2.5);
 /// A colour key next to a series name.
