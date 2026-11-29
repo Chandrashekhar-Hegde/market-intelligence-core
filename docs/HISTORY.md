@@ -325,3 +325,15 @@ Two more things from the same review:
 - The futures labels said "typical future: 41 in 100 end higher". That path was the one closest
   to the median day by day, and where it ended was luck. Highlighted futures are now picked by
   where they end first, so "half ended higher" is true of the middle one.
+
+## 29 Nov (night): every exchange in Explore
+
+Explore covered only NSE. The owner asked for BSE, Singapore, Hong Kong, China, Japan, Germany,
+Europe and the US, and chose to screen each on its main index's members, with NSE kept whole.
+- **Members:** about 1,360 companies, taken from Wikipedia by a script (`scripts/index_members.py`)
+  so lists can be refreshed when the indices change.
+- **Prices:** five years of Yahoo daily bars per member, fetched once a day at one symbol a second.
+  This fetch skips the chart cache, which never evicts and would otherwise hold about 100 MB.
+- **BSE:** its website serves a script shell to automated clients, so its terms couldn't be read.
+  As agreed, Explore lists the BSE listings of NSE's shares instead.
+- **Beijing:** left out; Yahoo doesn't carry it.

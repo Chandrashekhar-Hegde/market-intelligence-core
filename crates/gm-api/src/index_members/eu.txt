@@ -1,0 +1,77 @@
+# Europe: Euro Stoxx 50 and CAC 40
+# Source: https://en.wikipedia.org/wiki/EURO_STOXX_50, https://en.wikipedia.org/wiki/CAC_40 (retrieved 2026-11-29)
+# Yahoo symbol <TAB> name. Regenerate with scripts/index_members.py.
+ABI.BR	Anheuser-Busch InBev
+AC.PA	Accor
+ACA.PA	Crédit Agricole
+AD.AS	Ahold Delhaize
+ADS.DE	Adidas
+ADYEN.AS	Adyen
+AI.PA	Air Liquide
+AIR.PA	Airbus
+ALV.DE	Allianz
+ARGX.BR	Argenx
+ASML.AS	ASML Holding
+BAS.DE	BASF
+BAYN.DE	Bayer
+BBVA.MC	BBVA
+BMW.DE	BMW
+BN.PA	Danone
+BNP.PA	BNP Paribas
+BVI.PA	Bureau Veritas
+CA.PA	Carrefour
+CAP.PA	Capgemini
+CS.PA	Axa
+DB1.DE	Deutsche Börse
+DBK.DE	Deutsche Bank
+DG.PA	Vinci SA
+DHL.DE	Deutsche Post
+DSY.PA	Dassault Systèmes
+DTE.DE	Deutsche Telekom
+EL.PA	EssilorLuxottica
+EN.PA	Bouygues
+ENEL.MI	Enel
+ENGI.PA	Engie
+ENI.MI	Eni
+ENR.DE	Siemens Energy
+ENX.PA	Euronext
+ERF.PA	Eurofins Scientific
+FGR.PA	Eiffage
+GLE.PA	Société Générale
+HO.PA	Thales
+IBE.MC	Iberdrola
+IFX.DE	Infineon Technologies
+INGA.AS	ING Group
+ISP.MI	Intesa Sanpaolo
+ITX.MC	Inditex
+KER.PA	Kering
+LR.PA	Legrand
+MBG.DE	Mercedes-Benz Group
+MC.PA	LVMH Moët Hennessy Louis Vuitton
+ML.PA	Michelin
+MT.AS	ArcelorMittal
+MUV2.DE	Munich Re
+NDA-FI.HE	Nordea
+NOKIA.HE	Nokia
+OR.PA	L'Oréal
+ORA.PA	Orange
+PRX.AS	Prosus
+PUB.PA	Publicis
+RACE.MI	Ferrari
+RHM.DE	Rheinmetall
+RI.PA	Pernod Ricard
+RMS.PA	Hermès
+RNO.PA	Renault
+SAF.PA	Safran
+SAN.MC	Banco Santander
+SAN.PA	Sanofi
+SAP.DE	SAP
+SGO.PA	Saint-Gobain
+SIE.DE	Siemens
+STLAP.PA	Stellantis
+STMPA.PA	STMicroelectronics
+SU.PA	Schneider Electric
+TTE.PA	TotalEnergies
+UCG.MI	UniCredit
+URW.PA	Unibail-Rodamco-Westfield
+VIE.PA	Veolia

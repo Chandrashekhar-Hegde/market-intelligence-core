@@ -1,0 +1,33 @@
+# Singapore: Straits Times Index (STI)
+# Source: https://en.wikipedia.org/wiki/Straits_Times_Index (retrieved 2026-11-29)
+# Yahoo symbol <TAB> name. Regenerate with scripts/index_members.py.
+5E2.SI	Seatrium Limited
+9CI.SI	CapitaLand Investment
+A17U.SI	CapitaLand Ascendas REIT
+AJBU.SI	Keppel DC Reit
+BN4.SI	Keppel Corporation
+BS6.SI	Yangzijiang Shipbuilding Holdings [zh]
+BUOU.SI	Frasers Logistics & Commercial Trust
+C09.SI	City Developments Limited
+C38U.SI	CapitaLand Integrated Commercial Trust
+C6L.SI	Singapore Airlines
+D01.SI	DFI Retail Group Holdings Limited
+D05.SI	DBS Group Holdings
+F34.SI	Wilmar International
+G13.SI	Genting Singapore PLC
+H78.SI	Hongkong Land Holdings
+J36.SI	Jardine Matheson Holdings Limited
+J69U.SI	Frasers Centrepoint Trust
+M44U.SI	Mapletree Logistics Trust
+ME8U.SI	Mapletree Industrial Trust
+N2IU.SI	Mapletree Pan Asia Commercial Trust
+O39.SI	OCBC Bank
+S58.SI	SATS
+S63.SI	Singapore Technologies Engineering
+S68.SI	Singapore Exchange
+U11.SI	United Overseas Bank
+U14.SI	UOL Group
+U96.SI	Sembcorp Industries
+V03.SI	Venture Corporation
+Y92.SI	Thai Beverages
+Z74.SI	Singtel

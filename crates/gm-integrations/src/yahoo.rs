@@ -587,7 +587,23 @@ impl YahooClient {
         {
             return Ok(Arc::clone(data));
         }
+        let data = self.chart_uncached(&symbol, range).await?;
+        self.cache
+            .lock()
+            .expect("cache lock")
+            .insert(key, (Instant::now(), Arc::clone(&data)));
+        Ok(data)
+    }
 
+    /// The same daily bars without keeping them: for sweeps over many symbols (the other
+    /// exchanges' index members), which would otherwise fill the cache for good.
+    pub async fn chart_uncached(
+        &self,
+        symbol: &str,
+        range: &str,
+    ) -> Result<Arc<ChartData>, ProviderError> {
+        let symbol = validate_symbol(symbol)?;
+        let range = validate_range(range)?;
         let mut url = reqwest::Url::parse(&self.base_url)
             .map_err(|e| ProviderError::InvalidRequest(e.to_string()))?;
         url.path_segments_mut()
@@ -598,12 +614,7 @@ impl YahooClient {
             .append_pair("interval", "1d")
             .append_pair("events", "div,splits");
         let body = self.get_with_retry(url).await?;
-        let data = Arc::new(parse_chart(&body, Utc::now())?);
-        self.cache
-            .lock()
-            .expect("cache lock")
-            .insert(key, (Instant::now(), Arc::clone(&data)));
-        Ok(data)
+        Ok(Arc::new(parse_chart(&body, Utc::now())?))
     }
 
     /// Today's (or the last session's) 1-minute bars, or 5 days of 5-minute bars. Cached for

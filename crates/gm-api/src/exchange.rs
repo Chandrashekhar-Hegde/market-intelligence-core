@@ -266,6 +266,8 @@ pub type Shared = std::sync::Arc<std::sync::RwLock<(Store, Vec<Screened>)>>;
 
 #[derive(Debug, Deserialize)]
 pub struct UniverseQuery {
+    /// nse (default) | bse | one of `boards::MARKETS`.
+    market: Option<String>,
     /// consider | avoid | momentum | all (default consider).
     view: Option<String>,
     /// stock | etf | all (default all).
@@ -280,11 +282,89 @@ pub async fn universe(
     State(state): State<AppState>,
     Query(q): Query<UniverseQuery>,
 ) -> Json<serde_json::Value> {
-    let guard = state.exchange.read().expect("exchange lock");
-    let (store, screened) = &*guard;
+    let market = q.market.as_deref().unwrap_or("nse");
     let view = q.view.as_deref().unwrap_or("consider");
     let kind = q.kind.as_deref().unwrap_or("all");
     let needle = q.q.as_deref().map(str::to_ascii_uppercase);
+    let guard = state.exchange.read().expect("exchange lock");
+    let (store, screened) = &*guard;
+    // Every market on offer, with how fresh it is, for the picker.
+    let nse_as_of = store.days.iter().max().copied();
+    let boards = state.markets.read().expect("markets lock");
+    let mut list = vec![
+        serde_json::json!({"code": "nse", "name": "India (NSE)", "index": "every share and ETF", "as_of": nse_as_of}),
+        serde_json::json!({"code": "bse", "name": "India (BSE)", "index": "BSE listings of NSE's shares", "as_of": nse_as_of}),
+    ];
+    list.extend(crate::boards::MARKETS.iter().map(|(code, name, index, _)| {
+        serde_json::json!({"code": code, "name": name, "index": index,
+            "as_of": boards.get(*code).and_then(|b| b.as_of)})
+    }));
+    if let Some((code, name, index, file)) = crate::boards::MARKETS.iter().find(|m| m.0 == market) {
+        let empty = crate::boards::Board::default();
+        let b = boards.get(*code).unwrap_or(&empty);
+        let fits = |s: &Screened| match view {
+            "avoid" => s.verdict == Verdict::Avoid,
+            "all" => true,
+            _ => s.verdict == Verdict::Consider,
+        };
+        let matches = |s: &Screened| {
+            needle.as_ref().is_none_or(|n| {
+                s.symbol.contains(n.as_str())
+                    || b.names
+                        .get(&s.symbol)
+                        .is_some_and(|x| x.to_ascii_uppercase().contains(n.as_str()))
+            })
+        };
+        let items: Vec<&Screened> = b
+            .items
+            .iter()
+            .filter(|s| fits(s) && matches(s))
+            .take(q.limit.unwrap_or(200).min(2000))
+            .collect();
+        let consider = b
+            .items
+            .iter()
+            .filter(|s| s.verdict == Verdict::Consider)
+            .count();
+        let names: HashMap<&String, &String> = items
+            .iter()
+            .filter_map(|s| b.names.get_key_value(&s.symbol))
+            .collect();
+        return Json(serde_json::json!({
+            "market": code,
+            "markets": list,
+            "suffix": "",
+            "currency": b.currency,
+            "as_of": b.as_of,
+            "days_of_history": b.items.iter().map(|s| s.n_days).max().unwrap_or(0),
+            "n_listings": b.items.len(),
+            "n_consider": consider,
+            "n_avoid": b.items.len() - consider,
+            "note": if b.refreshed.is_none() {
+                format!("{name}: the {index} members are being fetched (one a second); this list fills in within the hour.")
+            } else {
+                format!("{name}: the {} members of the {index}, screened on five years of Yahoo daily prices{}. Index members are large and traded every day; traded value is shown in rupees at today's rate. Membership from Wikipedia, {}.",
+                    crate::boards::members(file).len(),
+                    if b.failed.is_empty() { String::new() } else { format!(" ({} not answered by Yahoo this time)", b.failed.len()) },
+                    crate::boards::source(file).rsplit_once('(').map_or("", |(_, d)| d.trim_end_matches(')')))
+            },
+            "source": "Yahoo Finance daily bars; members from Wikipedia",
+            "names": names,
+            "items": items,
+        }));
+    }
+    drop(boards);
+    // BSE: the same companies' BSE listings (BSE's own files can't be fetched under its terms).
+    let (suffix, market_note) = if market == "bse" {
+        (
+            ".BO",
+            Some(
+                "BSE listings of the shares NSE trades: the same companies, opened on BSE. The screen's figures come from NSE, where most of their trading happens; BSE's own daily file isn't fetched because its terms couldn't be confirmed.",
+            ),
+        )
+    } else {
+        (".NS", None)
+    };
     if view == "momentum" {
         // The momentum lean: the strongest 12-1 month movers among stocks fit to consider.
         let mut m: Vec<&Screened> = screened
@@ -305,6 +385,11 @@ pub async fn universe(
             "n_avoid": screened.iter().filter(|s| s.verdict == Verdict::Avoid).count(),
             "note": gm_domain::analysis::screen::MOMENTUM_EVIDENCE,
             "source": "NSE bhavcopy (nsearchives)",
+            "market": market,
+            "markets": list,
+            "suffix": suffix,
+            "currency": "INR",
+            "names": names_of(&store.names, &m),
             "items": m,
         }));
     }
@@ -338,8 +423,24 @@ pub async fn universe(
         "n_consider": consider,
         "n_avoid": screened.len() - consider,
         "source": "NSE bhavcopy (nsearchives)",
+        "market": market,
+        "markets": list,
+        "suffix": suffix,
+        "currency": "INR",
+        "note": market_note,
+        "names": names_of(&store.names, &items),
         "items": items,
     }))
+}
+
+fn names_of<'a>(
+    names: &'a HashMap<String, String>,
+    items: &[&Screened],
+) -> HashMap<&'a String, &'a String> {
+    items
+        .iter()
+        .filter_map(|s| names.get_key_value(&s.symbol))
+        .collect()
 }
 
 #[cfg(test)]

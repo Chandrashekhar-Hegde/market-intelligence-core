@@ -45,13 +45,12 @@ Item states (GitHub labels):
 | 0.13 One GPUI app | U1: the GPUI app also runs in the browser at `/app/`, same code. U2: Longbridge-style frame: title bar with theme switch, folding sidebar, dock panels that open, close, resize and move (layout saved), status bar, error notifications, a Settings page (theme, panels, planner defaults, server), saved on disk or in the browser. U3: the theme reaches every chart and label (contrast-tested), all sizes named in one file. U4: the possible-futures chart (1D–5Y, three highlighted futures) and a seed from the data with its simulation error stated U5–U6: Compare, How it works and every number behind an answer in the app; the app is the website at `/`; React retired, with a browser smoke on the image in CI. Search backups (NSE listings, OpenFIGI) | #178, #179, #180, #182, #183, #184, [plan](plans/phase-0.13.md) |
 
 | 0.13.1 Owner's round | Chart zoom without moving the page and pages that fill the panel; a markets home in Instrument; profit goals (odds, goal vs loss limit, realistic goals, goal-led plans) | #188, #189, #190 (closes #185–#187) |
-| 0.14 (in progress) | Plain wheel scrolls, Ctrl/⌘ or pinch zooms, ranges beside the chart, futures labels true of their path | #191 |
+| 0.14 (in progress) | Plain wheel scrolls, Ctrl/⌘ or pinch zooms, ranges beside the chart, futures labels true of their path; every exchange in Explore | #191, #192 |
 
 ## Next, in order
 
 | Order | Issue | Goal | State | Blocked by |
 |---|---|---|---|---|
-| 0 | [#192](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/192) | Explore: pick an exchange (NSE whole; others on their main index members) | `agent-ready` | — |
 | 0 | [#193](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/193) | How each forecast is made, with its own numbers; the methodology justified | `agent-ready` | — |
 | 1 | [#164](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/164) | Watch the live parts in NSE hours (close range, 1-day P&L, brief refresh, evening bhavcopy) | `agent-ready` | a trading day |
 | 2 | [#173](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/173) | Constants register for `gm-api` and UI tokens | `agent-ready` | — |
