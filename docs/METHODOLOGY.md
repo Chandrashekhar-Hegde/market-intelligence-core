@@ -122,6 +122,16 @@ honest finding (Fama 1970).
   ended was left to chance (a "typical" future with only 41 in 100 above it, the owner's
   complaint). They are three examples of 2,000, not predictions; the bands are the forecast.
   Tested: each ends within its band (±0.03), they are simulated paths, in order.
+- **How much data stands behind each period (0.14, #193).** The simulation's own error (±2.2 in
+  100 at 2,000 paths) is small next to the data's: a chance estimated from *n* separate periods is
+  good to about ±1.96·√(0.25/n). Ten years (2,467 days) hold 493 separate weeks (±4), 117 months
+  (±9), 39 quarters (±16), 9 years (±33) and one five-year stretch (can't be estimated). Ranges are
+  tested out of sample up to 3 months; longer fans are labelled sketches. Under every futures chart,
+  "How this forecast is made" lists that forecast's own numbers: days used and their dates, the
+  bootstrap's mean run length, where the growth comes from and its yearly rate (`drift_annual`,
+  `first_date` on `/projection`), paths and simulation error, and how 9-in-10 ranges from the same
+  history held on unseen periods of that length (`plain.ranges[].held`). The full reasoning, with
+  the evidence for each choice, is in [plans/phase-0.14.md](plans/phase-0.14.md).
 - **The futures chart (desktop and web, U4).** Tabs 1D, 1W, 1M, 3M, 1Y and 5Y ask
   `/projection?days=` for one fan of 1, 5, 21, 63, 250 or 1,250 sessions from the live price.
   It shows the replay of the instrument's own days (`bootstrap`). For a single stock those days

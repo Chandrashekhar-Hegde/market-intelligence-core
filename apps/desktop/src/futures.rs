@@ -48,6 +48,8 @@ pub struct FuturesView {
     bars: Vec<api::Bar>,
     pub(crate) days: usize,
     cache: HashMap<usize, Result<api::Futures, String>>,
+    /// How past 9-in-10 ranges from this history held at each period: (days, held, tested).
+    tested: Vec<(usize, f64, usize)>,
     /// Where the mouse is across the chart (0 to 1), while it is over it.
     hover: Option<f32>,
     /// Wheel movement not yet turned into a range step.
@@ -68,6 +70,7 @@ impl FuturesView {
                 .and_then(|n| TABS.iter().find(|(t, _)| *t == n))
                 .map_or(TABS[2].1, |(_, d)| *d),
             cache: HashMap::new(),
+            tested: Vec::new(),
             hover: None,
             wheel: 0.0,
             bounds: Rc::default(),
@@ -76,7 +79,15 @@ impl FuturesView {
     }
 
     /// A new instrument or price: forget the old fans and fetch the chosen one.
-    pub fn set(&mut self, symbol: String, price: f64, bars: Vec<api::Bar>, cx: &mut Context<Self>) {
+    pub fn set(
+        &mut self,
+        symbol: String,
+        price: f64,
+        bars: Vec<api::Bar>,
+        tested: Vec<(usize, f64, usize)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.tested = tested;
         if symbol == self.symbol && price == self.price {
             return;
         }
@@ -141,6 +152,59 @@ impl FuturesView {
         let n = self.days.max(MIN_PAST).min(self.bars.len());
         &self.bars[self.bars.len() - n..]
     }
+}
+
+/// The forecast's own numbers in plain words: what data, how the futures are drawn, what growth,
+/// how precise, whether ranges like it held on unseen past periods, and what it cannot see.
+pub(crate) fn made_from(f: &api::Futures, tested: &[(usize, f64, usize)]) -> Vec<String> {
+    let p = &f.projection;
+    let mut out = vec![format!(
+        "Made from {} trading days of this instrument's prices{}.",
+        fmt::count(f.history_days),
+        match (&f.first_date, &f.last_date) {
+            (Some(a), Some(b)) => format!(", {a} to {b}"),
+            _ => String::new(),
+        }
+    )];
+    out.push(match p.block_length {
+        Some(b) => format!(
+            "Each future replays real past days from that history in runs averaging {b:.0} days (a stationary bootstrap, Politis and Romano 1994; the run length is set from the data by the Politis–White rule), so calm and stormy spells stay together the way they happened."
+        ),
+        None => format!(
+            "The history is too short to replay, so each future is drawn from a fitted model ({}).",
+            p.model
+        ),
+    });
+    let rate = f
+        .drift_annual
+        .map(|d| format!(", {} a year", fmt::pct(d.exp_m1())))
+        .unwrap_or_default();
+    out.push(if f.drift_from == "own history" {
+        format!("Its average growth is its own past rate{rate}.")
+    } else {
+        format!(
+            "Its average growth is set to {}'s long-run rate{rate}; its swings stay its own. Over ten years one company's own growth can't be told apart from its market's, so its own past rate would be a guess.",
+            f.drift_from
+        )
+    });
+    out.push(format!(
+        "{} futures, so each \"in 100\" figure is good to about ±{:.0} from the simulation itself (95% confidence).",
+        fmt::count(p.n_paths),
+        p.chance_error * 100.0
+    ));
+    if let Some((_, held, n)) = tested.iter().find(|(d, _, n)| *d == f.days && *n > 0) {
+        out.push(format!(
+            "Checked: 9-in-10 ranges taken from this instrument's own earlier {} periods held {:.0} in 100 times on {n} later periods they hadn't seen (90 is the aim). This fan replays the same history{}.",
+            unit(f.days),
+            held * 100.0,
+            if f.drift_from == "own history" { "" } else { ", with the index's growth" }
+        ));
+    }
+    out.push(
+        "What it can't see: anything this history hasn't shown, such as a new kind of crisis, fraud or price rigging, a change in the business, or news after today. It assumes the future looks like a reshuffle of the past."
+            .into(),
+    );
+    out
 }
 
 /// The period as one word, for "1 separate 5-year period".
@@ -537,18 +601,23 @@ impl Render for FuturesView {
                         }
                     })),
             )
-            .child(div().text_sm().text_color(muted).child(format!(
-                "Each faint line is one simulated future, built by replaying this instrument's own past days in random order ({}){}. The shaded bands hold 9 in 10 and half of all futures each day.",
-                p.model,
-                if f.drift_from == "own history" {
-                    String::new()
-                } else {
-                    format!(
-                        ", grown at {}'s long-run pace rather than its own: one company's past growth can't be told apart from its market's",
-                        f.drift_from
-                    )
-                }
-            )))
+            .child(div().text_sm().text_color(muted).child(
+                "Each faint line is one simulated future. The shaded bands hold 9 in 10 and half of all futures on each day.",
+            ))
+            .child(
+                v_flex()
+                    .mt_2()
+                    .gap_1()
+                    .text_sm()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("How this forecast is made"))
+                    .children(made_from(&f, &self.tested).into_iter().map(|l| {
+                        h_flex()
+                            .gap_2()
+                            .items_start()
+                            .child(div().flex_none().child("•"))
+                            .child(div().flex_1().min_w_0().child(l))
+                    })),
+            )
     }
 }
 
@@ -582,8 +651,35 @@ mod tests {
             days,
             history_days: returns.len(),
             drift_from: "own history".into(),
+            drift_annual: Some(0.08),
+            first_date: Some("2016-11-28".into()),
+            last_date: Some("2026-11-27".into()),
             projection,
         }
+    }
+
+    #[test]
+    fn the_forecast_explains_itself_with_its_own_numbers() {
+        let mut f = fake(21);
+        f.projection.block_length = Some(17.4);
+        let lines = made_from(&f, &[(21, 0.84, 93), (63, 0.8, 31)]);
+        let all = lines.join(" ");
+        assert!(all.contains("400 trading days"), "{all}");
+        assert!(all.contains("2016-11-28 to 2026-11-27"), "{all}");
+        assert!(all.contains("runs averaging 17 days"), "{all}");
+        assert!(all.contains("its own past rate, +8.33% a year"), "{all}");
+        assert!(all.contains("200 futures") && all.contains("±7"), "{all}");
+        assert!(
+            all.contains("earlier 1-month periods held 84 in 100 times on 93"),
+            "{all}"
+        );
+        assert!(all.contains("can't see"), "{all}");
+        // A period with no check says nothing about one; an index's growth is named.
+        let mut y = fake(250);
+        y.drift_from = "NIFTY 50".into();
+        let all = made_from(&y, &[(21, 0.84, 93)]).join(" ");
+        assert!(!all.contains("Checked:"), "{all}");
+        assert!(all.contains("set to NIFTY 50's long-run rate"), "{all}");
     }
 
     #[gpui_kit::test]

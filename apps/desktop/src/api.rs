@@ -512,6 +512,10 @@ pub struct Futures {
     pub history_days: usize,
     /// Whose long-run growth the fan uses: a single stock's home index, or "own history".
     pub drift_from: String,
+    /// That growth as a yearly rate (log), and the span of history used.
+    pub drift_annual: Option<f64>,
+    pub first_date: Option<String>,
+    pub last_date: Option<String>,
     pub projection: gm_domain::analysis::Projection,
 }
 
@@ -532,6 +536,9 @@ pub async fn futures(symbol: &str, price: f64, days: usize) -> Result<Futures, S
         days,
         history_days: v["history_days"].as_u64().unwrap_or(0) as usize,
         drift_from: v["drift_from"].as_str().unwrap_or("own history").into(),
+        drift_annual: v["drift_annual"].as_f64(),
+        first_date: v["first_date"].as_str().map(str::to_string),
+        last_date: v["last_date"].as_str().map(str::to_string),
         projection,
     })
 }

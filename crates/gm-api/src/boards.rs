@@ -151,7 +151,8 @@ pub fn spawn(state: AppState) {
 /// Fetches every member and screens them; a member that fails is counted, never shown empty.
 pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pace: Duration) {
     let mut board = Board::default();
-    let mut found = Vec::new();
+    // Each chart is screened as it arrives and dropped, so a market's five-year histories are
+    // never all in memory at once. The rupee rate is fetched once the currency is known.
     for (symbol, name) in members {
         match state.yahoo.chart_uncached(symbol, RANGE).await {
             Ok(c) if c.bars.len() > 1 => {
@@ -161,19 +162,15 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
                 );
                 if board.currency.is_empty() {
                     board.currency = c.meta.currency.clone().unwrap_or_default();
+                    board.inr_rate = inr_rate(state, &board.currency).await;
                 }
                 board.as_of = board.as_of.max(c.bars.last().map(|b| b.date));
-                found.push((symbol.to_string(), c));
+                board.items.push(screen_chart(symbol, &c, board.inr_rate));
             }
             _ => board.failed.push(symbol.to_string()),
         }
         tokio::time::sleep(pace).await;
     }
-    board.inr_rate = inr_rate(state, &board.currency).await;
-    board.items = found
-        .iter()
-        .map(|(symbol, c)| screen_chart(symbol, c, board.inr_rate))
-        .collect();
     board
         .items
         .sort_by(|a, b| b.median_value.total_cmp(&a.median_value));
