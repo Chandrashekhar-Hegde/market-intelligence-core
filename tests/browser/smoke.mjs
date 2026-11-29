@@ -32,8 +32,11 @@ for (const [name, engine, args] of engines) {
   const loaderError = await page.locator('#loading.error').textContent().catch(() => null)
   await page.waitForTimeout(8_000)
   const canvases = await page.locator('canvas').count()
-  // A plain wheel scrolls the page (the long Today brief), wherever the pointer is.
-  await page.mouse.move(700, 600)
+  // A plain wheel scrolls the page. How it works is static and always longer than the window, so
+  // the check doesn't depend on live data having arrived.
+  await page.mouse.click(70, 311)
+  await page.waitForTimeout(1500)
+  await page.mouse.move(600, 600)
   const before = await page.screenshot()
   await page.mouse.wheel(0, 600)
   await page.waitForTimeout(800)
