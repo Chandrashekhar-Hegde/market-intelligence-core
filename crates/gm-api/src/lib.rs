@@ -870,7 +870,8 @@ struct AnalyzeQuery {
     /// "auto" (default): home-market index, S&P 500 for US, MSCI ACWI otherwise;
     /// "none": skip exposure; or any symbol.
     benchmark: Option<String>,
-    seed: Option<u64>,
+    /// A number, "random", or nothing for a seed taken from the data (see `seed_for`).
+    seed: Option<String>,
     paths: Option<usize>,
     /// Fixed-deposit rate a year the long-term answer compares with (default `DEPOSIT_RATE`).
     fd: Option<f64>,
@@ -907,13 +908,26 @@ async fn analyze_instrument(
             "paths must be 100-{MAX_PATHS}"
         )));
     }
-    let seed = query.seed.unwrap_or(42);
     let chart = state
         .yahoo
         .chart(&query.symbol, range)
         .await
         .map_err(ApiError::provider)?;
     let meta = &chart.meta;
+    let seed = match chart.bars.last() {
+        Some(last) => seed_for(
+            query.seed.as_deref(),
+            &meta.symbol,
+            last.date,
+            last.adjusted_close(),
+        )?,
+        None => seed_for(
+            query.seed.as_deref(),
+            &meta.symbol,
+            chrono::NaiveDate::MIN,
+            0.0,
+        )?,
+    };
 
     let (benchmark, selection) = match query.benchmark.as_deref().map(str::trim) {
         Some("none") => (None, "none"),
@@ -1094,7 +1108,70 @@ async fn analyze_instrument(
 struct ProjectionQuery {
     symbol: String,
     price: f64,
-    seed: Option<u64>,
+    seed: Option<String>,
+    /// One fan this many trading days long (1 to `FUTURES_MAX_DAYS`), for the futures chart;
+    /// without it, the standard 5, 21 and 63 days.
+    days: Option<usize>,
+}
+
+/// The longest futures chart: five years of trading days.
+const FUTURES_MAX_DAYS: usize = 1_250;
+/// A drawn fan never needs more points than this; longer ones keep every k-th day.
+const CHART_POINTS: usize = 250;
+
+/// The Monte Carlo seed: a number if given, fresh OS entropy for "random", otherwise one taken
+/// from the data (symbol, last close date, price): reproducible for the same data, a fresh draw
+/// for every new price. The domain stays seeded; only this layer touches entropy.
+fn seed_for(
+    asked: Option<&str>,
+    symbol: &str,
+    last_date: chrono::NaiveDate,
+    price: f64,
+) -> Result<u64, ApiError> {
+    use std::hash::{BuildHasher, Hasher};
+    match asked.map(str::trim) {
+        None | Some("") => Ok(gm_domain::analysis::montecarlo::data_seed(
+            symbol,
+            &last_date.to_string(),
+            price,
+        )),
+        // ponytail: std's per-process random keys as entropy; no rand crate in this layer.
+        Some("random") => Ok(std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish()),
+        Some(n) => n
+            .parse()
+            .map_err(|_| ApiError::bad_request("seed must be a number or \"random\"")),
+    }
+}
+
+/// Keeps every k-th day (and the last) of a long fan, so a 5-year chart stays a few hundred
+/// points; each path keeps the same days as the fan, whose `day` says which they are.
+fn thin(p: &mut gm_domain::analysis::Projection, max_points: usize) {
+    let n = p.fan.len();
+    if n <= max_points {
+        return;
+    }
+    let step = n.div_ceil(max_points);
+    let keep = |i: usize| (i + 1).is_multiple_of(step) || i + 1 == n;
+    let pick = |v: &mut Vec<f64>| {
+        *v = v
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| keep(*i))
+            .map(|(_, x)| *x)
+            .collect();
+    };
+    p.fan = p
+        .fan
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| keep(*i))
+        .map(|(_, f)| f.clone())
+        .collect();
+    p.sample_paths.iter_mut().for_each(pick);
+    pick(&mut p.typical_path);
+    p.highlights.iter_mut().for_each(|h| pick(&mut h.path));
 }
 
 /// The forecast fan from a live price: the daily fit (10 years, refitted once per new close)
@@ -1159,18 +1236,62 @@ async fn live_projection(
             "{symbol}: too little history"
         )));
     }
-    let (price, seed, sym) = (query.price, query.seed.unwrap_or(42), symbol.clone());
+    let seed = seed_for(query.seed.as_deref(), &symbol, last_date, query.price)?;
+    let horizons: Vec<usize> = match query.days {
+        None => DEFAULT_HORIZONS.to_vec(),
+        Some(d) if (1..=FUTURES_MAX_DAYS).contains(&d) => vec![d],
+        Some(_) => {
+            return Err(ApiError::bad_request(format!(
+                "days must be 1-{FUTURES_MAX_DAYS}"
+            )));
+        }
+    };
+    let history_days = fit.returns.len();
+    // A single stock grows like its market (long_run.rs): its days keep their own swings, but
+    // their average is moved to the home index's. Over a year or five, growth is most of the fan.
+    let meta = &chart.meta;
+    let index = if is_single_stock(meta.instrument_type.as_deref(), meta.name.as_deref()) {
+        match markets::default_benchmark(
+            &symbol,
+            meta.instrument_type.as_deref(),
+            meta.currency.as_deref(),
+        ) {
+            Some((bench, name)) => state.yahoo.chart(bench, "10y").await.ok().and_then(|c| {
+                let closes: Vec<f64> = c.bars.iter().map(|b| b.adjusted_close()).collect();
+                (closes.len() > 250).then(|| {
+                    let r: Vec<f64> = closes.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
+                    (r.iter().sum::<f64>() / r.len() as f64, name.to_string())
+                })
+            }),
+            None => None,
+        }
+    } else {
+        None
+    };
+    let drift_from = index
+        .as_ref()
+        .map_or("own history".to_string(), |(_, n)| n.clone());
+    let (price, sym) = (query.price, symbol.clone());
     let projections = tokio::task::spawn_blocking(move || {
-        live_projections(&LiveInput {
+        let returns: Vec<f64> = match index {
+            Some((index_mean, _)) => {
+                let own = fit.returns.iter().sum::<f64>() / fit.returns.len() as f64;
+                fit.returns.iter().map(|r| r - own + index_mean).collect()
+            }
+            None => fit.returns.clone(),
+        };
+        let mut out = live_projections(&LiveInput {
             symbol: &sym,
-            returns: &fit.returns,
+            returns: &returns,
             garch: fit.garch.as_ref(),
             last_close: fit.last_close,
             live_price: price,
-            horizons: &DEFAULT_HORIZONS,
+            horizons: &horizons,
             n_paths: DEFAULT_PATHS,
             seed,
-        })
+        });
+        out.iter_mut().for_each(|p| thin(p, CHART_POINTS));
+        out
     })
     .await
     .map_err(|e| ApiError::bad_request(format!("projection failed: {e}")))?;
@@ -1180,6 +1301,8 @@ async fn live_projection(
         "last_close": last_close,
         "last_date": last_date,
         "computed_at": chrono::Utc::now(),
+        "history_days": history_days,
+        "drift_from": drift_from,
         "projections": projections,
     })))
 }
@@ -2789,10 +2912,11 @@ async fn openapi() -> Json<serde_json::Value> {
                     "parameters": [
                         { "name": "symbol", "in": "query", "required": true, "schema": { "type": "string" } },
                         { "name": "price", "in": "query", "required": true, "schema": { "type": "number" } },
-                        { "name": "seed", "in": "query", "schema": { "type": "integer", "default": 42 } }
+                        { "name": "seed", "in": "query", "description": "A number, \"random\", or omitted: a seed from the data (symbol, last close date, price)", "schema": { "type": "string" } },
+                        { "name": "days", "in": "query", "description": "One fan this many trading days long (1-1250), thinned to at most 250 points; omitted: 5, 21 and 63 days", "schema": { "type": "integer", "minimum": 1, "maximum": 1250 } }
                     ],
                     "responses": {
-                        "200": { "description": "symbol, price, last_close, last_date, computed_at and projections as in /analyze" },
+                        "200": { "description": "symbol, price, last_close, last_date, computed_at, history_days, drift_from (a single stock's growth is its home index's) and projections as in /analyze (each with highlights: bad, typical and good futures, and chance_error)" },
                         "400": { "description": "Invalid symbol, a price far from the last close, or too little history" },
                         "404": { "description": "Unknown symbol" }
                     }
@@ -2827,7 +2951,7 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "symbol", "in": "query", "required": true, "schema": { "type": "string" } },
                         { "name": "range", "in": "query", "required": false, "schema": { "type": "string", "default": "5y" } },
                         { "name": "benchmark", "in": "query", "required": false, "description": "auto (home-market index, S&P 500 for US, MSCI ACWI otherwise), none, or a symbol", "schema": { "type": "string", "default": "auto" } },
-                        { "name": "seed", "in": "query", "required": false, "schema": { "type": "integer", "default": 42 } },
+                        { "name": "seed", "in": "query", "required": false, "description": "A number, \"random\", or omitted: a seed from the data (symbol, last close date, last close)", "schema": { "type": "string" } },
                         { "name": "paths", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 100, "maximum": 20000, "default": 2000 } },
                         { "name": "fd", "in": "query", "required": false, "description": "Fixed-deposit rate a year that plain.answers compares with", "schema": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0.07 } }
                     ],
@@ -3541,6 +3665,11 @@ mod tests {
                         (StatusCode::OK, INTRADAY.to_string())
                     }
                     (false, "RELIANCE.NS") if ten_years => (StatusCode::OK, CHART_10Y.to_string()),
+                    // The index's ten years: the same fixture under its own symbol.
+                    (false, "^NSEI") if ten_years => (
+                        StatusCode::OK,
+                        CHART_10Y.replace("\"symbol\":\"RELIANCE.NS\"", "\"symbol\":\"^NSEI\""),
+                    ),
                     // RELIANCE.BO: the BSE twin of the NSE fixture.
                     (false, "RELIANCE.BO") => (
                         StatusCode::OK,
@@ -4083,10 +4212,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let day0 = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
         let days: Vec<chrono::NaiveDate> = (0..300).map(|i| day0 + chrono::Days::new(i)).collect();
-        // Two ETFs with alternating ±1% days: no trend, real swings.
+        // Two ETFs with a week of day moves from -1.2% to +1.2%, repeating: no trend, real
+        // swings, and a spread of 3-day results (two alternating moves made the typical result
+        // a coin flip that depended on the seed).
+        let moves = [-0.012, -0.006, -0.002, 0.0, 0.002, 0.006, 0.012];
         let series = |price: f64| -> Vec<serde_json::Value> {
             (0..300)
-                .map(|i| serde_json::json!([i, price, if i % 2 == 0 { 0.01 } else { -0.01 }, 1e8]))
+                .map(|i| serde_json::json!([i, price, moves[i % 7], 1e8]))
                 .collect()
         };
         let store = serde_json::json!({
@@ -4676,6 +4808,64 @@ mod tests {
             )
             .await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "price={bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn futures_chart_fans_reach_five_years_with_a_seed_from_the_data() {
+        let app = market_app(false, None).await;
+        let (_, base) = get_json(app.clone(), "/api/v1/bars?symbol=RELIANCE.NS&range=10y").await;
+        let last = base["chart"]["bars"].as_array().unwrap().last().unwrap()["adj_close"]
+            .as_f64()
+            .unwrap();
+        let url = |price: f64, extra: &str| {
+            format!("/api/v1/projection?symbol=RELIANCE.NS&price={price}&days=1250{extra}")
+        };
+        let (status, body) = get_json(app.clone(), &url(last, "")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["history_days"].as_u64().unwrap() > 0);
+        // A single stock takes its home index's growth.
+        assert_ne!(body["drift_from"], "own history", "{}", body["drift_from"]);
+        let boot = &body["projections"][2];
+        let fan = boot["fan"].as_array().unwrap();
+        // Thinned for drawing, but it still ends on day 1,250.
+        assert!(fan.len() <= CHART_POINTS, "{}", fan.len());
+        assert_eq!(fan.last().unwrap()["day"], 1250);
+        let names: Vec<_> = boot["highlights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["bad", "typical", "good"]);
+        for h in boot["highlights"].as_array().unwrap() {
+            assert_eq!(h["path"].as_array().unwrap().len(), fan.len());
+        }
+        assert!(boot["chance_error"].as_f64().unwrap() > 0.0);
+        // The same data gives the same answer; a new price gives a fresh draw.
+        let (_, again) = get_json(app.clone(), &url(last, "")).await;
+        assert_eq!(
+            body["projections"][2]["seed"],
+            again["projections"][2]["seed"]
+        );
+        let (_, moved) = get_json(app.clone(), &url(last * 1.001, "")).await;
+        assert_ne!(
+            body["projections"][2]["seed"],
+            moved["projections"][2]["seed"]
+        );
+        let (status, _) = get_json(app.clone(), &url(last, "&seed=random")).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = get_json(app.clone(), &url(last, "&seed=7")).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = get_json(app.clone(), &url(last, "&seed=abc")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        for days in [0, 1251] {
+            let (status, _) = get_json(
+                app.clone(),
+                &format!("/api/v1/projection?symbol=RELIANCE.NS&price={last}&days={days}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "days={days}");
         }
     }
 

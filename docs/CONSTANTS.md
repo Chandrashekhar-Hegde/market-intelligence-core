@@ -44,6 +44,8 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `QUANTILES` (montecarlo) | 5, 25, 50, 75, 95% | Product | The 50% and 90% bands drawn |
 | `SAMPLE_PATHS` | 30 | Product | Paths drawn faintly behind the fan |
 | `YEARS` | 1, 3, 5 | Product | Holding periods compared with a fixed deposit |
+| `BAD_Q`, `GOOD_Q` (`montecarlo.rs`) | 0.1, 0.9 | Convention | The tracks the highlighted "bad" and "good" futures follow: 1 in 10 futures end below / above them |
+| `Z95` (`montecarlo.rs`) | 1.959964 | Math | Two-sided 95% normal quantile, for the simulation's margin of error on a chance (`chance_error`: Z95 · √(0.25/n)) |
 
 ## Validation (`validation.rs`)
 | Constant | Value | Kind | Basis |
@@ -141,6 +143,8 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `HISTORY`, `EQUITY_GROWTH` (`plan.rs`) | 500 trading days, 11.5% a year | Convention; fitted | The planner draws from the last two years of shared days; every market holding is given NIFTY 50's ten-year average growth (the app's own analysis, ±5%) instead of its own recent run, which can't be told apart from luck or selection |
 | `INDICES`, `FACTORS` (`funds.rs`) | names | Market fact | Indices Indian index funds follow, and their factor versions (a different index) |
 | `DAILY_LIMIT_BACKOFF` (`llm.rs`) | 30 min | Judgement | After a "requests per day" refusal, ask again twice an hour instead of on every batch |
+| `FUTURES_MAX_DAYS`, `CHART_POINTS` (`gm-api` `lib.rs`) | 1,250 sessions, 250 points | Product; engineering | The futures chart reaches five years; a drawn fan needs no more points than a chart has pixels to spare |
+| Planner seed (`plan.rs`) | from the data | Convention | Period, picks, last shared trading day and amount (`data_seed`): a fresh draw each day, the same answer within one |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |
 | Fixed-deposit default | 7% | Market fact | Web `DEFAULT_FD_RATE`: a typical big-bank 1–3 year FD (Nov 2026); each user can change it |
 | LRS limit, TCS | $250,000 a year; 20% above ₹10 lakh (from 1 Apr 2026) | Market fact | Today page; from secondary sources (Business Today, INDmoney), check the latest notification |
@@ -159,5 +163,7 @@ Every size and colour on screen is named in one file; a test (`screens_use_no_ba
 | Window, page and column widths | 1360 × 900 window; pages up to 1100 px; tables at least 900 px (narrower panels scroll sideways); columns 80–300 px | Design | Fits a 13-inch laptop; readable line length; the widest table's columns side by side |
 | Chart sizes | price chart 320 px, mountain 220 px, range bar 300 × 16 px | Design | Room for the candles and the 25 mountain bands |
 | Chart colours | theme's green/red (and light shades), muted track, text colour for the zero line, 35% for the middle half | Theme | Read at every render, so the light/dark switch reaches the charts (`switching_the_theme_changes_the_chart_colours`) |
+| Futures chart (`futures.rs`) | future gets half the width; past as long as the future, at least 21 sessions; candles up to 130 sessions, a line after; candle body 70% of its slot; 5% room above and below; bands at 14% and 28% opacity, faint futures at 22% | Design | Past and future side by side at any range; candles stay readable; the three highlighted futures stand out |
+| `TESTED_DAYS` (`futures.rs`) | 63 sessions | Fact of the app | Ranges are tested on past days up to three months; longer tabs say "not tested" |
 | Label text | page or text colour, whichever reads better | Accessibility | At least 3:1 contrast in both themes (WCAG, bold text; `every_label_is_readable_in_both_themes`) |
 

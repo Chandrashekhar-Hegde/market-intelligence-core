@@ -32,6 +32,7 @@ pub struct InstrumentView {
     search: Entity<InputState>,
     range: &'static str,
     chart: Entity<PriceChart>,
+    futures: Entity<crate::futures::FuturesView>,
     amount: Entity<InputState>,
     /// The holding period whose mountain is shown (click a row to change it).
     selected: usize,
@@ -63,6 +64,7 @@ impl InstrumentView {
             search,
             range: "1y",
             chart: cx.new(|_| PriceChart::new()),
+            futures: cx.new(|_| crate::futures::FuturesView::new()),
             amount,
             selected: 3,
             state: Load::Loading(symbol.clone()),
@@ -86,6 +88,8 @@ impl InstrumentView {
             let bars = i.bars.clone();
             let n = sessions(self.range);
             self.chart.update(cx, |c, cx| c.set(bars, n, cx));
+            let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
+            self.futures.update(cx, |f, cx| f.set(sym, price, bars, cx));
             self.state = Load::Ready(Box::new(i));
             self.stale = Some(at);
         }
@@ -112,6 +116,8 @@ impl InstrumentView {
                         let sessions = sessions(view.range);
                         let bars = i.bars.clone();
                         view.chart.update(cx, |c, cx| c.set(bars, sessions, cx));
+                        let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
+                        view.futures.update(cx, |f, cx| f.set(sym, price, bars, cx));
                         Load::Ready(Box::new(i))
                     }
                     Err(e) => Load::Failed(e),
@@ -297,6 +303,8 @@ fn mountain_view(row: &RangeRow, amount: f64, cx: &App) -> gpui_kit::Div {
 
 impl Render for InstrumentView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Screenshots can start at a section further down the page.
+        let section = std::env::var("GM_DESKTOP_SECTION");
         let muted = cx.theme().muted_foreground;
         let top = h_flex()
             .gap_2()
@@ -322,7 +330,10 @@ impl Render for InstrumentView {
                     .child(SharedString::from(e.clone()))
             }
             Load::Ready(i) => {
-                crate::ready(window, cx, "instrument");
+                // The futures section signals itself once its fan has arrived.
+                if section.as_deref() != Ok("futures") {
+                    crate::ready(window, cx, "instrument");
+                }
                 let p = &i.plain;
                 let change = i
                     .change_pct
@@ -400,7 +411,7 @@ impl Render for InstrumentView {
                             )
                     })));
                 // Screenshots of the profit-or-loss section: GM_DESKTOP_SECTION=pnl starts there.
-                if std::env::var("GM_DESKTOP_SECTION").as_deref() == Ok("pnl") {
+                if section.as_deref() == Ok("pnl") {
                     body = v_flex();
                 }
                 if !p.ranges.is_empty() {
@@ -446,6 +457,13 @@ impl Render for InstrumentView {
                 body = body
                     .child(heading("Price history"))
                     .child(self.chart.clone());
+                // GM_DESKTOP_SECTION=futures starts at the futures chart.
+                if section.as_deref() == Ok("futures") {
+                    body = v_flex();
+                }
+                body = body
+                    .child(heading("Possible futures"))
+                    .child(self.futures.clone());
                 if let Some(tr) = &p.track_record {
                     body = body
                         .child(heading("Has this advice paid off here?"))

@@ -30,6 +30,10 @@ pub const RANGE_BAR_H: Pixels = px(16.);
 pub const RANGE_MID_INSET: Pixels = px(5.);
 pub const ZERO_LINE_OVERHANG: Pixels = px(3.);
 pub const ZERO_LINE_W: Pixels = px(2.);
+/// The futures chart: its height, and line widths for the faint and highlighted futures.
+pub const FUTURES_H: Pixels = px(340.);
+pub const LINE_THIN: Pixels = px(1.);
+pub const LINE_BOLD: Pixels = px(2.5);
 
 // Inputs.
 pub const INPUT_S: Pixels = px(130.);
@@ -70,10 +74,18 @@ pub struct Palette {
     pub track: Hsla,
     pub mid: Hsla,
     pub zero: Hsla,
+    /// The futures fan: its 9-in-10 and middle-half bands, and the faint simulated futures.
+    pub fan_outer: Hsla,
+    pub fan_inner: Hsla,
+    pub path: Hsla,
 }
 
 /// How strongly the middle half of a range shows over its 9-in-10 band.
 const MID_OPACITY: f32 = 0.35;
+/// The fan's bands and faint futures: light enough that the highlighted three stand out.
+const FAN_OUTER_OPACITY: f32 = 0.14;
+const FAN_INNER_OPACITY: f32 = 0.28;
+const PATH_OPACITY: f32 = 0.22;
 
 pub fn palette(cx: &App) -> Palette {
     let t = cx.theme();
@@ -85,6 +97,9 @@ pub fn palette(cx: &App) -> Palette {
         track: t.muted,
         mid: t.foreground.opacity(MID_OPACITY),
         zero: t.foreground,
+        fan_outer: t.info.opacity(FAN_OUTER_OPACITY),
+        fan_inner: t.info.opacity(FAN_INNER_OPACITY),
+        path: t.muted_foreground.opacity(PATH_OPACITY),
     }
 }
 

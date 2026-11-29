@@ -71,6 +71,8 @@ pub struct Plan {
     /// Index of the pick in `options`.
     pub pick: usize,
     pub why: String,
+    /// The simulation's own 95% margin of error on any chance shown, as a share.
+    pub chance_error: f64,
 }
 
 /// Whole units per holding for the target weights; stock and ETF units are whole, fund units
@@ -212,6 +214,7 @@ pub fn plan(
         options,
         pick,
         why,
+        chance_error: super::montecarlo::chance_error(PATHS),
     }
 }
 

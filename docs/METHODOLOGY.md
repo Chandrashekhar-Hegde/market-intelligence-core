@@ -77,6 +77,20 @@ honest finding (Fama 1970).
     seed always give byte-identical output, but two instruments never share random draws.
   - **Why the symbol is in the seed:** until 27 Nov 2026 every symbol used the same draws, so
     every GBM fan had the same shape, only stretched by σ, and looked fake.
+  - **Where the seed comes from (since 29 Nov 2026, #172):** unless a request names one, the API
+    takes it from the data: FNV-1a of the symbol, the last close's date and the price
+    (`montecarlo::data_seed`). The same data gives the same numbers (tests reproduce, a reload
+    doesn't flicker); a new price or a new day gives a fresh draw. It replaces a fixed 42, which
+    reused one set of draws every day. `seed=random` takes fresh entropy in the API layer only;
+    the domain stays seeded.
+  - **Why not truly random by default:** the seed only picks which of many equally likely sets of
+    draws is used. What makes a forecast current is its inputs (the live price, the latest
+    returns), fed in on every request. Random seeds would move the numbers on every reload by the
+    simulation error alone, with no gain in accuracy.
+- **Simulation error (`chance_error`).** Every projection and plan states the 95% margin that
+  simulation alone adds to any chance it shows: Z₉₅·√(0.25/n), largest at a chance of one half.
+  2,000 paths: ±2.2 in 100; the planner's 10,000: ±1.0. Checked by re-running one projection with
+  60 seeds (`the_stated_simulation_error_holds`).
 - **Which model leads (`lead_model`, `lead_reason`).** Chosen by validation, not fixed:
   GARCH-t leads when it *earns its place* (below); otherwise the own-history bootstrap, which is
   what the historical-simulation baseline does. GBM is never validated and leads only when the
@@ -98,6 +112,19 @@ honest finding (Fama 1970).
   distance Σ<sub>d</sub>|log P<sub>d</sub> − median<sub>d</sub>| from the day-by-day median (the
   medoid under that distance), drawn in orange. A random walk has no single "most likely
   path"; this is the most ordinary of the simulated ones, and the chart says so.
+- **Three highlighted futures (`highlights`, U4).** The same rule against three tracks: the
+  simulated path closest to the 10th-percentile track ("bad"), to the median ("typical") and to
+  the 90th ("good"). Each carries the share of all futures that end above it: the path that hugs
+  a track day by day need not end exactly on it, so the label states its own share (for example
+  "16 in 100 end higher") rather than assuming 10. Tested: they are simulated paths, in order.
+- **The futures chart (desktop and web, U4).** Tabs 1D, 1W, 1M, 3M, 1Y and 5Y ask
+  `/projection?days=` for one fan of 1, 5, 21, 63, 250 or 1,250 sessions from the live price.
+  It shows the replay of the instrument's own days (`bootstrap`). For a single stock those days
+  keep their own swings, but their average daily move is set to the home index's (the same
+  finding as the long run: one company's past growth can't be told apart from its market's);
+  the response names it (`drift_from`). Beyond three months the chart says "Not tested: only N
+  separate periods in the history", since ranges are tested only up to 63 sessions. Fans longer
+  than 250 days keep every k-th day for drawing.
 - **GBM.** Log returns are μ + σZ, with Z ~ N(0,1) and μ, σ the historical daily mean and
   standard deviation.
 - **GARCH-t.** rₜ = μ + σₜzₜ, with σ² updated by the fitted GARCH recursion from today's

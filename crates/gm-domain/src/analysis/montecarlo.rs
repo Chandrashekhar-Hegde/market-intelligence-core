@@ -18,6 +18,25 @@ use super::{numeric, volatility::Garch};
 pub const QUANTILES: [f64; 5] = [0.05, 0.25, 0.5, 0.75, 0.95];
 /// Simulated paths returned as they are, for drawing.
 pub const SAMPLE_PATHS: usize = 30;
+/// The tracks the highlighted "bad" and "good" futures follow: 1 in 10 futures end below the
+/// first, 1 in 10 above the second.
+pub const BAD_Q: f64 = 0.1;
+pub const GOOD_Q: f64 = 0.9;
+/// Two-sided 95% normal quantile, for the simulation's margin of error.
+pub const Z95: f64 = 1.959_964;
+
+/// The seed for a forecast, from the data it is made of: the same symbol, last close and price
+/// give the same numbers (reproducible, no flicker on reload); a new price or a new day gives
+/// a fresh draw. Replaces a fixed seed, which reused one set of draws for every day.
+pub fn data_seed(symbol: &str, last_date: &str, price: f64) -> u64 {
+    fnv1a(&format!("{symbol}|{last_date}|{price:.6}"))
+}
+
+/// The 95% margin of error that simulation alone adds to any chance shown ("64 in 100"), as a
+/// share: largest at a chance of one half, sqrt(0.25 / n) standard errors.
+pub fn chance_error(n_paths: usize) -> f64 {
+    Z95 * (0.25 / n_paths.max(1) as f64).sqrt()
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Projection {
@@ -33,8 +52,23 @@ pub struct Projection {
     /// in log price): a typical path to highlight. A random walk has no single "most likely"
     /// path; this is the most ordinary one of those simulated.
     pub typical_path: Vec<f64>,
+    /// Three simulated futures to show: the one that stays closest to the 10th percentile
+    /// track ("bad"), the typical one, and the one closest to the 90th ("good").
+    pub highlights: Vec<Highlight>,
+    /// The simulation's own 95% margin of error on any chance shown (see `chance_error`).
+    pub chance_error: f64,
     /// Mean block length of the stationary bootstrap (bootstrap model only).
     pub block_length: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Highlight {
+    /// "bad", "typical" or "good".
+    pub name: String,
+    /// Price on each day, day 1 first.
+    pub path: Vec<f64>,
+    /// Share of all simulated futures that end higher than this one.
+    pub ends_above: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -193,33 +227,64 @@ fn simulate(
             worst_dd[d][p] = dd;
         }
     }
-    let mut medians = Vec::with_capacity(days);
+    // The median, bad and good tracks, day by day (log price).
+    let mut tracks = [
+        Vec::with_capacity(days),
+        Vec::with_capacity(days),
+        Vec::with_capacity(days),
+    ];
     let fan = paths
         .iter()
         .enumerate()
         .map(|(d, day)| {
             let s = numeric::sorted(day);
-            medians.push(numeric::quantile_sorted(&s, 0.5));
+            for (track, q) in tracks.iter_mut().zip([0.5, BAD_Q, GOOD_Q]) {
+                track.push(numeric::quantile_sorted(&s, q));
+            }
             FanPoint {
                 day: d + 1,
                 price: QUANTILES.map(|q| inputs.last_price * numeric::quantile_sorted(&s, q).exp()),
             }
         })
         .collect();
-    let distance = |p: usize| -> f64 {
+    // The simulated path that stays closest to a track (least total distance in log price).
+    let closest = |track: &[f64]| -> usize {
+        let distance = |p: usize| -> f64 {
+            paths
+                .iter()
+                .zip(track)
+                .map(|(day, m)| (day[p] - m).abs())
+                .sum()
+        };
+        (0..n)
+            .min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
+            .unwrap_or(0)
+    };
+    let price_path = |p: usize| -> Vec<f64> {
         paths
             .iter()
-            .zip(&medians)
-            .map(|(day, m)| (day[p] - m).abs())
-            .sum()
+            .map(|day| inputs.last_price * day.get(p).copied().unwrap_or(0.0).exp())
+            .collect()
     };
-    let typical = (0..n)
-        .min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
-        .unwrap_or(0);
-    let typical_path = paths
-        .iter()
-        .map(|day| inputs.last_price * day.get(typical).copied().unwrap_or(0.0).exp())
+    let last_day = paths.last();
+    let ends_above = |p: usize| -> f64 {
+        last_day.map_or(0.0, |day| {
+            day.iter().filter(|x| **x > day[p]).count() as f64 / n as f64
+        })
+    };
+    let [median, bad, good] = &tracks;
+    let highlights: Vec<Highlight> = [("bad", bad), ("typical", median), ("good", good)]
+        .into_iter()
+        .map(|(name, track)| {
+            let p = closest(track);
+            Highlight {
+                name: name.to_string(),
+                path: price_path(p),
+                ends_above: ends_above(p),
+            }
+        })
         .collect();
+    let typical_path = highlights[1].path.clone();
     let horizons = inputs
         .horizons
         .iter()
@@ -256,6 +321,8 @@ fn simulate(
         horizons,
         sample_paths,
         typical_path,
+        highlights,
+        chance_error: chance_error(n),
         block_length: None,
     }
 }
@@ -339,6 +406,92 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn highlighted_futures_are_simulated_paths_in_order() {
+        let h = history();
+        // With 30 paths every simulated path is returned, so membership can be checked.
+        let small = Inputs {
+            n_paths: SAMPLE_PATHS,
+            ..inputs("X", &h)
+        };
+        for p in project(&small) {
+            let names: Vec<&str> = p.highlights.iter().map(|x| x.name.as_str()).collect();
+            assert_eq!(names, ["bad", "typical", "good"]);
+            for x in &p.highlights {
+                assert!(
+                    p.sample_paths.contains(&x.path),
+                    "{}: {} not simulated",
+                    p.model,
+                    x.name
+                );
+            }
+            let ends: Vec<f64> = p
+                .highlights
+                .iter()
+                .map(|x| *x.path.last().unwrap())
+                .collect();
+            assert!(
+                ends[0] < ends[1] && ends[1] < ends[2],
+                "{}: {ends:?}",
+                p.model
+            );
+            let above: Vec<f64> = p.highlights.iter().map(|x| x.ends_above).collect();
+            assert!(
+                above[0] > above[1] && above[1] > above[2],
+                "{}: {above:?}",
+                p.model
+            );
+        }
+        // With many paths the good and bad futures end near their 1-in-10 tracks.
+        for p in project(&inputs("X", &h)) {
+            let (bad, good) = (&p.highlights[0], &p.highlights[2]);
+            assert!(
+                (good.ends_above - (1.0 - GOOD_Q)).abs() < 0.1,
+                "{}: {}",
+                p.model,
+                good.ends_above
+            );
+            assert!(
+                (bad.ends_above - (1.0 - BAD_Q)).abs() < 0.1,
+                "{}: {}",
+                p.model,
+                bad.ends_above
+            );
+        }
+    }
+
+    #[test]
+    fn the_seed_follows_the_data() {
+        let a = data_seed("RELIANCE.NS", "2026-11-27", 1382.6);
+        assert_eq!(a, data_seed("RELIANCE.NS", "2026-11-27", 1382.6));
+        assert_ne!(a, data_seed("RELIANCE.NS", "2026-11-27", 1382.7));
+        assert_ne!(a, data_seed("RELIANCE.NS", "2026-11-30", 1382.6));
+        assert_ne!(a, data_seed("TCS.NS", "2026-11-27", 1382.6));
+    }
+
+    /// The stated margin really bounds how much the chances move from one draw to the next.
+    #[test]
+    fn the_stated_simulation_error_holds() {
+        let h = history();
+        let n = 1_000;
+        let gains: Vec<f64> = (0..60)
+            .map(|seed| {
+                let p = project(&Inputs {
+                    n_paths: n,
+                    seed,
+                    ..inputs("X", &h)
+                });
+                p[0].horizons[1].prob_gain
+            })
+            .collect();
+        let margin = chance_error(n);
+        let mean = numeric::mean(&gains);
+        let outside = gains.iter().filter(|g| (*g - mean).abs() > margin).count();
+        // A 95% margin: about 3 of 60 fall outside; allow up to 8 for sampling.
+        assert!(outside <= 8, "{outside} of 60 outside ±{margin}");
+        assert!((chance_error(2_000) - 0.0219).abs() < 1e-3);
     }
 
     #[test]
