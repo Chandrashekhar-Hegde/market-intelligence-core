@@ -19,7 +19,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         "The screens",
         &[
             "Today: one action for each holding on the list, and the morning brief worded from the app's own numbers.",
-            "Instrument: one instrument in full. The answer, profit or loss after costs from 1 day to 3 months, the probability mountain, the price chart, possible futures from 1 day to 5 years, whether the advice has paid off here, and every number behind it.",
+            "Instrument: opens on the markets home (the indices, the rupee, gold and Bitcoin, NSE's biggest movers, what you opened last, the headlines); pick anything, or search, for one instrument in full. The answer, profit or loss after costs from 1 day to 3 months, the probability mountain, the price chart, possible futures from 1 day to 5 years, whether the advice has paid off here, and every number behind it.",
             "Explore: every NSE stock and ETF screened from the exchange's daily files, and every index mutual fund.",
             "Plan: say how much, for how long and the most you can lose; each real choice is played out 10,000 times in whole units after every charge.",
             "Your mix: up to ten holdings sized so each adds about the same risk.",

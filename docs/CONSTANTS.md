@@ -147,6 +147,8 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | Planner seed (`plan.rs`) | from the data | Convention | Period, picks, last shared trading day and amount (`data_seed`): a fresh draw each day, the same answer within one |
 | `NSE_MATCHES` (`lib.rs`), `MAX_HITS` (`openfigi.rs`) | 15, 25 | Product | How many listings a backup search returns |
 | OpenFIGI exchange codes (`openfigi.rs`) | IS→.NS, IB→.BO, US, LN→.L, JT→.T, HK→.HK, … | Market fact | Bloomberg's exchange codes for the exchanges the app charts, mapped to Yahoo suffixes |
+| `MOVERS` (`exchange.rs`) | 10 | Product | Listings in each home-page list (rose most, fell most, most traded) |
+| Home cards (`home.rs` `CARDS`), `RECENT` (`settings.rs`), `HEADLINES` | NIFTY 50, Sensex, Bank Nifty, USD/INR, Gold BeES, Bitcoin, S&P 500; 8; 5 | Product | What an Indian investor checks first; instruments and headlines kept on the home |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |
 | Fixed-deposit default | 7% | Market fact | `DEPOSIT_RATE` (the `/analyze` default for `fd`): a typical big-bank 1–3 year FD (Nov 2026) |
 | LRS limit, TCS | $250,000 a year; 20% above ₹10 lakh (from 1 Apr 2026) | Market fact | Today page; from secondary sources (Business Today, INDmoney), check the latest notification |

@@ -210,6 +210,58 @@ fn refresh(state: &AppState) {
     save(state, &guard.0);
 }
 
+/// How many listings each list on the home page shows.
+const MOVERS: usize = 10;
+
+/// The home page's "NSE today": the biggest gainers and losers and the most traded on the
+/// latest daily file, among listings the screen marks fit to consider (otherwise thinly traded
+/// shares at their circuit limits fill the lists).
+pub async fn market(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let guard = state.exchange.read().expect("exchange lock");
+    let (store, screened) = &*guard;
+    let Some((last, as_of)) = store.days.iter().enumerate().max_by_key(|(_, d)| **d) else {
+        return Json(
+            serde_json::json!({ "as_of": null, "gainers": [], "losers": [], "most_traded": [] }),
+        );
+    };
+    let fit: std::collections::HashSet<&str> = screened
+        .iter()
+        .filter(|s| s.verdict == Verdict::Consider)
+        .map(|s| s.symbol.as_str())
+        .collect();
+    let today: Vec<(&String, Point)> = store
+        .series
+        .iter()
+        .filter(|(s, _)| fit.contains(s.as_str()))
+        .filter_map(|(s, points)| {
+            points
+                .last()
+                .filter(|p| p.0 as usize == last)
+                .map(|p| (s, *p))
+        })
+        .collect();
+    let item = |(s, p): &(&String, Point)| {
+        serde_json::json!({
+            "symbol": format!("{s}.NS"),
+            "name": store.names.get(*s).cloned().unwrap_or_else(|| (*s).clone()),
+            "close": p.1,
+            "change": (p.2 as f64).exp_m1(),
+            "traded": p.3,
+        })
+    };
+    let top = |mut v: Vec<(&String, Point)>, key: fn(&Point) -> f32| {
+        v.sort_by(|a, b| key(&b.1).total_cmp(&key(&a.1)));
+        v.iter().take(MOVERS).map(item).collect::<Vec<_>>()
+    };
+    Json(serde_json::json!({
+        "as_of": as_of,
+        "source": "NSE bhavcopy (nsearchives)",
+        "gainers": top(today.clone(), |p| p.2),
+        "losers": top(today.clone(), |p| -p.2),
+        "most_traded": top(today, |p| p.3),
+    }))
+}
+
 pub type Shared = std::sync::Arc<std::sync::RwLock<(Store, Vec<Screened>)>>;
 
 #[derive(Debug, Deserialize)]

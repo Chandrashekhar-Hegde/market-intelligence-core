@@ -532,6 +532,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/today", get(today::today))
         .route("/api/v1/brief", get(brief::brief))
         .route("/api/v1/universe", get(exchange::universe))
+        .route("/api/v1/market", get(exchange::market))
         .route("/api/v1/funds", get(funds::funds))
         .route("/api/v1/plan", get(plan::plan_route))
         .route("/api/v1/stream", get(stream))
@@ -4332,6 +4333,61 @@ mod tests {
             1,
             "the spent key is asked once, then skipped"
         );
+    }
+
+    #[tokio::test]
+    async fn the_home_page_lists_todays_movers_among_listings_fit_to_consider() {
+        let dir = std::env::temp_dir().join(format!("gm-market-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let day0 = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let days: Vec<chrono::NaiveDate> = (0..520).map(|i| day0 + chrono::Days::new(i)).collect();
+        // Liquid listings with a calm history, each with a different last day; one illiquid
+        // listing whose huge jump must not appear.
+        let series = |last: f64, value: f64| -> Vec<serde_json::Value> {
+            (0..520)
+                .map(|i| {
+                    let r = if i == 519 {
+                        last
+                    } else if i % 2 == 0 {
+                        0.005
+                    } else {
+                        -0.005
+                    };
+                    serde_json::json!([i, 100.0, r, value])
+                })
+                .collect()
+        };
+        let store = serde_json::json!({
+            "days": days, "holidays": [],
+            "series": {
+                "UP": series(0.04, 5e8), "DOWN": series(-0.03, 6e8), "BIG": series(0.001, 9e9),
+                "TINY": series(0.18, 1e5),
+            },
+            "names": { "UP": "Up Limited" },
+        });
+        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, body) = get_json(app, "/api/v1/market").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let first = |list: &str| body[list][0]["symbol"].as_str().unwrap().to_string();
+        assert_eq!(first("gainers"), "UP.NS");
+        assert_eq!(body["gainers"][0]["name"], "Up Limited");
+        assert_eq!(first("losers"), "DOWN.NS");
+        assert_eq!(first("most_traded"), "BIG.NS");
+        let all = body.to_string();
+        assert!(
+            !all.contains("TINY"),
+            "an illiquid listing slipped in: {all}"
+        );
+        assert!((body["gainers"][0]["change"].as_f64().unwrap() - 0.04f64.exp_m1()).abs() < 1e-6);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
