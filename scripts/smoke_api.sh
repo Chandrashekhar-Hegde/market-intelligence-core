@@ -296,8 +296,19 @@ PY
 import json, sys
 body = json.load(open(sys.argv[1]))
 ok = [s for s in body["sources"] if s["ok"]]
-assert ok, body["sources"]
+# Most feeds must answer from the server's network; each one that doesn't is named.
+assert len(ok) * 2 >= len(body["sources"]), body["sources"]
+for s in body["sources"]:
+    if not s["ok"]:
+        print(f"  desk source {s['name']} failed: {(s['error'] or '')[:80]}")
 assert body["stories"] and len(body["leans"]) == 10, (len(body["stories"]), len(body["leans"]))
+from datetime import datetime
+newest = max(datetime.fromisoformat(s["seen_at"].replace("Z", "+00:00")) for s in body["stories"])
+asof = datetime.fromisoformat(body["as_of"].replace("Z", "+00:00"))
+by = {}
+for s in body["stories"]:
+    by[s["source"]] = by.get(s["source"], 0) + 1
+print(f"  desk freshness: newest story {(asof - newest).total_seconds() / 60:.0f} min before the desk; by source {by}")
 print(f"  desk: {len(ok)}/{len(body['sources'])} sources, {len(body['stories'])} stories, leaning: "
       + ", ".join(l["label"] + (" up" if l["lean"] > 0 else " down") for l in body["leans"] if l["lean"]))
 PY

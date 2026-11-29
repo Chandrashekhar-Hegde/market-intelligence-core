@@ -12,15 +12,49 @@ pub struct NewsView {
     _task: Task<()>,
 }
 
+/// How often the desk is fetched again. The server polls its feeds every minute in market hours.
+pub const REFRESH: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A story's age when the desk was put together: "just now", "12 min ago", "3 h ago", "2 days ago".
+pub fn ago(
+    as_of: Option<chrono::DateTime<chrono::Utc>>,
+    published: Option<chrono::DateTime<chrono::Utc>>,
+) -> String {
+    let (Some(now), Some(at)) = (as_of, published) else {
+        return String::new();
+    };
+    match (now - at).num_minutes().max(0) {
+        0 => "just now".into(),
+        m if m < 60 => format!("{m} min ago"),
+        m if m < 48 * 60 => format!("{} h ago", m / 60),
+        m => format!("{} days ago", m / (24 * 60)),
+    }
+}
+
+/// The desk's time in IST, e.g. "09:42 IST".
+pub fn ist(t: chrono::DateTime<chrono::Utc>) -> String {
+    (t + chrono::Duration::minutes(330))
+        .format("%H:%M IST")
+        .to_string()
+}
+
 impl NewsView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let task = cx.spawn(async move |this, cx| {
-            let desk = api::desk().await;
-            this.update(cx, |v, cx| {
-                v.desk = Some(desk);
-                cx.notify();
-            })
-            .ok();
+            loop {
+                let desk = api::desk().await;
+                let alive = this.update(cx, |v, cx| {
+                    // A failed refresh keeps the last desk on screen.
+                    if desk.is_ok() || v.desk.is_none() {
+                        v.desk = Some(desk);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(REFRESH).await;
+            }
         });
         Self {
             desk: None,
@@ -61,8 +95,11 @@ impl Render for NewsView {
         crate::ready(window, cx, "news");
         // "built-in (gemini-… over its free daily limit; …)" says why the model isn't reading.
         let reader = format!(
-            "Read by {}",
-            desk.reader.replacen("built-in", "the built-in reader", 1)
+            "Read by {}{}",
+            desk.reader.replacen("built-in", "the built-in reader", 1),
+            desk.as_of
+                .map(|t| format!(" · as of {} · refreshed every minute", ist(t)))
+                .unwrap_or_default()
         );
         let leaning: Vec<_> = desk.leans.iter().filter(|l| l.lean != 0).collect();
         v_flex()
@@ -84,7 +121,24 @@ impl Render for NewsView {
                     .border_b_1()
                     .border_color(border)
                     .child(div().child(s.title.clone()))
-                    .child(div().text_xs().text_color(muted).child(format!("{} · {}{}", s.publisher, s.theme, if effects.is_empty() { String::new() } else { format!(" · {effects}") })))
+                    .child(div().text_xs().text_color(muted).child(format!("{} · {} · {}{}", ago(desk.as_of, s.seen_at), s.publisher, s.theme, if effects.is_empty() { String::new() } else { format!(" · {effects}") })))
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ages_read_plainly() {
+        let t = |s: &str| Some(s.parse::<chrono::DateTime<chrono::Utc>>().unwrap());
+        let now = t("2026-11-30T04:00:00Z");
+        assert_eq!(ago(now, t("2026-11-30T03:59:40Z")), "just now");
+        assert_eq!(ago(now, t("2026-11-30T03:48:00Z")), "12 min ago");
+        assert_eq!(ago(now, t("2026-11-30T01:00:00Z")), "3 h ago");
+        assert_eq!(ago(now, t("2026-11-27T04:00:00Z")), "3 days ago");
+        assert_eq!(ago(now, None), "");
+        assert_eq!(ist(now.unwrap()), "09:30 IST");
     }
 }

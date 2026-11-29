@@ -342,6 +342,9 @@ pub struct Impact {
 pub struct Story {
     pub title: String,
     pub publisher: String,
+    /// When it was published (the feed's own date).
+    #[serde(default)]
+    pub seen_at: Option<chrono::DateTime<chrono::Utc>>,
     pub theme: String,
     #[serde(default)]
     pub impacts: Vec<Impact>,
@@ -355,6 +358,9 @@ pub struct Lean {
 
 #[derive(Clone, Deserialize)]
 pub struct Desk {
+    /// When the server put this desk together.
+    #[serde(default)]
+    pub as_of: Option<chrono::DateTime<chrono::Utc>>,
     pub reader: String,
     pub stories: Vec<Story>,
     pub leans: Vec<Lean>,
