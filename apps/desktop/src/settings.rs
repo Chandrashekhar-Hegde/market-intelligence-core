@@ -53,6 +53,8 @@ pub struct Prefs {
     pub max_loss: f64,
     pub days: usize,
     pub sidebar_collapsed: bool,
+    /// Instruments opened last, newest first (the Instrument home lists them).
+    pub recent: Vec<String>,
     pub status_bar: bool,
     pub layout: Option<DockAreaState>,
 }
@@ -66,6 +68,7 @@ impl Default for Prefs {
             max_loss: 500.0,
             days: 3,
             sidebar_collapsed: false,
+            recent: Vec::new(),
             status_bar: true,
             layout: None,
         }
@@ -94,6 +97,18 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Prefs)) {
     if let Ok(json) = serde_json::to_string(cx.global::<Prefs>()) {
         write(&json);
     }
+}
+
+/// How many recently opened instruments are remembered.
+pub const RECENT: usize = 8;
+
+/// Puts `symbol` first in the recently opened list.
+pub fn remember(cx: &mut App, symbol: &str) {
+    update(cx, |p| {
+        p.recent.retain(|s| s != symbol);
+        p.recent.insert(0, symbol.to_string());
+        p.recent.truncate(RECENT);
+    });
 }
 
 /// Paints the whole app in the chosen theme. "Same as the computer" follows the system's

@@ -290,3 +290,12 @@ left an empty band. Three causes:
 The browser's own pinch zoom is now blocked inside the app, and the Compare and futures charts
 zoom too.
 
+## 29 Nov: a markets home
+
+The Instrument screen used to open straight on NIFTY 50. It now opens on a home page:
+- market cards for the indices, the rupee, gold, Bitcoin and the US;
+- NSE's movers from the latest daily file, limited to listings fit to consider (otherwise
+  circuit-limit penny stocks fill the gainers);
+- the instruments opened last;
+- the day's headlines.
+

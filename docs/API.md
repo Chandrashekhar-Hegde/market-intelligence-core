@@ -139,6 +139,11 @@ symbol until the next close. A price more than about 50% away from the last clos
 - Each projection has `highlights` (`bad`, `typical`, `good`: `path` and `ends_above`, the share
   of futures ending higher) and `chance_error` (the simulation's 95% margin on any chance).
 
+`GET /api/v1/market` (the Instrument home): `{as_of, source, gainers, losers, most_traded}`, each
+up to 10 `{symbol, name, close, change, traded}` from NSE's latest daily file, among listings the
+screen marks fit to consider (liquid, two years of history, not too jumpy), so thinly traded shares
+at their circuit limits don't fill the lists. Empty lists until the daily files are loaded.
+
 `GET /api/v1/universe?view=consider|avoid|all&kind=stock|etf|all&q=&limit=` (Phase 0.12): every NSE
 EQ-series listing screened from NSE's daily files: `items[]` with `symbol`, `etf`, `n_days`,
 `median_value` (₹ a day), `vol_annual`, `return_1y`, `worst_fall_1y`, `last_close`, `verdict`

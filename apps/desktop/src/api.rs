@@ -616,6 +616,30 @@ pub async fn action(symbol: &str) -> Result<Action, String> {
     Ok(plain.action)
 }
 
+/// One listing on the home page's "NSE today" lists.
+#[derive(Clone, Deserialize)]
+pub struct Mover {
+    pub symbol: String,
+    pub name: String,
+    pub close: f64,
+    pub change: f64,
+    pub traded: f64,
+}
+
+/// NSE's latest daily file: the biggest gainers and losers and the most traded, among listings
+/// fit to consider.
+#[derive(Clone, Deserialize)]
+pub struct Movers {
+    pub as_of: Option<String>,
+    pub gainers: Vec<Mover>,
+    pub losers: Vec<Mover>,
+    pub most_traded: Vec<Mover>,
+}
+
+pub async fn market() -> Result<Movers, String> {
+    serde_json::from_value(get("/api/v1/market").await?).map_err(|e| format!("market: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

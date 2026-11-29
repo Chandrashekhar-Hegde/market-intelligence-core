@@ -8,6 +8,7 @@ mod explore;
 mod fmt;
 mod futures;
 mod guide;
+mod home;
 mod instrument;
 mod mix;
 mod news;

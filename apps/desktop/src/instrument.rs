@@ -25,6 +25,8 @@ const AMOUNT: f64 = 10_000.0;
 const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(10);
 
 enum Load {
+    /// Nothing open: the markets home.
+    Home,
     Loading(String),
     Failed(String),
     Ready(Box<api::Instrument>),
@@ -35,6 +37,7 @@ pub struct InstrumentView {
     range: &'static str,
     chart: Entity<PriceChart>,
     futures: Entity<crate::futures::FuturesView>,
+    home: Entity<crate::home::HomeView>,
     amount: Entity<InputState>,
     /// The holding period whose mountain is shown (click a row to change it).
     selected: usize,
@@ -68,7 +71,13 @@ impl InstrumentView {
         let amount = cx.new(|cx| InputState::new(window, cx).default_value("10000"));
         cx.subscribe(&amount, |_, _, _: &InputEvent, cx| cx.notify())
             .detach();
-        let symbol = std::env::var("GM_DESKTOP_SYMBOL").unwrap_or_else(|_| "^NSEI".into());
+        // Opens on the markets home unless a symbol is given (screenshots).
+        let symbol = std::env::var("GM_DESKTOP_SYMBOL").ok();
+        let home = cx.new(crate::home::HomeView::new);
+        cx.subscribe(&home, |this, _, open: &crate::today::Open, cx| {
+            this.load(open.0.clone(), cx)
+        })
+        .detach();
         let mut view = Self {
             search,
             range: "1y",
@@ -76,7 +85,8 @@ impl InstrumentView {
             futures: cx.new(|_| crate::futures::FuturesView::new()),
             amount,
             selected: 3,
-            state: Load::Loading(symbol.clone()),
+            state: Load::Home,
+            home,
             stale: None,
             show_maths: std::env::var("GM_DESKTOP_MATHS").is_ok(),
             live: None,
@@ -100,7 +110,9 @@ impl InstrumentView {
                 }
             }),
         };
-        view.load(symbol, cx);
+        if let Some(symbol) = symbol {
+            view.load(symbol, cx);
+        }
         view
     }
 
@@ -119,7 +131,8 @@ impl InstrumentView {
     fn find(&mut self, text: String, exchange: Option<String>, cx: &mut Context<Self>) {
         let t = text.trim().to_string();
         if t.is_empty() {
-            return;
+            // An empty search goes back to the markets home.
+            return self.go_home(cx);
         }
         if exchange.is_none()
             && (t.contains(['.', '^', '='])
@@ -145,6 +158,16 @@ impl InstrumentView {
             })
             .ok();
         }));
+    }
+
+    /// Back to the markets home, with fresh prices.
+    pub fn go_home(&mut self, cx: &mut Context<Self>) {
+        self.state = Load::Home;
+        self.found = None;
+        self.stale = None;
+        self._task = None;
+        self.home.update(cx, |h, cx| h.refresh(cx));
+        cx.notify();
     }
 
     pub fn load(&mut self, text: String, cx: &mut Context<Self>) {
@@ -190,6 +213,7 @@ impl InstrumentView {
                         view.chart.update(cx, |c, cx| c.set(bars, sessions, cx));
                         let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
                         view.futures.update(cx, |f, cx| f.set(sym, price, bars, cx));
+                        crate::settings::remember(cx, &i.symbol);
                         Load::Ready(Box::new(i))
                     }
                     Err(e) => Load::Failed(e),
@@ -490,6 +514,15 @@ impl Render for InstrumentView {
             .gap_2()
             .items_center()
             .child(
+                Button::new("home")
+                    .label("Markets")
+                    .ghost()
+                    .compact()
+                    .selected(matches!(self.state, Load::Home))
+                    .tooltip("Back to the markets home")
+                    .on_click(cx.listener(|this, _, _, cx| this.go_home(cx))),
+            )
+            .child(
                 div()
                     .w(crate::tokens::INPUT_SEARCH)
                     .child(Input::new(&self.search)),
@@ -498,6 +531,7 @@ impl Render for InstrumentView {
             .child(self.range_button("5y", cx))
             .child(self.range_button("10y", cx));
         let body = match &self.state {
+            Load::Home => div().mt_4().child(self.home.clone()),
             Load::Loading(what) => div().mt_6().child(SharedString::from(format!(
                 "Loading {what}… (ten years of prices, tested)"
             ))),
@@ -792,3 +826,47 @@ impl Render for InstrumentView {
 }
 
 use gpui_kit::prelude::FluentBuilder as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
+
+    #[gpui_kit::test]
+    async fn instrument_opens_on_the_markets_home_and_comes_back_to_it(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::settings::init(cx);
+        });
+        let (window, view) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1200.), px(900.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| InstrumentView::new(window, cx))
+            })
+            .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                matches!(view.read(cx).state, Load::Home),
+                "starts on the home"
+            );
+            view.update(cx, |v, cx| v.load("RELIANCE.NS".into(), cx));
+            assert!(matches!(view.read(cx).state, Load::Loading(_)));
+            window.render_frame(cx);
+            window.click("home", cx);
+            assert!(
+                matches!(view.read(cx).state, Load::Home),
+                "the Markets button goes home"
+            );
+        })
+        .unwrap();
+    }
+}
