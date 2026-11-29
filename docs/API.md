@@ -29,7 +29,15 @@ Live data for any exchange from Yahoo Finance (free end-of-day data and quotes d
 endpoints). Responses are cached in-process for 60 s (`5d`/`1mo`) or 15 min.
 
 - `GET /api/v1/instruments/search?q=&country=&exchange=` returns
-  `{results: [{symbol, name, exchange, country, quote_type}], markets: [{country, exchange, count}]}`.
+  `{results: [{symbol, name, exchange, country, quote_type}], markets: [{country, exchange, count}], sources}`.
+  - **Backups (#181):** Yahoo sometimes answers a cloud server's search with an empty list. Then
+    the server searches NSE's own listings from the daily files (by symbol, and by company name
+    once the newer files have named them) and OpenFIGI, Bloomberg's free symbology service
+    (shares and ETFs on the exchanges the app charts, mapped to Yahoo symbols). `sources` says
+    which answered: `["Yahoo"]`, or e.g. `["NSE daily file", "OpenFIGI (Bloomberg)"]`. A Yahoo
+    error is returned only if the backups find nothing too. Not used: Google Finance (no API,
+    and its terms don't allow scraping), Bloomberg's paid feeds, and the NSE website's JSON API
+    (its terms forbid automated access).
   - **Coverage:** every exchange, covering equities, ETFs, indices, funds, crypto, FX and futures;
     options are excluded. `q` is 1–64 characters.
   - **Filters:** `country` (India, USA, UK, Japan, Global for crypto/FX, …) and `exchange` (NSE,
