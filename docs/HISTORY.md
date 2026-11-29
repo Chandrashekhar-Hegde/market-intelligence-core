@@ -278,3 +278,15 @@ Docker image. Two test-only bugs turned up: the desktop tests shared one setting
 running in parallel, and the Compare screen told the screenshot tool it was ready before its
 data had arrived.
 
+## 29 Nov: charts that zoom, pages that fill
+
+The owner found that the wheel over a chart moved the whole page and that hiding the news desk
+left an empty band. Three causes:
+- the chart zoomed but let the wheel through to the page (a test now fails without the fix);
+- the wheel direction was backwards on every platform: GPUI reports wheel-up as positive, so
+  wheel-up zoomed out;
+- every page stopped at 1,100 px.
+
+The browser's own pinch zoom is now blocked inside the app, and the Compare and futures charts
+zoom too.
+

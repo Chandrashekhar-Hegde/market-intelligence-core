@@ -6,13 +6,21 @@ use gpui_kit::component::{ActiveTheme, chart::CandlestickChart, h_flex, v_flex};
 use gpui_kit::{
     Bounds, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement as _, Pixels, Render, ScrollEvent,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, canvas, div,
 };
 
 use crate::{api::Bar, fmt};
 
 /// Never zoom in closer than this many sessions: below it a candle chart says nothing.
 const MIN_BARS: usize = 20;
+/// One press of + or −: the same as this many pixels of wheel (about a third wider or narrower).
+pub(crate) const ZOOM_STEP: f32 = 100.0;
+
+/// How far a wheel or pinch asks to zoom out, in pixels: GPUI reports a wheel turned up (or a
+/// pinch opening) as a positive scroll on every platform, and both mean "zoom in".
+pub(crate) fn zoom_out_by(ev: &ScrollEvent) -> f32 {
+    -f32::from(ev.delta.pixel_delta(crate::tokens::SCROLL_LINE).y)
+}
 
 pub struct PriceChart {
     bars: Vec<Bar>,
@@ -56,7 +64,9 @@ impl PriceChart {
     }
 
     fn zoom(&mut self, ev: &ScrollEvent, cx: &mut Context<Self>) {
-        let dy = f32::from(ev.delta.pixel_delta(crate::tokens::SCROLL_LINE).y);
+        // The chart takes the wheel: the page under it stays still.
+        cx.stop_propagation();
+        let dy = zoom_out_by(ev);
         (self.start, self.end) = zoom_window(
             self.start,
             self.end,
@@ -75,11 +85,60 @@ impl PriceChart {
             self.drag = None;
             return;
         }
+        cx.stop_propagation();
         let w = f32::from(self.bounds.get().size.width).max(1.0);
         (self.start, self.end) =
             pan_window(s0, e0, self.bars.len(), (f32::from(ev.position.x) - x0) / w);
         cx.notify();
     }
+
+    /// The + / − buttons: zoom around the latest day.
+    fn step(&mut self, dy: f32, cx: &mut Context<Self>) {
+        (self.start, self.end) = zoom_window(self.start, self.end, self.bars.len(), dy, 1.0);
+        cx.notify();
+    }
+
+    fn show_all(&mut self, cx: &mut Context<Self>) {
+        (self.start, self.end) = (0, self.bars.len());
+        cx.notify();
+    }
+}
+
+/// + / − / All buttons for a chart that zooms; `id` keeps each chart's buttons apart.
+pub(crate) fn zoom_buttons<T: 'static>(
+    id: &'static str,
+    cx: &mut Context<T>,
+    zoom_in: impl Fn(&mut T, &mut Context<T>) + 'static,
+    zoom_out: impl Fn(&mut T, &mut Context<T>) + 'static,
+    all: impl Fn(&mut T, &mut Context<T>) + 'static,
+) -> gpui_kit::Div {
+    use gpui_kit::component::button::{Button, ButtonVariants as _};
+    h_flex()
+        .gap_1()
+        .child(
+            Button::new((id, 0usize))
+                .label("+")
+                .ghost()
+                .compact()
+                .tooltip("Zoom in")
+                .on_click(cx.listener(move |t, _, _, cx| zoom_in(t, cx))),
+        )
+        .child(
+            Button::new((id, 1usize))
+                .label("−")
+                .ghost()
+                .compact()
+                .tooltip("Zoom out")
+                .on_click(cx.listener(move |t, _, _, cx| zoom_out(t, cx))),
+        )
+        .child(
+            Button::new((id, 2usize))
+                .label("All")
+                .ghost()
+                .compact()
+                .tooltip("Show everything")
+                .on_click(cx.listener(move |t, _, _, cx| all(t, cx))),
+        )
 }
 
 impl Render for PriceChart {
@@ -100,17 +159,38 @@ impl Render for PriceChart {
                 h_flex()
                     .gap_3()
                     .text_sm()
-                    .child(format!("{first} to {last} · {n} sessions · {}", fmt::pct(change)))
-                    .child(div().text_color(muted).child("Scroll to zoom · drag to move · double-click for everything · hover for the day")),
+                    .child(format!(
+                        "{first} to {last} · {n} sessions · {}",
+                        fmt::pct(change)
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(muted)
+                            .child("Scroll or pinch to zoom · drag to move · hover for the day"),
+                    )
+                    .child(zoom_buttons(
+                        "price-zoom",
+                        cx,
+                        |c, cx| c.step(-ZOOM_STEP, cx),
+                        |c, cx| c.step(ZOOM_STEP, cx),
+                        |c, cx| c.show_all(cx),
+                    )),
             )
             .child(
                 div()
                     .id("price-chart")
+                    .test_support()
                     .relative()
                     .h(crate::tokens::PRICE_CHART_H)
                     .w_full()
                     .cursor_grab()
-                    .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+                    .child(
+                        canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
                     .child(
                         CandlestickChart::new(shown)
                             .x(|b| b.date.clone())
@@ -146,7 +226,7 @@ impl Render for PriceChart {
 
 /// Zoom the window [start, end) of `len` bars by a scroll of `dy` pixels, keeping the bar under
 /// the mouse (at fraction `f` across) where it is. Scrolling down (positive) widens the view.
-fn zoom_window(start: usize, end: usize, len: usize, dy: f32, f: f32) -> (usize, usize) {
+pub(crate) fn zoom_window(start: usize, end: usize, len: usize, dy: f32, f: f32) -> (usize, usize) {
     let n = (end - start).max(1) as f32;
     let new_n = (n * (1.0 + dy * 0.003))
         .clamp(MIN_BARS.min(len) as f32, len as f32)
@@ -157,7 +237,7 @@ fn zoom_window(start: usize, end: usize, len: usize, dy: f32, f: f32) -> (usize,
 }
 
 /// Move the window by a drag of `frac` of the chart's width (right = back in time).
-fn pan_window(s0: usize, e0: usize, len: usize, frac: f32) -> (usize, usize) {
+pub(crate) fn pan_window(s0: usize, e0: usize, len: usize, frac: f32) -> (usize, usize) {
     let n = e0 - s0;
     let shift = (frac * n as f32).round() as i64;
     let s = (s0 as i64 - shift).clamp(0, (len - n) as i64) as usize;
@@ -167,6 +247,78 @@ fn pan_window(s0: usize, e0: usize, len: usize, frac: f32) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::px;
+
+    /// A page that scrolls, with the chart on it.
+    struct Page {
+        chart: gpui_kit::Entity<PriceChart>,
+        scroll: gpui_kit::ScrollHandle,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("page")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .child(v_flex().h(px(3000.)).child(self.chart.clone()))
+        }
+    }
+
+    #[gpui_kit::test]
+    async fn the_wheel_over_the_chart_zooms_it_and_the_page_stays_still(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::test::TestWindowExt as _;
+        use gpui_kit::{AppContext as _, ScrollDelta, point, size};
+        cx.update(gpui_kit::init);
+        let bars: Vec<Bar> = (0..300)
+            .map(|i| Bar {
+                date: format!("d{i}"),
+                open: 100.0,
+                high: 101.0,
+                low: 99.0,
+                close: 100.0 + i as f64 * 0.1,
+            })
+            .collect();
+        let (window, page) = cx.update(|cx| {
+            let options = gpui_kit::WindowOptions {
+                window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds {
+                    origin: gpui_kit::Point::default(),
+                    size: size(px(1000.), px(700.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |_, cx| {
+                let chart = cx.new(|cx| {
+                    let mut c = PriceChart::new();
+                    c.set(bars, 100, cx);
+                    c
+                });
+                cx.new(|_| Page {
+                    chart,
+                    scroll: gpui_kit::ScrollHandle::new(),
+                })
+            })
+            .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            // Wheel up: zoom in.
+            window.scroll(
+                "price-chart",
+                ScrollDelta::Pixels(point(px(0.), px(120.))),
+                cx,
+            );
+            window.render_frame(cx);
+            let p = page.read(cx);
+            let c = p.chart.read(cx);
+            assert!(c.end - c.start < 100, "zoomed in: {}..{}", c.start, c.end);
+            assert_eq!(p.scroll.offset().y, px(0.), "the page must not move");
+        })
+        .unwrap();
+    }
 
     #[test]
     fn zoom_keeps_the_bar_under_the_mouse_and_stays_in_range() {

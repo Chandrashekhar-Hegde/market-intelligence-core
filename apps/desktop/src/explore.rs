@@ -240,7 +240,6 @@ impl Render for ExploreView {
             };
             return v_flex()
                 .w_full()
-                .max_w(crate::tokens::PAGE_MAX)
                 .child(header)
                 .child(crate::tokens::wide_table("funds-table", body));
         }
@@ -339,7 +338,6 @@ impl Render for ExploreView {
         };
         v_flex()
             .w_full()
-            .max_w(crate::tokens::PAGE_MAX)
             .child(header)
             .child(crate::tokens::wide_table("stocks-table", body))
     }

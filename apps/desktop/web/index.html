@@ -9,13 +9,22 @@
     @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #fafafa; } }
     html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    body > canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    body > canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
     #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; }
     #loading.error { color: #d32f2f; max-width: 40em; }
   </style>
 </head>
 <body>
   <div id="loading">Loading Market Intelligence…</div>
+  <script>
+    // The app draws everything itself, charts included: a pinch or Ctrl/⌘ + wheel zooms the chart
+    // under the pointer, so the browser must not zoom or move the whole page as well. (Browsers
+    // deliver a trackpad pinch as a wheel event with ctrlKey; Safari also sends gesture events.)
+    addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+    for (const g of ["gesturestart", "gesturechange", "gestureend"]) {
+      addEventListener(g, (e) => e.preventDefault(), { passive: false });
+    }
+  </script>
   <script type="module">
     // The same GPUI app as the desktop, painted on a canvas (WebGPU, else WebGL2).
     import init, { run } from "./gm_desktop.js";

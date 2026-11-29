@@ -14,8 +14,9 @@ pub const WINDOW_W: Pixels = px(1360.);
 pub const WINDOW_H: f32 = 900.;
 pub const NEWS_DOCK_W: Pixels = px(440.);
 pub const SETTINGS_MIN_H: Pixels = px(560.);
-/// Pages stop growing here: longer lines are hard to read.
-pub const PAGE_MAX: Pixels = px(1100.);
+/// Long prose (How it works) stops growing here: longer lines are hard to read. Every other page
+/// fills its panel, so closing the news desk gives the space to the page.
+pub const PROSE_MAX: Pixels = px(1100.);
 /// Pages with tables never get narrower than this; a narrower panel scrolls sideways.
 pub const TABLE_MIN: Pixels = px(900.);
 
