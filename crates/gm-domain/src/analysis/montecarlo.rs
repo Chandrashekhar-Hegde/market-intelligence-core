@@ -22,6 +22,8 @@ pub const SAMPLE_PATHS: usize = 30;
 /// first, 1 in 10 above the second.
 pub const BAD_Q: f64 = 0.1;
 pub const GOOD_Q: f64 = 0.9;
+/// A highlighted future must end within this many percentiles of its quantile.
+pub const END_BAND: f64 = 0.025;
 /// Two-sided 95% normal quantile, for the simulation's margin of error.
 pub const Z95: f64 = 1.959_964;
 
@@ -248,7 +250,16 @@ fn simulate(
         })
         .collect();
     // The simulated path that stays closest to a track (least total distance in log price).
-    let closest = |track: &[f64]| -> usize {
+    // A highlighted future first ends where it should (its quantile of all end values, give or
+    // take END_BAND), so "1 in 10 ended higher" is true of it; among those, it is the one that
+    // stays closest to that quantile's track day by day, so its path is also ordinary for its
+    // ending. (Choosing by the track alone left where it ended to chance: a "typical" future
+    // ending above 59 in 100 of the others, as the owner noticed.)
+    let ends = paths
+        .last()
+        .map(|day| numeric::sorted(day))
+        .unwrap_or_default();
+    let closest = |track: &[f64], q: f64| -> usize {
         let distance = |p: usize| -> f64 {
             paths
                 .iter()
@@ -256,9 +267,20 @@ fn simulate(
                 .map(|(day, m)| (day[p] - m).abs())
                 .sum()
         };
-        (0..n)
-            .min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
-            .unwrap_or(0)
+        let band = |p: usize| match (paths.last(), ends.is_empty()) {
+            (Some(last), false) => {
+                let lo = numeric::quantile_sorted(&ends, (q - END_BAND).max(0.0));
+                let hi = numeric::quantile_sorted(&ends, (q + END_BAND).min(1.0));
+                (lo..=hi).contains(&last[p])
+            }
+            _ => true,
+        };
+        let best = |only_band: bool| {
+            (0..n)
+                .filter(|&p| !only_band || band(p))
+                .min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
+        };
+        best(true).or_else(|| best(false)).unwrap_or(0)
     };
     let price_path = |p: usize| -> Vec<f64> {
         paths
@@ -273,17 +295,21 @@ fn simulate(
         })
     };
     let [median, bad, good] = &tracks;
-    let highlights: Vec<Highlight> = [("bad", bad), ("typical", median), ("good", good)]
-        .into_iter()
-        .map(|(name, track)| {
-            let p = closest(track);
-            Highlight {
-                name: name.to_string(),
-                path: price_path(p),
-                ends_above: ends_above(p),
-            }
-        })
-        .collect();
+    let highlights: Vec<Highlight> = [
+        ("bad", bad, BAD_Q),
+        ("typical", median, 0.5),
+        ("good", good, GOOD_Q),
+    ]
+    .into_iter()
+    .map(|(name, track, q)| {
+        let p = closest(track, q);
+        Highlight {
+            name: name.to_string(),
+            path: price_path(p),
+            ends_above: ends_above(p),
+        }
+    })
+    .collect();
     let typical_path = highlights[1].path.clone();
     let horizons = inputs
         .horizons
@@ -396,10 +422,11 @@ mod tests {
         let h = history();
         for p in project(&inputs("X", &h)) {
             assert_eq!(p.typical_path.len(), 21);
-            // Every day it sits inside the central 50% band.
+            // Every day it sits inside the 9-in-10 band (it must also end in the middle, so it
+            // may leave the middle half for a day or two, as ordinary futures do).
             for (price, fan) in p.typical_path.iter().zip(&p.fan) {
                 assert!(
-                    *price >= fan.price[1] && *price <= fan.price[3],
+                    *price >= fan.price[0] && *price <= fan.price[4],
                     "{}: {price} outside {:?}",
                     p.model,
                     fan.price
@@ -444,21 +471,18 @@ mod tests {
                 p.model
             );
         }
-        // With many paths the good and bad futures end near their 1-in-10 tracks.
+        // With many paths each highlighted future ends where its label says: 1 in 10 of all
+        // futures ended above the good one, half above the typical one, 9 in 10 above the bad.
         for p in project(&inputs("X", &h)) {
-            let (bad, good) = (&p.highlights[0], &p.highlights[2]);
-            assert!(
-                (good.ends_above - (1.0 - GOOD_Q)).abs() < 0.1,
-                "{}: {}",
-                p.model,
-                good.ends_above
-            );
-            assert!(
-                (bad.ends_above - (1.0 - BAD_Q)).abs() < 0.1,
-                "{}: {}",
-                p.model,
-                bad.ends_above
-            );
+            for (x, target) in p.highlights.iter().zip([1.0 - BAD_Q, 0.5, 1.0 - GOOD_Q]) {
+                assert!(
+                    (x.ends_above - target).abs() <= END_BAND + 0.005,
+                    "{} {}: {} vs {target}",
+                    p.model,
+                    x.name,
+                    x.ends_above
+                );
+            }
         }
     }
 

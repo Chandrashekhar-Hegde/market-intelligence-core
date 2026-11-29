@@ -32,6 +32,12 @@ for (const [name, engine, args] of engines) {
   const loaderError = await page.locator('#loading.error').textContent().catch(() => null)
   await page.waitForTimeout(8_000)
   const canvases = await page.locator('canvas').count()
+  // A plain wheel scrolls the page (the long Today brief), wherever the pointer is.
+  await page.mouse.move(700, 600)
+  const before = await page.screenshot()
+  await page.mouse.wheel(0, 600)
+  await page.waitForTimeout(800)
+  const scrolled = !before.equals(await page.screenshot())
   // A pinch arrives as Ctrl + wheel: the app zooms its chart, the browser must not zoom the page.
   await page.mouse.move(700, 500)
   await page.keyboard.down('Control')
@@ -46,6 +52,7 @@ for (const [name, engine, args] of engines) {
     ...(canvases === 0 ? ['no canvas'] : []),
     ...(api.length === 0 ? ['the app made no API calls'] : []),
     ...(scale !== 1 ? [`the browser zoomed the page (scale ${scale})`] : []),
+    ...(!scrolled ? ['a plain wheel did not scroll the page'] : []),
   ]
   console.log(`${name}: ${problems.length ? problems.join('; ') : 'ok'} (canvas ${canvases}, API calls ${api.length})`)
   failed ||= problems.length > 0

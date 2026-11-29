@@ -83,6 +83,22 @@ headless Chrome has no GPU) and WebKit. It fails on any page error, a loader tha
 start, no canvas, or no API calls, and saves a screenshot per browser when given a folder. CI runs
 it on the Docker image after building it.
 
+It also wheels down over the page and fails if nothing moved (a chart under the pointer must not
+swallow the page's scroll), and fails if Ctrl + wheel zoomed the browser.
+
+### Manual checks, 2026-11-29 (local web build against real Yahoo, Chromium)
+
+| Screen or interaction | Result |
+|---|---|
+| Every sidebar screen opens and draws (Today, Instrument, Explore, Plan, Your mix, Compare, News desk, How it works, Settings) | works, no page errors |
+| A plain wheel over the middle of each screen scrolls it (Plan fits without scrolling) | works |
+| Instrument: wheel down from the top of NIFTY 50 to the bottom, pointer still, passing over the price and futures charts | works (fixed: the charts used to swallow the wheel) |
+| Ctrl + wheel over the price chart | zooms 250 → 20 sessions; page and browser zoom stay put |
+| 1Y / 5Y / 10Y | now beside the price chart; 1Y returns to the last 250 sessions (fixed: they sat in the search row) |
+| Futures legend | good / middle / bad end at 10, 48 and 88 in 100 higher on NIFTY 50, 1 month (fixed: 10 / 41 / 92 by chance before) |
+| Compare 1y and 10y | change the table (246 vs 2,467 shared days, different growth and falls) |
+| News desk dock scrolls under a plain wheel | works |
+
 ## Performance Gates
 
 ```bash

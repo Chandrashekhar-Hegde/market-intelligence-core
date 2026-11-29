@@ -10,7 +10,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     Bounds, ContentMask, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    MouseMoveEvent, ParentElement as _, PathBuilder, Pixels, Render, ScrollEvent,
+    MouseMoveEvent, ParentElement as _, PathBuilder, PinchEvent, Pixels, Render, ScrollEvent,
     StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window, canvas, div,
     fill, point,
 };
@@ -108,6 +108,23 @@ impl FuturesView {
             })
             .ok();
         }));
+    }
+
+    /// Wheel or pinch movement, added up into one range step at a time.
+    fn step_range(&mut self, dy: f32, cx: &mut Context<Self>) {
+        self.wheel += dy;
+        let at = TABS.iter().position(|(_, d)| *d == self.days).unwrap_or(2);
+        let next = if self.wheel >= crate::chart::ZOOM_STEP {
+            (at + 1).min(TABS.len() - 1)
+        } else if self.wheel <= -crate::chart::ZOOM_STEP {
+            at.saturating_sub(1)
+        } else {
+            return;
+        };
+        self.wheel = 0.0;
+        if next != at {
+            self.select(TABS[next].1, cx);
+        }
     }
 
     pub(crate) fn shown(&self) -> Option<&api::Futures> {
@@ -295,7 +312,7 @@ impl Render for FuturesView {
         let err = p.chance_error * 100.0;
         let mut head = head.child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
             "In {when}: {} simulated futures from today's {} · chances ±{err:.0} in 100 from the simulation itself",
-            p.n_paths,
+            fmt::count(p.n_paths),
             fmt::price(self.price)
         )));
         if f.days > TESTED_DAYS {
@@ -307,28 +324,50 @@ impl Render for FuturesView {
                 f.history_days / DAYS_A_YEAR
             )));
         }
-        let legend = h_flex().flex_wrap().gap_x_4().text_sm().children(
-            [
-                ("good", "Good", pal.up),
-                ("typical", "Typical", pal.zero),
-                ("bad", "Bad", pal.down),
-            ]
-            .into_iter()
-            .filter_map(|(name, title, color)| {
-                let (v, above) = end(name)?;
-                Some(
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(div().w(tokens::RANGE_BAR_H).h(tokens::LINE_BOLD).bg(color))
-                        .child(format!(
-                            "{title} future: ends {} · {} end higher",
+        // Three examples among all the simulated futures, each labelled with what is true of it:
+        // where it ends among all of them (it was picked to end there).
+        let n = fmt::count(p.n_paths);
+        let legend = v_flex()
+            .gap_0p5()
+            .text_sm()
+            .child(div().text_color(muted).child(format!(
+                "Three of the {n} simulated futures, picked to show a good, a middle and a bad case. They are examples of what could happen, not predictions."
+            )))
+            .children(
+                [
+                    ("good", pal.up),
+                    ("typical", pal.zero),
+                    ("bad", pal.down),
+                ]
+                .into_iter()
+                .filter_map(|(name, color)| {
+                    let (v, above) = end(name)?;
+                    let text = match name {
+                        "good" => format!(
+                            "Good case: ends at {}. Only {} of the {n} futures ended higher.",
                             fmt::price(v),
                             in_100(above)
-                        )),
-                )
-            }),
-        );
+                        ),
+                        "typical" => format!(
+                            "Middle case: ends at {}. About half the futures ended higher and half lower ({} higher).",
+                            fmt::price(v),
+                            in_100(above)
+                        ),
+                        _ => format!(
+                            "Bad case: ends at {}. Only {} ended lower; the rest higher.",
+                            fmt::price(v),
+                            in_100(1.0 - above)
+                        ),
+                    };
+                    Some(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().w(tokens::RANGE_BAR_H).h(tokens::LINE_BOLD).flex_none().bg(color))
+                            .child(div().flex_1().min_w_0().child(text)),
+                    )
+                }),
+            );
         // What the mouse points at: a past session, or a day ahead with its spread.
         let hover = self.hover.map(|fx| {
             if fx < 1.0 - FUTURE_SHARE {
@@ -462,7 +501,7 @@ impl Render for FuturesView {
                 div()
                     .text_sm()
                     .text_color(muted)
-                    .child(hover.unwrap_or_else(|| "Hover over the chart to read any day.".into())),
+                    .child(hover.unwrap_or_else(|| "Hover over the chart to read any day · Ctrl/⌘ + scroll or pinch for a longer or shorter range.".into())),
             )
             .child(
                 div()
@@ -472,25 +511,19 @@ impl Render for FuturesView {
                     .w_full()
                     .h(tokens::FUTURES_H)
                     .child(chart)
-                    // Zooming in time: wheel out for a longer range, in for a shorter one, once
-                    // per ZOOM_STEP of wheel so a trackpad flick doesn't skip ranges. The page
-                    // under the chart stays still.
-                    .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                    // Zooming in time (Ctrl/⌘ + wheel or a pinch): out for a longer range, in for
+                    // a shorter one, once per ZOOM_STEP so a trackpad flick doesn't skip ranges.
+                    // A plain wheel scrolls the page.
+                    .on_pinch(cx.listener(|this, ev: &PinchEvent, _, cx| {
                         cx.stop_propagation();
-                        this.wheel += crate::chart::zoom_out_by(ev);
-                        let at = TABS.iter().position(|(_, d)| *d == this.days).unwrap_or(2);
-                        let next = if this.wheel >= crate::chart::ZOOM_STEP {
-                            (at + 1).min(TABS.len() - 1)
-                        } else if this.wheel <= -crate::chart::ZOOM_STEP {
-                            at.saturating_sub(1)
-                        } else {
-                            return;
-                        };
-                        this.wheel = 0.0;
-                        if next != at {
-                            this.select(TABS[next].1, cx);
-                        }
+                        this.step_range(crate::chart::pinch_out_by(ev), cx);
                     }))
+                    .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                        let Some(dy) = crate::chart::zoom_request(ev) else { return };
+                        cx.stop_propagation();
+                        this.step_range(dy, cx);
+                    }))
+
                     .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                         let b = this.bounds.get();
                         let w = f32::from(b.size.width).max(1.0);
@@ -612,24 +645,19 @@ mod tests {
         });
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
-            // A little wheel does nothing; a full step down zooms out to the next range.
+            // A plain wheel scrolls the page and leaves the range alone.
             window.scroll(
                 "futures-chart",
-                ScrollDelta::Pixels(point(px(0.), px(-30.))),
+                ScrollDelta::Pixels(point(px(0.), px(-300.))),
                 cx,
             );
             assert_eq!(view.read(cx).days, 21);
-            window.scroll(
-                "futures-chart",
-                ScrollDelta::Pixels(point(px(0.), px(-90.))),
-                cx,
-            );
+            // Ctrl + wheel: a little does nothing; a full step down zooms out to the next range.
+            crate::chart::test_util::ctrl_scroll(window, "futures-chart", -30., cx);
+            assert_eq!(view.read(cx).days, 21);
+            crate::chart::test_util::ctrl_scroll(window, "futures-chart", -90., cx);
             assert_eq!(view.read(cx).days, 63);
-            window.scroll(
-                "futures-chart",
-                ScrollDelta::Pixels(point(px(0.), px(120.))),
-                cx,
-            );
+            crate::chart::test_util::ctrl_scroll(window, "futures-chart", 120., cx);
             assert_eq!(view.read(cx).days, 21);
         })
         .unwrap();

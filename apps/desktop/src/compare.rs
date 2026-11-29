@@ -14,8 +14,9 @@ use gpui_kit::component::{
 use gpui_kit::{
     AppContext as _, Bounds, ContentMask, Context, Entity, FontWeight, InteractiveElement as _,
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    PathBuilder, Pixels, Render, ScrollEvent, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, TestSupportExt as _, Window, canvas, div, point,
+    PathBuilder, PinchEvent, Pixels, Render, ScrollEvent, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window, canvas, div,
+    point,
 };
 
 use crate::{api, fmt, tokens};
@@ -189,6 +190,13 @@ impl CompareView {
         let b = self.bounds.get();
         let w = f32::from(b.size.width).max(1.0);
         ((f32::from(x) - f32::from(b.origin.x)) / w).clamp(0.0, 1.0)
+    }
+
+    fn zoom(&mut self, dy: f32, x: Pixels, all: usize, cx: &mut Context<Self>) {
+        let (s, e) = self.window.unwrap_or((0, all));
+        let f = self.across(x);
+        self.window = Some(crate::chart::zoom_window(s, e, all, dy, f));
+        cx.notify();
     }
 
     /// The + / − buttons: zoom around the latest day.
@@ -437,7 +445,7 @@ impl Render for CompareView {
                         .join(" · ")
                 )
             })
-            .unwrap_or_else(|| "Hover over the chart to read any day.".into());
+            .unwrap_or_else(|| "Hover over the chart to read any day · Ctrl/⌘ + scroll or pinch to zoom · drag to move.".into());
         let (bounds, hover, track) = (Rc::clone(&self.bounds), self.hover, cx.theme().border);
         let lines = canvas(
             move |b, _, _| bounds.set(b),
@@ -538,15 +546,18 @@ impl Render for CompareView {
                     .h(tokens::PRICE_CHART_H)
                     .cursor_grab()
                     .child(lines)
-                    // Wheel or pinch zooms around the pointer, drag moves through time; the page
-                    // under the chart stays still.
+                    // Ctrl/⌘ + wheel or a pinch zooms around the pointer, drag moves through time;
+                    // a plain wheel scrolls the page.
                     .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _, cx| {
+                        let Some(dy) = crate::chart::zoom_request(ev) else {
+                            return;
+                        };
                         cx.stop_propagation();
-                        let (s, e) = this.window.unwrap_or((0, all));
-                        let dy = crate::chart::zoom_out_by(ev);
-                        let f = this.across(ev.position.x);
-                        this.window = Some(crate::chart::zoom_window(s, e, all, dy, f));
-                        cx.notify();
+                        this.zoom(dy, ev.position.x, all, cx);
+                    }))
+                    .on_pinch(cx.listener(move |this, ev: &PinchEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.zoom(crate::chart::pinch_out_by(ev), ev.position.x, all, cx);
                     }))
                     .on_mouse_down(
                         MouseButton::Left,
