@@ -791,7 +791,7 @@ pub fn apply_priors(signals: &mut Signals, priors: &[((String, usize), RulePrior
             let enough = t.n_independent >= MIN_INDEPENDENT;
             t.earns_place = enough && p >= CALL_PROB;
             t.verdict = format!(
-                "{} in 100 chance that following it beats trading costs over {}, judged with how it did on all NIFTY 50 stocks{}.",
+                "{}% chance that following it beats trading costs over {}, judged with how it did on all NIFTY 50 stocks{}.",
                 (p * 100.0).round(),
                 horizon_words(t.horizon_days),
                 if !enough {
@@ -1048,7 +1048,7 @@ mod tests {
         assert!(
             s.signals[0].tests[0]
                 .verdict
-                .starts_with(&format!("{} in 100", (own * 100.0).round()))
+                .starts_with(&format!("{}% chance", (own * 100.0).round()))
         );
         let mut s = graded(0.01, 0.004);
         apply_priors(&mut s, &priors);

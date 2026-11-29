@@ -361,3 +361,27 @@ The owner found that changing the futures period made the whole page jump and sn
   the new.
 - **Addresses:** the web app had none, so a reload always opened Today and Back left the app.
   Each screen now has one (`#/plan`, `#/instrument/RELIANCE.NS`), checked in Chromium and WebKit.
+
+## 30 Nov: percentages, formulas and the research behind them
+
+The owner asked what "61 in 100" means, where the formulas and references are, and which recent
+research we follow.
+- **Wording:** every chance is now a percentage with what it counts. A test in the domain and one
+  in the app reject "in 100"-style wording in any user-facing string.
+- **Formulas:** How it works has a "The maths, with sources" section, and METHODOLOGY has them in
+  LaTeX.
+- **Research:** `docs/RESEARCH.md` reviews the post-2021 literature, read at abstract level
+  unless marked. Topics:
+  - regimes (jump models);
+  - trend (weak asset by asset);
+  - factors (they replicate);
+  - complexity (questioned);
+  - foundation models (negative R² on returns);
+  - conformal bands;
+  - filtered historical simulation;
+  - LLM news reading (the distraction bias);
+  - Indian surveillance and manipulation studies;
+  - how to say chances.
+
+  It also records what the app adopts or rejects from each. `docs/REFERENCES.md` numbers every
+  source.

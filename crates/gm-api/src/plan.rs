@@ -215,7 +215,7 @@ pub async fn plan_route(
         let w = 1.0 / mom_ids.len() as f64;
         specs.push(OptionSpec {
             name: format!(
-                "Momentum lean: {} stocks equally (not proven: 63 in 100)",
+                "Momentum lean: {} stocks equally (not proven: 63% chance it is real)",
                 mom_ids.len()
             ),
             weights: mom_ids.iter().map(|&i| (i, w)).collect(),
@@ -246,7 +246,7 @@ pub async fn plan_route(
     Ok(Json(serde_json::json!({
         "plan": result,
         "history_days": common.len(),
-        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. The pick, among choices whose average loss in the worst 5 of 100 futures stays within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
+        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. The pick, among choices whose average loss in the worst 5% of futures stays within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
     })))
 }
 

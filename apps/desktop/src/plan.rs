@@ -178,9 +178,9 @@ fn plan_view(
                             .text_color(muted)
                             .child(div().flex_1().min_w_0().child("Every choice, after costs"))
                             .child(head("Typical", crate::tokens::COL_NUM_L))
-                            .child(head("9 in 10 between", crate::tokens::COL_NAME))
+                            .child(head("90% between", crate::tokens::COL_NAME))
                             .child(head("Profit in", crate::tokens::COL_NUM))
-                            .child(head("Worst 5 in 100", crate::tokens::COL_MONEY))
+                            .child(head("Worst 5% average", crate::tokens::COL_MONEY))
                             .child(head("Costs", crate::tokens::COL_NUM_S))
                             .child(head("Within limit", crate::tokens::COL_NUM_L))
                             .when(with_goal, |r| {

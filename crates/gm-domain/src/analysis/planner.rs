@@ -218,7 +218,7 @@ pub fn plan(
         .unwrap_or(0);
     let p = &options[pick];
     let rs = |v: f64| format!("{}₹{:.0}", if v < 0.0 { "−" } else { "+" }, v.abs());
-    let in_100 = |c: f64| (c * 100.0).round();
+    let pct = |c: f64| (c * 100.0).round();
     let why = match goal {
         Some(g) if chance(p) < REALISTIC => {
             // What a bigger loss limit would buy: the choice most likely to reach the goal at all.
@@ -227,31 +227,31 @@ pub fn plan(
                 .filter(|o| !o.within_limit && chance(o) >= REALISTIC)
                 .max_by(|a, b| chance(a).total_cmp(&chance(b)));
             format!(
-                "No choice whose worst 5 in 100 stays within ₹{max_loss:.0} made {} in even 1 of 20 futures over this period, so that goal isn't realistic within your limit.{}",
+                "No choice whose worst 5% of futures stays within ₹{max_loss:.0} made {} in even 5% of futures over this period, so that goal isn't realistic within your limit.{}",
                 rs(g),
                 match riskier {
                     Some(o) => format!(
-                        " Accepting a bigger loss, {} made it in {} of 100 futures, but its worst 5 in 100 averaged {}.",
+                        " Accepting a bigger loss, {} made it in {}% of futures, but its worst 5% averaged {}.",
                         o.name,
-                        in_100(chance(o)),
+                        pct(chance(o)),
                         rs(o.worst_5_avg)
                     ),
-                    None => " No choice reached it in 1 of 20 futures even with a bigger loss: try a smaller goal or a longer period.".into(),
+                    None => " No choice reached it in 5% of futures even with a bigger loss: try a smaller goal or a longer period.".into(),
                 }
             )
         }
         Some(g) => format!(
-            "{} is the most likely to make {} after costs: {} of 100 futures ended there or above (typical {}), among the choices whose worst 5 in 100 averaged a loss within ₹{max_loss:.0}.",
+            "{} is the most likely to make {} after costs: {}% of its futures ended there or above (typical {}), among the choices whose worst 5% of futures averaged a loss within ₹{max_loss:.0}.",
             p.name,
             rs(g),
-            in_100(chance(p)),
+            pct(chance(p)),
             rs(p.median),
         ),
         None => format!(
-            "{} gave the best typical result after costs ({}, profit in {} of 100 futures) among the choices whose worst 5 in 100 averaged a loss within ₹{max_loss:.0}.",
+            "{} gave the best typical result after costs ({}, a profit in {}% of its futures) among the choices whose worst 5% of futures averaged a loss within ₹{max_loss:.0}.",
             p.name,
             rs(p.median),
-            in_100(p.profit_chance),
+            pct(p.profit_chance),
         ),
     };
     Plan {
