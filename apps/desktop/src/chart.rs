@@ -6,7 +6,7 @@ use gpui_kit::component::{ActiveTheme, chart::CandlestickChart, h_flex, v_flex};
 use gpui_kit::{
     Bounds, ClickEvent, Context, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement as _, Pixels, Render, ScrollEvent,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
 };
 
 use crate::{api::Bar, fmt};
@@ -56,7 +56,7 @@ impl PriceChart {
     }
 
     fn zoom(&mut self, ev: &ScrollEvent, cx: &mut Context<Self>) {
-        let dy = f32::from(ev.delta.pixel_delta(px(16.)).y);
+        let dy = f32::from(ev.delta.pixel_delta(crate::tokens::SCROLL_LINE).y);
         (self.start, self.end) = zoom_window(
             self.start,
             self.end,
@@ -85,6 +85,7 @@ impl PriceChart {
 impl Render for PriceChart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let pal = crate::tokens::palette(cx);
         if self.bars.is_empty() {
             return v_flex().child(div().text_color(muted).child("No prices."));
         }
@@ -106,7 +107,7 @@ impl Render for PriceChart {
                 div()
                     .id("price-chart")
                     .relative()
-                    .h(px(320.))
+                    .h(crate::tokens::PRICE_CHART_H)
                     .w_full()
                     .cursor_grab()
                     .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
@@ -117,6 +118,8 @@ impl Render for PriceChart {
                             .high(|b| b.high)
                             .low(|b| b.low)
                             .close(|b| b.close)
+                            .bullish(pal.up)
+                            .bearish(pal.down)
                             .tick_margin((n / 6).max(1))
                             .appear(false)
                             .tooltip_value(|_, _, v| fmt::price(v).into()),

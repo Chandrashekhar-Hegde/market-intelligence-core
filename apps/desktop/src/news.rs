@@ -2,7 +2,7 @@
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::{
     Context, FontWeight, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task,
-    Window, div, px,
+    Window, div,
 };
 
 use crate::api;
@@ -40,7 +40,7 @@ fn arrow(d: i32) -> &'static str {
 impl Render for NewsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
-        let (muted, blue, border) = (t.muted_foreground, t.blue, t.border);
+        let (muted, _blue, border) = (t.muted_foreground, t.blue, t.border);
         let header = div()
             .text_2xl()
             .font_weight(FontWeight::BOLD)
@@ -66,8 +66,8 @@ impl Render for NewsView {
         );
         let leaning: Vec<_> = desk.leans.iter().filter(|l| l.lean != 0).collect();
         v_flex()
-            .max_w(px(1100.))
-            .child(h_flex().gap_3().items_center().child(header).child(div().px_2().py_0p5().rounded_md().bg(blue).text_color(gpui_kit::white()).text_xs().child(reader)))
+            .max_w(crate::tokens::PAGE_MAX)
+            .child(h_flex().gap_3().items_center().child(header).child(div().px_2().py_0p5().rounded_md().bg(crate::tokens::badge(cx).0).text_color(crate::tokens::badge(cx).1).text_xs().child(reader)))
             .child(div().mt_4().font_weight(FontWeight::BOLD).child("Where today's news leans"))
             .child(if leaning.is_empty() {
                 div().text_sm().text_color(muted).child("No clear lean on any market today.")

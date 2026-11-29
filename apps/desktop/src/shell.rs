@@ -21,7 +21,7 @@ use gpui_kit::{
     AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, WeakEntity, Window,
-    div, prelude::FluentBuilder as _, px,
+    div, prelude::FluentBuilder as _,
 };
 
 use crate::settings::{self, ThemePref};
@@ -140,7 +140,7 @@ impl Render for ScreenPanel {
             .test_support()
             .track_focus(&self.focus)
             .size_full()
-            .overflow_y_scroll()
+            .overflow_scroll()
             .p_5()
             .child(self.view.clone())
     }
@@ -306,7 +306,7 @@ impl Shell {
         self.area.update(cx, |a, cx| {
             a.set_center(center, window, cx);
             a.set_dock(DockPlacement::Right, right, window, cx);
-            a.set_dock_size(DockPlacement::Right, px(440.), window, cx);
+            a.set_dock_size(DockPlacement::Right, crate::tokens::NEWS_DOCK_W, window, cx);
             if !a.is_dock_open(DockPlacement::Right) {
                 a.toggle_dock(DockPlacement::Right, window, cx);
             }
@@ -674,7 +674,7 @@ impl Render for SettingsView {
         }
         v_flex()
             .size_full()
-            .min_h(px(560.))
+            .min_h(crate::tokens::SETTINGS_MIN_H)
             .child(Settings::new("settings").pages(pages))
     }
 }
@@ -683,7 +683,7 @@ impl Render for SettingsView {
 mod tests {
     use super::*;
     use gpui_kit::test::TestWindowExt as _;
-    use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, size};
+    use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
 
     #[gpui_kit::test]
     async fn the_news_dock_toggles_and_the_choices_survive_a_restart(cx: &mut TestAppContext) {

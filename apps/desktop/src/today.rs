@@ -2,7 +2,7 @@
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::{
     Context, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
 };
 
 use gm_domain::analysis::plain::Action;
@@ -78,7 +78,7 @@ impl TodayView {
 impl TodayView {
     fn brief_card(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
         let t = cx.theme();
-        let (muted, border, blue) = (t.muted_foreground, t.border, t.blue);
+        let (muted, border, _blue) = (t.muted_foreground, t.border, t.blue);
         let card = v_flex()
             .mt_4()
             .p_4()
@@ -114,8 +114,8 @@ impl TodayView {
                                 .px_2()
                                 .py_0p5()
                                 .rounded_md()
-                                .bg(blue)
-                                .text_color(gpui_kit::white())
+                                .bg(crate::tokens::badge(cx).0)
+                                .text_color(crate::tokens::badge(cx).1)
                                 .text_xs()
                                 .child(by),
                         ),
@@ -196,7 +196,7 @@ impl Render for TodayView {
         ];
         sections.retain(|(_, rows)| !rows.is_empty());
         let mut list = v_flex()
-            .max_w(px(1100.))
+            .max_w(crate::tokens::PAGE_MAX)
             .child(header)
             .child(self.brief_card(cx));
         if !index_only.is_empty() {
@@ -245,21 +245,25 @@ impl Render for TodayView {
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(symbol.clone()))))
                     .child(
                         div()
-                            .w(px(200.))
+                            .w(crate::tokens::COL_NAME)
                             .truncate()
                             .child(item.name.clone().unwrap_or_else(|| item.symbol.clone())),
                     )
-                    .child(div().w(px(110.)).text_right().child(price))
+                    .child(div().w(crate::tokens::COL_NUM_L).text_right().child(price))
                     .child(
                         div()
-                            .w(px(70.))
+                            .w(crate::tokens::COL_NUM_S)
                             .text_right()
                             .text_sm()
                             .text_color(muted)
                             .child(change),
                     );
                 if let Some(a) = item.action {
-                    row = row.child(div().w(px(90.)).child(crate::action_chip(a, cx)));
+                    row = row.child(
+                        div()
+                            .w(crate::tokens::COL_NUM)
+                            .child(crate::action_chip(a, cx)),
+                    );
                 }
                 row = row.child(
                     div()

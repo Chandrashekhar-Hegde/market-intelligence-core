@@ -11,8 +11,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Task, Window, div, px,
+    AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
+    Window, div,
 };
 
 use crate::{api, fmt};
@@ -110,7 +111,7 @@ fn plan_view(
     method: &str,
 ) -> impl IntoElement {
     let pick = &p.options[p.pick];
-    let head = |s: &'static str, w: f32| div().w(px(w)).text_right().child(s);
+    let head = |s: &'static str, w: gpui_kit::Pixels| div().w(w).text_right().child(s);
     v_flex()
         .w_full()
         .mt_6()
@@ -149,62 +150,76 @@ fn plan_view(
                 },
                 fmt::money(pick.costs, "INR"),
             )))
+        // The table keeps its columns and scrolls sideways in a narrow panel; the text wraps.
         .child(
-            h_flex()
-                .w_full()
-                .mt_4()
-                .py_1()
-                .border_b_1()
-                .border_color(border)
-                .text_sm()
-                .text_color(muted)
-                .child(div().flex_1().min_w_0().child("Every choice, after costs"))
-                .child(head("Typical", 100.))
-                .child(head("9 in 10 between", 210.))
-                .child(head("Profit in", 90.))
-                .child(head("Worst 5 in 100", 130.))
-                .child(head("Costs", 80.))
-                .child(head("Within limit", 100.)),
+            div().id("plan-table").w_full().overflow_x_scroll().child(
+                v_flex()
+                    .min_w(crate::tokens::TABLE_MIN)
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .mt_4()
+                            .py_1()
+                            .border_b_1()
+                            .border_color(border)
+                            .text_sm()
+                            .text_color(muted)
+                            .child(div().flex_1().min_w_0().child("Every choice, after costs"))
+                            .child(head("Typical", crate::tokens::COL_NUM_L))
+                            .child(head("9 in 10 between", crate::tokens::COL_NAME))
+                            .child(head("Profit in", crate::tokens::COL_NUM))
+                            .child(head("Worst 5 in 100", crate::tokens::COL_MONEY))
+                            .child(head("Costs", crate::tokens::COL_NUM_S))
+                            .child(head("Within limit", crate::tokens::COL_NUM_L)),
+                    )
+                    .children(p.options.iter().enumerate().map(|(i, o)| {
+                        h_flex()
+                            .w_full()
+                            .py_1()
+                            .border_b_1()
+                            .border_color(border)
+                            .when(i == p.pick, |r| r.font_weight(FontWeight::BOLD))
+                            .child(div().flex_1().min_w_0().truncate().child(o.name.clone()))
+                            .child(
+                                div()
+                                    .w(crate::tokens::COL_NUM_L)
+                                    .text_right()
+                                    .text_color(if o.median >= 0.0 { good } else { bad })
+                                    .child(signed(o.median)),
+                            )
+                            .child(div().w(crate::tokens::COL_NAME).text_right().child(format!(
+                                "{} to {}",
+                                signed(o.low),
+                                signed(o.high)
+                            )))
+                            .child(
+                                div()
+                                    .w(crate::tokens::COL_NUM)
+                                    .text_right()
+                                    .child(format!("{:.0} of 100", o.profit_chance * 100.0)),
+                            )
+                            .child(
+                                div()
+                                    .w(crate::tokens::COL_MONEY)
+                                    .text_right()
+                                    .child(signed(o.worst_5_avg)),
+                            )
+                            .child(
+                                div()
+                                    .w(crate::tokens::COL_NUM_S)
+                                    .text_right()
+                                    .child(fmt::money(o.costs, "INR")),
+                            )
+                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child(
+                                if o.within_limit {
+                                    "✔"
+                                } else {
+                                    "✘ too risky"
+                                },
+                            ))
+                    })),
+            ),
         )
-        .children(p.options.iter().enumerate().map(|(i, o)| {
-            h_flex()
-                .w_full()
-                .py_1()
-                .border_b_1()
-                .border_color(border)
-                .when(i == p.pick, |r| r.font_weight(FontWeight::BOLD))
-                .child(div().flex_1().min_w_0().truncate().child(o.name.clone()))
-                .child(
-                    div()
-                        .w(px(100.))
-                        .text_right()
-                        .text_color(if o.median >= 0.0 { good } else { bad })
-                        .child(signed(o.median)),
-                )
-                .child(div().w(px(210.)).text_right().child(format!(
-                    "{} to {}",
-                    signed(o.low),
-                    signed(o.high)
-                )))
-                .child(
-                    div()
-                        .w(px(90.))
-                        .text_right()
-                        .child(format!("{:.0} of 100", o.profit_chance * 100.0)),
-                )
-                .child(div().w(px(130.)).text_right().child(signed(o.worst_5_avg)))
-                .child(
-                    div()
-                        .w(px(80.))
-                        .text_right()
-                        .child(fmt::money(o.costs, "INR")),
-                )
-                .child(div().w(px(100.)).text_right().child(if o.within_limit {
-                    "✔"
-                } else {
-                    "✘ too risky"
-                }))
-        }))
         .child(
             div()
                 .w_full()
@@ -250,10 +265,22 @@ impl Render for PlanView {
             .gap_3()
             .items_center()
             .child(div().child("Amount ₹"))
-            .child(div().w(px(140.)).child(Input::new(&self.amount)))
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_S)
+                    .child(Input::new(&self.amount)),
+            )
             .child(div().child("Most I can lose ₹"))
-            .child(div().w(px(120.)).child(Input::new(&self.max_loss)))
-            .child(div().w(px(300.)).child(Input::new(&self.picks)))
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_S)
+                    .child(Input::new(&self.max_loss)),
+            )
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_L)
+                    .child(Input::new(&self.picks)),
+            )
             .child(
                 Button::new("plan-run")
                     .label(if self.busy { "Working…" } else { "Plan it" })
@@ -279,7 +306,8 @@ impl Render for PlanView {
             }
         };
         v_flex()
-            .w(px(1080.))
+            .w_full()
+            .max_w(crate::tokens::PAGE_MAX)
             .child(header)
             .child(periods)
             .child(controls)

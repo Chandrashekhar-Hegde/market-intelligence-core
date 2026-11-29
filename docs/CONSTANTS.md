@@ -150,3 +150,14 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | Model reader pacing | 5 s, batches of 25 | Engineering | Free-tier limits |
 | Close-range profile (web `CLOSE_PROFILE`) | share of variance left and 90% band per half hour | Fitted | 50 NIFTY 50 stocks × 60 days of 5-minute bars (31 Aug–27 Nov 2026); held 88.8% out of sample. Refit when the kept 1-minute bars cover a year |
 | Cache times, timeouts, parallelism | various | Engineering | `gm-api`, `gm-integrations` |
+
+## The app's look (`apps/desktop/src/tokens.rs`)
+Every size and colour on screen is named in one file; a test (`screens_use_no_bare_sizes_or_colours`) fails if a screen writes `px(…)` or a colour directly.
+
+| Number | Value | Kind | Where and basis |
+|---|---|---|---|
+| Window, page and column widths | 1360 × 900 window; pages up to 1100 px; tables at least 900 px (narrower panels scroll sideways); columns 80–300 px | Design | Fits a 13-inch laptop; readable line length; the widest table's columns side by side |
+| Chart sizes | price chart 320 px, mountain 220 px, range bar 300 × 16 px | Design | Room for the candles and the 25 mountain bands |
+| Chart colours | theme's green/red (and light shades), muted track, text colour for the zero line, 35% for the middle half | Theme | Read at every render, so the light/dark switch reaches the charts (`switching_the_theme_changes_the_chart_colours`) |
+| Label text | page or text colour, whichever reads better | Accessibility | At least 3:1 contrast in both themes (WCAG, bold text; `every_label_is_readable_in_both_themes`) |
+

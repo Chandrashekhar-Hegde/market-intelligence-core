@@ -68,7 +68,8 @@ apps/desktop/         THE app (Rust, GPUI via gpui-kit 0.11, Longbridge's gpui-c
                       the web build needs nightly-2026-10-31, as GPUI's web platform does).
                       Production serves the web build at /app/ (React stays at / until #171).
                       src/shell.rs is the frame (title bar, sidebar, dock of screen panels,
-                      status bar, Settings page); src/settings.rs saves choices (file / localStorage)
+                      status bar, Settings page); src/settings.rs saves choices (file / localStorage);
+                      src/tokens.rs holds every size and colour (a test bans bare ones in screens)
 apps/web/             React + Vite + TanStack Query + lightweight-charts
   src/Markets.tsx     home view: search, live quote, candles, quality, TradingView widget
   src/Analysis.tsx    analysis panels (findings, fan, risk, volatility, validation, tests, beta)
@@ -256,6 +257,6 @@ The design behind the queue is in [docs/plans/](docs/plans/README.md). Commit a 
 
 Snapshot (2026-11-29):
 - **Shipped:** 0.1–0.12 (0.11: Gemini, plain actions, native desktop app, daily brief; 0.12: interactive charts, cached screens, P&L after costs, "Is the maths real?", Merton 3-month range, probability mountain, whole NSE + mutual funds with a momentum lean, the planner).
-- **Next (0.13, UI first):** #166 wasm proof run (done) → #167 chrome (done) → #168 theme → #169 futures chart (with #172 seed) → #170 parity → #171 retire React. Also ready: #164 NSE-hours checks, #163 planner replay, #173 constants, #45 (rest), #71, #64, #91, #9, #67.
+- **Next (0.13, UI first):** #166 wasm proof run (done) → #167 chrome (done) → #168 theme (done) → #169 futures chart (with #172 seed) → #170 parity → #171 retire React. Also ready: #164 NSE-hours checks, #163 planner replay, #173 constants, #45 (rest), #71, #64, #91, #9, #67.
 - **After the UI:** #174 warnings (0.14), #175 horizon diversification (0.15), #176 investor formulas (0.16).
 - **Waiting on owner decisions:** #80 (Postgres cost), #83, #85, #89, #109 (GDELT from Railway), #121 (Claude news reader: key).

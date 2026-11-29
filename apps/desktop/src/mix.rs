@@ -10,7 +10,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Task, Window, div, px,
+    SharedString, Styled as _, Task, Window, div,
 };
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -137,7 +137,7 @@ impl Render for MixView {
             ));
         let items = self.buyable();
         if let Some(Err(e)) = &self.items {
-            return v_flex().max_w(px(1100.)).child(header).child(
+            return v_flex().max_w(crate::tokens::PAGE_MAX).child(header).child(
                 div()
                     .mt_6()
                     .text_color(cx.theme().danger)
@@ -146,7 +146,7 @@ impl Render for MixView {
         }
         if items.is_empty() {
             return v_flex()
-                .max_w(px(1100.))
+                .max_w(crate::tokens::PAGE_MAX)
                 .child(header)
                 .child(div().mt_6().child("Loading the list…"));
         }
@@ -183,7 +183,11 @@ impl Render for MixView {
             .gap_3()
             .items_center()
             .child(div().child("Amount ₹"))
-            .child(div().w(px(200.)).child(Input::new(&self.amount)))
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_M)
+                    .child(Input::new(&self.amount)),
+            )
             .child(
                 Button::new("build")
                     .label(if self.busy {
@@ -227,22 +231,22 @@ impl Render for MixView {
                             .border_color(border)
                             .text_sm()
                             .text_color(muted)
-                            .child(div().w(px(300.)).child("Holding"))
-                            .child(div().w(px(90.)).text_right().child("Shares"))
-                            .child(div().w(px(120.)).text_right().child("Price"))
-                            .child(div().w(px(130.)).text_right().child("Amount"))
-                            .child(div().w(px(90.)).text_right().child("Share")),
+                            .child(div().w(crate::tokens::COL_WIDE).child("Holding"))
+                            .child(div().w(crate::tokens::COL_NUM).text_right().child("Shares"))
+                            .child(div().w(crate::tokens::COL_MONEY).text_right().child("Price"))
+                            .child(div().w(crate::tokens::COL_MONEY).text_right().child("Amount"))
+                            .child(div().w(crate::tokens::COL_NUM).text_right().child("Share")),
                     )
                     .children(a.lines.iter().map(|l| {
                         h_flex()
                             .py_1()
                             .border_b_1()
                             .border_color(border)
-                            .child(div().w(px(300.)).truncate().child(names(&l.symbol)))
-                            .child(div().w(px(90.)).text_right().child(l.shares.to_string()))
-                            .child(div().w(px(120.)).text_right().child(fmt::money(l.price, "INR")))
-                            .child(div().w(px(130.)).text_right().child(fmt::money(l.amount, "INR")))
-                            .child(div().w(px(90.)).text_right().child(format!("{:.0}%", l.weight * 100.0)))
+                            .child(div().w(crate::tokens::COL_WIDE).truncate().child(names(&l.symbol)))
+                            .child(div().w(crate::tokens::COL_NUM).text_right().child(l.shares.to_string()))
+                            .child(div().w(crate::tokens::COL_MONEY).text_right().child(fmt::money(l.price, "INR")))
+                            .child(div().w(crate::tokens::COL_MONEY).text_right().child(fmt::money(l.amount, "INR")))
+                            .child(div().w(crate::tokens::COL_NUM).text_right().child(format!("{:.0}%", l.weight * 100.0)))
                     }))
                     .child(div().mt_3().child(format!(
                         "Together they swing about {:.0}% a year, against {:.0}% for the same money in each alone, a cut of {:.0}%. On a bad day (1 in 20) the mix has typically lost about {}.",
@@ -261,7 +265,7 @@ impl Render for MixView {
             }
         };
         v_flex()
-            .max_w(px(1100.))
+            .max_w(crate::tokens::PAGE_MAX)
             .child(header)
             .child(picker)
             .child(controls)

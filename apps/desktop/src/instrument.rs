@@ -15,7 +15,7 @@ use gpui_kit::component::{
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    Window, div, px, relative,
+    Window, div, relative,
 };
 
 use crate::{api, chart::PriceChart, fmt};
@@ -164,6 +164,7 @@ fn pnl_rows(
     cx: &mut Context<InstrumentView>,
 ) -> gpui_kit::Div {
     let t = cx.theme().clone();
+    let pal = crate::tokens::palette(cx);
     let all: Vec<Pnl> = rows.iter().map(|r| pnl(r, amount)).collect();
     let lo = all
         .iter()
@@ -198,7 +199,7 @@ fn pnl_rows(
             })
             .child(
                 v_flex()
-                    .w(px(80.))
+                    .w(crate::tokens::COL_NUM_S)
                     .flex_none()
                     .child(div().font_weight(FontWeight::BOLD).child(row.label.clone()))
                     .when(row.model == "jump-diffusion", |d| d.child(div().text_xs().text_color(t.muted_foreground).child("jump-diffusion"))),
@@ -206,16 +207,16 @@ fn pnl_rows(
             .child(
                 div()
                     .relative()
-                    .w(px(300.))
+                    .w(crate::tokens::RANGE_BAR_W)
                     .flex_none()
-                    .h(px(16.))
+                    .h(crate::tokens::RANGE_BAR_H)
                     .rounded_sm()
-                    .bg(t.muted)
+                    .bg(pal.track)
                     // Loss side of the 9-in-10 range, then the profit side.
-                    .child(div().absolute().top_0().bottom_0().left(relative(x(p.low))).w(relative((zero - x(p.low)).max(0.0))).bg(t.red_light))
-                    .child(div().absolute().top_0().bottom_0().left(relative(zero)).w(relative((x(p.high) - zero).max(0.0))).bg(t.green_light))
-                    .child(div().absolute().top(px(5.)).bottom(px(5.)).left(relative(x(p.mid_low))).w(relative(x(p.mid_high) - x(p.mid_low))).bg(t.foreground.opacity(0.35)))
-                    .child(div().absolute().top(px(-3.)).bottom(px(-3.)).left(relative(zero)).w(px(2.)).bg(t.foreground)),
+                    .child(div().absolute().top_0().bottom_0().left(relative(x(p.low))).w(relative((zero - x(p.low)).max(0.0))).bg(pal.down_soft))
+                    .child(div().absolute().top_0().bottom_0().left(relative(zero)).w(relative((x(p.high) - zero).max(0.0))).bg(pal.up_soft))
+                    .child(div().absolute().top(crate::tokens::RANGE_MID_INSET).bottom(crate::tokens::RANGE_MID_INSET).left(relative(x(p.mid_low))).w(relative(x(p.mid_high) - x(p.mid_low))).bg(pal.mid))
+                    .child(div().absolute().top(-crate::tokens::ZERO_LINE_OVERHANG).bottom(-crate::tokens::ZERO_LINE_OVERHANG).left(relative(zero)).w(crate::tokens::ZERO_LINE_W).bg(pal.zero)),
             )
             .child(
                 v_flex()
@@ -253,11 +254,12 @@ fn mountain_view(row: &RangeRow, amount: f64, cx: &App) -> gpui_kit::Div {
     // The same count as the row above (all 101 percentiles), so the two never disagree.
     let profit = pnl(row, amount).profit_chance;
     let peak = bins.iter().find(|b| b.peak).cloned();
+    let pal = crate::tokens::palette(cx);
     let (red, green, red_l, green_l, muted) = (
-        t.red,
-        t.green,
-        t.red_light,
-        t.green_light,
+        pal.down,
+        pal.up,
+        pal.down_soft,
+        pal.up_soft,
         t.muted_foreground,
     );
     v_flex()
@@ -272,7 +274,7 @@ fn mountain_view(row: &RangeRow, amount: f64, cx: &App) -> gpui_kit::Div {
         )))
         .child(div().text_sm().text_color(muted).child("Click another period above to see its mountain. Hover a bar for its band. The outer 1 in 100 at each end is left off."))
         .child(
-            div().h(px(220.)).child(
+            div().h(crate::tokens::MOUNTAIN_H).child(
                 BarChart::new(bins)
                     .band(move |b: &Bin| SharedString::from(rs((b.lo + b.hi) / 2.0)))
                     .value(|b: &Bin| b.share * 100.0)
@@ -299,7 +301,11 @@ impl Render for InstrumentView {
         let top = h_flex()
             .gap_2()
             .items_center()
-            .child(div().w(px(520.)).child(Input::new(&self.search)))
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_SEARCH)
+                    .child(Input::new(&self.search)),
+            )
             .child(self.range_button("1y", cx))
             .child(self.range_button("5y", cx))
             .child(self.range_button("10y", cx));
@@ -370,7 +376,7 @@ impl Render for InstrumentView {
                             .items_start()
                             .child(
                                 div()
-                                    .w(px(190.))
+                                    .w(crate::tokens::COL_NAME)
                                     .flex_none()
                                     .text_sm()
                                     .text_color(muted)
@@ -418,7 +424,11 @@ impl Render for InstrumentView {
                                         .font_weight(FontWeight::BOLD)
                                         .child("Profit or loss after costs, if you put in ₹"),
                                 )
-                                .child(div().w(px(140.)).child(Input::new(&self.amount))),
+                                .child(
+                                    div()
+                                        .w(crate::tokens::INPUT_S)
+                                        .child(Input::new(&self.amount)),
+                                ),
                         )
                         .child(pnl_rows(&p.ranges, amount.max(1.0), self.selected, cx))
                         .children(
@@ -488,7 +498,7 @@ impl Render for InstrumentView {
                                     .items_start()
                                     .child(
                                         div()
-                                            .w(px(130.))
+                                            .w(crate::tokens::COL_MONEY)
                                             .flex_none()
                                             .text_color(color)
                                             .font_weight(FontWeight::BOLD)
@@ -535,7 +545,7 @@ impl Render for InstrumentView {
                 })
         });
         v_flex()
-            .max_w(px(1100.))
+            .max_w(crate::tokens::PAGE_MAX)
             .child(top)
             .children(stale)
             .child(body)

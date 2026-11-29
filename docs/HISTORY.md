@@ -222,3 +222,13 @@ Settings page, all saved between runs. Two web-only snags: the icon loader needs
 (the loader page now passes `location`'s full address), and the dock shows a panel's title only
 when it is added through `panel_handle`, not as a bare entity.
 
+## 29 Nov: U3, one theme everywhere
+
+Chart, label and badge colours now come from the theme at every render, and every size is named
+in `tokens.rs`, guarded by a test. A new contrast test caught a real problem the screenshots
+hid: white text on the light theme's green and yellow labels (2.3:1), and the dark theme's own
+"foreground" shades (a darker tone of the same hue). Labels now take whichever of the page's two
+colours reads better. Removing the fixed 1080 px page widths showed that tables squeezed into a
+narrow panel broke their text column letter by letter; tables now keep their columns and scroll
+sideways.
+

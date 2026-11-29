@@ -1,0 +1,210 @@
+//! Every size and colour the screens use, in one place. Colours come from the theme at render
+//! time, so the light/dark switch reaches every chart; sizes are named here so no screen carries
+//! a bare number. A test below fails if a screen does.
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{
+    App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    StatefulInteractiveElement as _, Styled as _, div, px,
+};
+
+use gm_domain::analysis::plain::Action;
+
+// Window and panels.
+pub const WINDOW_W: Pixels = px(1360.);
+pub const WINDOW_H: f32 = 900.;
+pub const NEWS_DOCK_W: Pixels = px(440.);
+pub const SETTINGS_MIN_H: Pixels = px(560.);
+/// Pages stop growing here: longer lines are hard to read.
+pub const PAGE_MAX: Pixels = px(1100.);
+/// Pages with tables never get narrower than this; a narrower panel scrolls sideways.
+pub const TABLE_MIN: Pixels = px(900.);
+
+// Charts.
+pub const PRICE_CHART_H: Pixels = px(320.);
+pub const MOUNTAIN_H: Pixels = px(220.);
+/// One line of a scroll wheel, for turning line scrolls into pixels.
+pub const SCROLL_LINE: Pixels = px(16.);
+/// The profit-or-loss range bar: its size, the inset of the middle half, the zero line.
+pub const RANGE_BAR_W: Pixels = px(300.);
+pub const RANGE_BAR_H: Pixels = px(16.);
+pub const RANGE_MID_INSET: Pixels = px(5.);
+pub const ZERO_LINE_OVERHANG: Pixels = px(3.);
+pub const ZERO_LINE_W: Pixels = px(2.);
+
+// Inputs.
+pub const INPUT_S: Pixels = px(130.);
+pub const INPUT_M: Pixels = px(200.);
+pub const INPUT_L: Pixels = px(300.);
+pub const INPUT_SEARCH: Pixels = px(520.);
+pub const GAP: Pixels = px(16.);
+
+// Table columns: numbers, money, labels, names, wide text.
+pub const COL_NUM_S: Pixels = px(80.);
+pub const COL_NUM: Pixels = px(90.);
+pub const COL_NUM_L: Pixels = px(110.);
+pub const COL_MONEY: Pixels = px(130.);
+pub const COL_LABEL: Pixels = px(160.);
+pub const COL_NAME: Pixels = px(200.);
+pub const COL_WIDE: Pixels = px(300.);
+
+/// A table that keeps its columns: it scrolls sideways when the panel is narrower than
+/// [`TABLE_MIN`], while the text around it wraps.
+pub fn wide_table(id: &'static str, table: impl IntoElement) -> impl IntoElement {
+    div()
+        .id(id)
+        .w_full()
+        .overflow_x_scroll()
+        .child(div().min_w(TABLE_MIN).child(table))
+}
+
+/// The colours every chart draws with, read from the current theme.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Palette {
+    /// Gains and losses (candles, profit bars, the mountain's most likely band).
+    pub up: Hsla,
+    pub down: Hsla,
+    /// Their softer shades, for ranges and less likely bands.
+    pub up_soft: Hsla,
+    pub down_soft: Hsla,
+    /// The empty track behind a bar, the middle-half marker, the zero line.
+    pub track: Hsla,
+    pub mid: Hsla,
+    pub zero: Hsla,
+}
+
+/// How strongly the middle half of a range shows over its 9-in-10 band.
+const MID_OPACITY: f32 = 0.35;
+
+pub fn palette(cx: &App) -> Palette {
+    let t = cx.theme();
+    Palette {
+        up: t.green,
+        down: t.red,
+        up_soft: t.green_light,
+        down_soft: t.red_light,
+        track: t.muted,
+        mid: t.foreground.opacity(MID_OPACITY),
+        zero: t.foreground,
+    }
+}
+
+/// WCAG contrast ratio between two colours (1 to 21).
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let lum = |c: Hsla| {
+        let c = c.to_rgb();
+        let f = |v: f32| {
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// Text for a solid colour: the theme's page or text colour, whichever reads better on it.
+/// (The theme's own `*_foreground` shades are a darker tone of the same hue in dark mode.)
+pub fn text_on(bg: Hsla, cx: &App) -> Hsla {
+    let t = cx.theme();
+    if contrast(bg, t.background) >= contrast(bg, t.foreground) {
+        t.background
+    } else {
+        t.foreground
+    }
+}
+
+/// A label's background and text for each action, from the theme's meaning colours.
+pub fn action_colors(action: Action, cx: &App) -> (Hsla, Hsla) {
+    let t = cx.theme();
+    let bg = match action {
+        Action::Buy | Action::Sip | Action::Keep => t.success,
+        Action::Sell => t.danger,
+        Action::Trim => t.warning,
+        Action::IndexInstead => t.info,
+        Action::Fd | Action::Watch => t.secondary,
+    };
+    (bg, text_on(bg, cx))
+}
+
+/// A small badge ("Read by ...", "Worded by ..."): background and text.
+pub fn badge(cx: &App) -> (Hsla, Hsla) {
+    (cx.theme().info, text_on(cx.theme().info, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::TestAppContext;
+    use gpui_kit::component::theme::{Theme, ThemeMode};
+
+    #[gpui_kit::test]
+    fn switching_the_theme_changes_the_chart_colours(cx: &mut TestAppContext) {
+        let (light, dark) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            Theme::change(ThemeMode::Light, None, cx);
+            let light = palette(cx);
+            Theme::change(ThemeMode::Dark, None, cx);
+            (light, palette(cx))
+        });
+        assert_ne!(light, dark);
+        // The parts drawn against the page must flip with it.
+        assert_ne!(light.zero, dark.zero);
+        assert_ne!(light.track, dark.track);
+    }
+
+    #[gpui_kit::test]
+    fn every_label_is_readable_in_both_themes(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            for mode in [ThemeMode::Light, ThemeMode::Dark] {
+                Theme::change(mode, None, cx);
+                let actions = [
+                    Action::Buy,
+                    Action::Sell,
+                    Action::Trim,
+                    Action::IndexInstead,
+                    Action::Watch,
+                ];
+                for (bg, fg) in actions
+                    .map(|a| action_colors(a, cx))
+                    .into_iter()
+                    .chain([badge(cx)])
+                {
+                    // WCAG's minimum for bold or large text.
+                    assert!(contrast(bg, fg) >= 3.0, "{mode:?}: {}", contrast(bg, fg));
+                }
+            }
+        });
+    }
+
+    /// Screens take sizes and colours from here and the theme, never as bare values.
+    #[test]
+    fn screens_use_no_bare_sizes_or_colours() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let banned = ["px(", "rgb(", "rgba(", "hsla(", "white()", "black()"];
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if name == "tokens.rs" || !name.ends_with(".rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            // Test modules may build fixtures with literal sizes.
+            let code = text.split("#[cfg(test)]").next().unwrap();
+            for (i, line) in code.lines().enumerate() {
+                if banned.iter().any(|b| line.contains(b)) {
+                    found.push(format!("{name}:{}: {}", i + 1, line.trim()));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "bare sizes or colours:\n{}",
+            found.join("\n")
+        );
+    }
+}
