@@ -96,6 +96,7 @@ impl Default for ApiConfig {
     }
 }
 
+mod boards;
 mod brief;
 mod exchange;
 mod funds;
@@ -126,6 +127,8 @@ struct AppState {
     brief: brief::Cache,
     /// Every NSE listing's last two years and the screen built on them.
     exchange: exchange::Shared,
+    /// Other exchanges' index members, screened (`boards`).
+    markets: boards::Shared,
     /// AMFI's mutual funds, grouped by use.
     funds: funds::Shared,
     /// The data volume (GM_DATA_DIR): snapshots of the Today list and the brief live here.
@@ -377,6 +380,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         today: Arc::default(),
         brief: Arc::default(),
         exchange: Arc::default(),
+        markets: Arc::default(),
         funds: Arc::default(),
         data_dir: config.data_dir.clone(),
         registry: Arc::new(RuleRegistry::builtin()),
@@ -431,10 +435,12 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
     today::load_snapshot(&state);
     brief::load_snapshot(&state);
     exchange::load_snapshot(&state);
+    boards::load_snapshot(&state);
     funds::load_snapshot(&state);
     if config.warm_today {
         today::spawn_warmer(state.clone());
         exchange::spawn(state.clone());
+        boards::spawn(state.clone());
         funds::spawn(state.clone());
     }
     if let Some(rec) = state.recorder.clone() {
@@ -3040,14 +3046,15 @@ async fn openapi() -> Json<serde_json::Value> {
             },
             "/api/v1/universe": {
                 "get": {
-                    "summary": "Every NSE stock and ETF screened: what to consider and what to avoid, each with its reason",
+                    "summary": "An exchange screened: NSE whole, BSE as the BSE listings of NSE's shares, elsewhere the main index's members. What to consider and what to avoid, each with its reason",
                     "parameters": [
+                        { "name": "market", "in": "query", "required": false, "schema": { "type": "string", "enum": ["nse", "bse", "us", "uk", "de", "eu", "jp", "hk", "cn", "sg"], "default": "nse" } },
                         { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "momentum", "all"], "default": "consider" } },
                         { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["stock", "etf", "all"], "default": "all" } },
                         { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
                         { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "default": 200, "maximum": 2000 } }
                     ],
-                    "responses": { "200": { "description": "as_of, days_of_history, n_listings, n_consider, n_avoid, items [{symbol, etf, n_days, median_value, vol_annual, return_1y, worst_fall_1y, last_close, verdict, reasons}]" } }
+                    "responses": { "200": { "description": "market, markets [{code, name, index, as_of}], suffix (added to a symbol to open it), currency, note, names {symbol: name}, as_of, days_of_history, n_listings, n_consider, n_avoid, items [{symbol, etf, n_days, median_value (rupees), vol_annual, return_1y, worst_fall_1y, last_close, verdict, reasons}]" } }
                 }
             },
             "/api/v1/brief": {
@@ -4485,6 +4492,74 @@ mod tests {
         );
         assert!((body["gainers"][0]["change"].as_f64().unwrap() - 0.04f64.exp_m1()).abs() < 1e-6);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn explore_offers_every_exchange_with_its_own_list() {
+        let dir = std::env::temp_dir().join(format!("gm-boards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = serde_json::json!({
+            "days": ["2026-11-27"], "holidays": [],
+            "series": { "RELIANCE": [[0, 1382.6, 0.001, 1e9]] },
+            "names": { "RELIANCE": "RELIANCE INDUSTRIES LTD" },
+        });
+        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
+        let listing = |sym: &str, verdict: &str| {
+            serde_json::json!({"symbol": sym, "etf": false, "n_days": 1230, "median_value": 5e9,
+                "vol_annual": 0.25, "return_1y": 0.1, "worst_fall_1y": -0.2, "last_close": 3000.0,
+                "momentum_12_1": null, "verdict": verdict, "reasons": []})
+        };
+        let boards = serde_json::json!({ "jp": {
+            "as_of": "2026-11-28", "refreshed": "2026-11-28T20:00:00Z", "currency": "JPY",
+            "inr_rate": 0.56, "names": { "7203.T": "Toyota Motor Corp", "9999.T": "Thin Co" },
+            "failed": ["1111.T"],
+            "items": [listing("7203.T", "consider"), listing("9999.T", "avoid")],
+        }});
+        std::fs::write(dir.join("markets.json"), boards.to_string()).unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, jp) = get_json(app.clone(), "/api/v1/universe?market=jp").await;
+        assert_eq!(status, StatusCode::OK, "{jp}");
+        assert_eq!(jp["markets"].as_array().unwrap().len(), 10, "{jp}");
+        assert_eq!(jp["suffix"], "", "members carry their own suffix");
+        assert_eq!(jp["currency"], "JPY");
+        assert_eq!(
+            jp["items"].as_array().unwrap().len(),
+            1,
+            "only the one fit to consider"
+        );
+        assert_eq!(jp["items"][0]["symbol"], "7203.T");
+        assert_eq!(jp["names"]["7203.T"], "Toyota Motor Corp");
+        assert!(
+            jp["note"].as_str().unwrap().contains("1 not answered"),
+            "{jp}"
+        );
+        // Searching by name works on other markets too.
+        let (_, toyota) =
+            get_json(app.clone(), "/api/v1/universe?market=jp&view=all&q=toyota").await;
+        assert_eq!(toyota["items"].as_array().unwrap().len(), 1, "{toyota}");
+        // A market not yet fetched says so instead of looking empty.
+        let (_, sg) = get_json(app.clone(), "/api/v1/universe?market=sg").await;
+        assert!(
+            sg["note"].as_str().unwrap().contains("being fetched"),
+            "{sg}"
+        );
+        // BSE: NSE's screen, opened on BSE; NSE stays the default.
+        let (_, bse) = get_json(app.clone(), "/api/v1/universe?market=bse&view=all").await;
+        assert_eq!(bse["suffix"], ".BO");
+        assert_eq!(bse["items"][0]["symbol"], "RELIANCE");
+        let (_, nse) = get_json(app, "/api/v1/universe?view=all").await;
+        assert_eq!(
+            (nse["market"].as_str(), nse["suffix"].as_str()),
+            (Some("nse"), Some(".NS"))
+        );
+        assert_eq!(nse["names"]["RELIANCE"], "RELIANCE INDUSTRIES LTD");
     }
 
     #[tokio::test]

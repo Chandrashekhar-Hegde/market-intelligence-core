@@ -1,0 +1,288 @@
+//! Explore beyond NSE: each other exchange's main index members (owner's choice, 29 Nov), as
+//! Yahoo symbols in `index_members/*.txt` (written by `scripts/index_members.py` from
+//! Wikipedia), screened like NSE on five years of Yahoo daily bars. A sweep at a polite pace
+//! (one symbol a second, about 1,360 symbols) refreshes each market once a day; the boards are
+//! kept on the data volume so answers don't wait after a restart.
+//!
+//! Traded value is converted to rupees at the day's rate, so the screen's liquidity rule and the
+//! "traded a day" column mean the same everywhere. BSE is not here: its terms couldn't be read
+//! (bseindia.com serves a script shell to automated clients), so Explore shows the BSE listings
+//! of NSE's screened shares instead (`exchange::universe`).
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use chrono::{DateTime, NaiveDate, Utc};
+use gm_domain::analysis::screen::{Screened, screen};
+use serde::{Deserialize, Serialize};
+
+use crate::AppState;
+
+/// Code, name, index and the member file. Beijing's exchange is left out: Yahoo doesn't carry it.
+pub const MARKETS: [(&str, &str, &str, &str); 8] = [
+    (
+        "us",
+        "US (NYSE, NASDAQ)",
+        "S&P 500",
+        include_str!("index_members/us.txt"),
+    ),
+    (
+        "uk",
+        "UK (London)",
+        "FTSE 100",
+        include_str!("index_members/uk.txt"),
+    ),
+    (
+        "de",
+        "Germany (Xetra)",
+        "DAX 40",
+        include_str!("index_members/de.txt"),
+    ),
+    (
+        "eu",
+        "Europe",
+        "Euro Stoxx 50 and CAC 40",
+        include_str!("index_members/eu.txt"),
+    ),
+    (
+        "jp",
+        "Japan (Tokyo)",
+        "Nikkei 225",
+        include_str!("index_members/jp.txt"),
+    ),
+    (
+        "hk",
+        "Hong Kong",
+        "Hang Seng",
+        include_str!("index_members/hk.txt"),
+    ),
+    (
+        "cn",
+        "China (Shanghai, Shenzhen)",
+        "CSI 300",
+        include_str!("index_members/cn.txt"),
+    ),
+    (
+        "sg",
+        "Singapore",
+        "Straits Times Index",
+        include_str!("index_members/sg.txt"),
+    ),
+];
+
+/// History asked for: five years, so the screen's 500-day minimum is met everywhere.
+const RANGE: &str = "5y";
+/// A pause between symbols, to be a polite client.
+const PACE: Duration = Duration::from_secs(1);
+/// A market's board is rebuilt once it is this old.
+const STALE: chrono::TimeDelta = chrono::TimeDelta::hours(20);
+const SNAPSHOT: &str = "markets.json";
+
+/// (symbol, name) from a member file; `#` lines are the source note.
+pub fn members(file: &str) -> Vec<(&str, &str)> {
+    file.lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| l.split_once('\t'))
+        .collect()
+}
+
+/// The `# Source:` line of a member file.
+pub fn source(file: &str) -> &str {
+    file.lines()
+        .find_map(|l| l.strip_prefix("# Source: "))
+        .unwrap_or("")
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Board {
+    /// The latest trading day among the members.
+    pub as_of: Option<NaiveDate>,
+    pub refreshed: Option<DateTime<Utc>>,
+    pub currency: String,
+    /// Rupees per unit of `currency` used for traded value.
+    pub inr_rate: f64,
+    pub names: HashMap<String, String>,
+    /// Members Yahoo didn't answer for this time.
+    pub failed: Vec<String>,
+    pub items: Vec<Screened>,
+}
+
+pub type Shared = std::sync::Arc<std::sync::RwLock<HashMap<String, Board>>>;
+
+pub fn load_snapshot(state: &AppState) {
+    if let Some(dir) = &state.data_dir
+        && let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT))
+        && let Ok(boards) = serde_json::from_slice(&bytes)
+    {
+        *state.markets.write().expect("markets lock") = boards;
+    }
+}
+
+fn save(state: &AppState) {
+    let bytes = serde_json::to_vec(&*state.markets.read().expect("markets lock"));
+    if let Some(dir) = &state.data_dir
+        && let Ok(bytes) = bytes
+        && let Err(error) = crate::write_atomic(&dir.join(SNAPSHOT), &bytes)
+    {
+        tracing::warn!(%error, "markets not saved");
+    }
+}
+
+pub fn spawn(state: AppState) {
+    tokio::spawn(async move {
+        loop {
+            for (code, _, _, file) in MARKETS {
+                let fresh = state
+                    .markets
+                    .read()
+                    .expect("markets lock")
+                    .get(code)
+                    .and_then(|b| b.refreshed)
+                    .is_some_and(|t| Utc::now() - t < STALE);
+                if !fresh {
+                    refresh(&state, code, &members(file), PACE).await;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+        }
+    });
+}
+
+/// Fetches every member and screens them; a member that fails is counted, never shown empty.
+pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pace: Duration) {
+    let mut board = Board::default();
+    let mut found = Vec::new();
+    for (symbol, name) in members {
+        match state.yahoo.chart_uncached(symbol, RANGE).await {
+            Ok(c) if c.bars.len() > 1 => {
+                board.names.insert(
+                    symbol.to_string(),
+                    c.meta.name.clone().unwrap_or_else(|| name.to_string()),
+                );
+                if board.currency.is_empty() {
+                    board.currency = c.meta.currency.clone().unwrap_or_default();
+                }
+                board.as_of = board.as_of.max(c.bars.last().map(|b| b.date));
+                found.push((symbol.to_string(), c));
+            }
+            _ => board.failed.push(symbol.to_string()),
+        }
+        tokio::time::sleep(pace).await;
+    }
+    board.inr_rate = inr_rate(state, &board.currency).await;
+    board.items = found
+        .iter()
+        .map(|(symbol, c)| screen_chart(symbol, c, board.inr_rate))
+        .collect();
+    board
+        .items
+        .sort_by(|a, b| b.median_value.total_cmp(&a.median_value));
+    board.refreshed = Some(Utc::now());
+    tracing::info!(
+        code,
+        screened = board.items.len(),
+        failed = board.failed.len(),
+        "market refreshed"
+    );
+    state
+        .markets
+        .write()
+        .expect("markets lock")
+        .insert(code.to_string(), board);
+    save(state);
+}
+
+/// The NSE screen on Yahoo bars: adjusted log returns, and traded value in rupees.
+fn screen_chart(symbol: &str, c: &gm_integrations::yahoo::ChartData, inr_rate: f64) -> Screened {
+    let price = |b: &gm_domain::types::PriceBar| b.adj_close.unwrap_or(b.close);
+    // Moves beyond a halving or doubling are bad prints or unadjusted actions.
+    let returns: Vec<f64> = c
+        .bars
+        .windows(2)
+        .map(|w| (price(&w[1]) / price(&w[0])).ln())
+        .filter(|r| r.is_finite() && r.abs() < std::f64::consts::LN_2)
+        .collect();
+    let values: Vec<f64> = c
+        .bars
+        .iter()
+        .map(|b| b.close * b.volume as f64 * inr_rate)
+        .collect();
+    screen(
+        symbol,
+        &returns,
+        &values,
+        c.bars.last().map_or(0.0, |b| b.close),
+    )
+}
+
+/// Rupees per unit: London quotes in pence (GBp), so a hundredth of a pound.
+async fn inr_rate(state: &AppState, currency: &str) -> f64 {
+    let (code, scale) = match currency {
+        "" | "INR" => return 1.0,
+        "GBp" => ("GBP", 0.01),
+        c => (c, 1.0),
+    };
+    match state.yahoo.chart(&format!("{code}INR=X"), "5d").await {
+        Ok(c) => c.bars.last().map_or(f64::NAN, |b| b.close) * scale,
+        Err(error) => {
+            tracing::warn!(%error, currency, "no rupee rate; traded values unknown");
+            f64::NAN
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_member_is_screened_like_nse_with_its_value_in_rupees() {
+        let c = gm_integrations::yahoo::parse_chart(
+            include_str!("../../gm-integrations/tests/fixtures/yahoo_chart_reliance_10y.json"),
+            Utc::now(),
+        )
+        .unwrap();
+        let once = screen_chart("RELIANCE.NS", &c, 1.0);
+        let twice = screen_chart("RELIANCE.NS", &c, 2.0);
+        assert_eq!(once.n_days, c.bars.len() - 1);
+        assert!(once.vol_annual > 0.1 && once.vol_annual < 0.6, "{once:?}");
+        assert!((twice.median_value / once.median_value - 2.0).abs() < 1e-9);
+        assert_eq!(
+            once.verdict,
+            gm_domain::analysis::screen::Verdict::Consider,
+            "{once:?}"
+        );
+    }
+
+    #[test]
+    fn every_member_file_parses_with_the_market_s_own_suffixes() {
+        let suffixes: HashMap<&str, &[&str]> = HashMap::from([
+            ("us", &[""][..]),
+            ("uk", &[".L"][..]),
+            ("de", &[".DE", ".PA"][..]),
+            (
+                "eu",
+                &[
+                    ".PA", ".DE", ".AS", ".MI", ".MC", ".BR", ".HE", ".IR", ".LS", ".VI",
+                ][..],
+            ),
+            ("jp", &[".T"][..]),
+            ("hk", &[".HK"][..]),
+            ("cn", &[".SS", ".SZ"][..]),
+            ("sg", &[".SI"][..]),
+        ]);
+        for (code, _, index, file) in MARKETS {
+            let m = members(file);
+            assert!(m.len() >= 30, "{code} ({index}): only {}", m.len());
+            assert!(source(file).contains("wikipedia.org"), "{code}: no source");
+            for (sym, name) in &m {
+                let ok = suffixes[code].iter().any(|s| match *s {
+                    "" => !sym.contains('.'),
+                    s => sym.ends_with(s),
+                });
+                assert!(ok && !name.is_empty(), "{code}: {sym} {name}");
+                gm_integrations::yahoo::validate_symbol(sym).unwrap();
+            }
+        }
+    }
+}

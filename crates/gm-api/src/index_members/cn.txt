@@ -1,0 +1,303 @@
+# China: CSI 300 (Shanghai and Shenzhen)
+# Source: https://en.wikipedia.org/wiki/CSI_300_Index (retrieved 2026-11-29)
+# Yahoo symbol <TAB> name. Regenerate with scripts/index_members.py.
+000001.SZ	Ping An Bank
+000002.SZ	China Vanke
+000063.SZ	ZTE
+000069.SZ	Shenzhen Overseas Chinese Town Company
+000100.SZ	TCL Corporation
+000157.SZ	Zoomlion Heavy Industry Science & Technology
+000166.SZ	Shenwan Hongyuan
+000301.SZ	Jiangsu Eastern Shenghong
+000333.SZ	Midea Group
+000338.SZ	Weichai Power
+000408.SZ	ZANGGE MINING COMPANY
+000425.SZ	XCMG Construction Machinery
+000538.SZ	Yunnan Baiyao Group
+000568.SZ	Luzhou Lao Jiao
+000596.SZ	Anhui Gujing Distillery
+000617.SZ	CNPC Capital Company
+000625.SZ	Chongqing Changan Automobile
+000651.SZ	Gree Electric
+000661.SZ	Chang Chun High and New Technology Industry (Group)
+000708.SZ	CITIC Pacific Special Steel Group
+000725.SZ	BOE Technology Group
+000733.SZ	China Zhenhua (Group) Science & Technology
+000768.SZ	AVIC Aircraft
+000776.SZ	GF Securities
+000786.SZ	Beijing New Building Materials Public
+000792.SZ	Qinghai Salt Lake Potash
+000800.SZ	FAW Car
+000858.SZ	Wuliangye Yibin
+000876.SZ	New Hope Liuhe
+000877.SZ	Xinjiang Tianshan Cement
+000895.SZ	Henan Shuanghui Investment & Development
+000938.SZ	Unisplendour
+000963.SZ	Huadong Medicine
+000977.SZ	Inspur Electronic Information Industry
+000983.SZ	Shanxi Coking Coal Energy Group
+000999.SZ	China Resources Sanjiu Medical & Pharmaceutical
+001289.SZ	China Longyuan Power Group Limited
+001979.SZ	China Merchants Shekou Industrial Zone Holdings
+002001.SZ	Zhejiang NHU
+002007.SZ	Hualan Biological Engineering
+002027.SZ	Focus Media Information Technology
+002049.SZ	Unigroup Guoxin Microelectronics
+002050.SZ	ZHEJIANG SANHUA INTELLIGENT CONTROLS
+002074.SZ	GUOXUAN HIGH-TECH
+002129.SZ	Tianjin Zhonghuan Semiconductor
+002142.SZ	Bank of Ningbo
+002179.SZ	AVIC Jonhon Optronic Technology
+002180.SZ	Ninestar Corporation
+002202.SZ	Xinjiang Goldwind Science & Technology
+002230.SZ	Iflytek
+002236.SZ	Zhejiang Dahua Technology
+002241.SZ	GoerTek
+002252.SZ	Shanghai RAAS Blood Products
+002271.SZ	Beijing Oriental Yuhong Waterproof Technology
+002304.SZ	Jiangsu Yanghe Brewery Joint-Stock
+002311.SZ	Guangdong Haid Group
+002352.SZ	S.F. Holding
+002371.SZ	NAURA Technology Group
+002410.SZ	Glodon Software
+002415.SZ	Hangzhou Hikvision Digital Technology
+002459.SZ	JA Solar Technology
+002460.SZ	Ganfeng Lithium
+002466.SZ	Tianqi Lithium Industries
+002475.SZ	Luxshare Precision Industry
+002493.SZ	Rongsheng Petro Chemical
+002555.SZ	37 Interactive Entertainment Network Technology Group
+002594.SZ	BYD
+002601.SZ	LB Group
+002603.SZ	Shijiazhuang Yiling Pharmaceutical
+002648.SZ	SATELLITE CHEMICAL
+002709.SZ	Guangzhou Tinci Materials Technology
+002714.SZ	Muyuan Foodstuff
+002736.SZ	Guosen Securities
+002812.SZ	Yunnan Energy New Material
+002821.SZ	Asymchem Laboratories (Tianjin)
+002841.SZ	Guangzhou Shiyuan Electronic Technology Company
+002916.SZ	Shennan Circuits
+002920.SZ	Huizhou Desay SV Automotive
+002938.SZ	Avary Holding (Shenzhen) Co
+003816.SZ	CGN Power
+300014.SZ	Eve Energy
+300015.SZ	Aier Eye Hospital
+300033.SZ	Hithink RoyalFlush Information Network
+300059.SZ	East Money
+300122.SZ	Chongqing Zhifei Biological Products
+300124.SZ	Shenzhen Inovance Technology
+300142.SZ	Walvax Biotechnology
+300223.SZ	Ingenic Semiconductor
+300274.SZ	Sungrow Power Supply
+300308.SZ	Zhongji Innolight
+300316.SZ	Zhejiang Jingsheng Mechanical & Electrical
+300347.SZ	Hangzhou Tigermed Consulting
+300408.SZ	Chaozhou Three-Circle
+300413.SZ	Mango Excellent Media
+300433.SZ	Lens Technology
+300450.SZ	WUXI LEAD INTELLIGENT EQUIPMENT
+300454.SZ	Sangfor Technologies
+300496.SZ	Thunder Software Technology
+300498.SZ	Wens Foodstuff Group
+300628.SZ	Yealink Network Technology
+300661.SZ	SG Micro
+300750.SZ	CATL
+300751.SZ	Suzhou Maxwell Technologies
+300759.SZ	Pharmaron Beijing
+300760.SZ	Mindray
+300763.SZ	Ginlong Technologies
+300782.SZ	Maxscend Microelectronics
+300896.SZ	IMEIK TECHNOLOGY DEVELOPMENT
+300919.SZ	CNGR Advanced Material
+300957.SZ	Yunnan Botanee Bio-Technology Group
+300979.SZ	Huali Industrial Group Company
+300999.SZ	Yihai Kerry
+301269.SZ	Empyrean Technology
+600000.SS	Shanghai Pudong Development Bank
+600009.SS	Shanghai International Airport
+600010.SS	Inner Mongolia Baotou Steel Union
+600011.SS	Huaneng Power International
+600015.SS	Hua Xia Bank
+600016.SS	China Minsheng Bank
+600018.SS	Shanghai International Port Group
+600019.SS	Baoshan Iron and Steel
+600023.SS	Zhejiang Zheneng Electric Power
+600025.SS	HuanengLancang River Hydropower
+600028.SS	China Petroleum & Chemical Corporation
+600029.SS	China Southern Airlines
+600030.SS	CITIC Securities
+600031.SS	Sany Heavy Industry
+600036.SS	China Merchants Bank
+600039.SS	Sichuan Road&Bridge
+600048.SS	Poly Real Estate Group
+600050.SS	China United Network Communications
+600061.SS	SDIC Essence
+600085.SS	Beijing Tongrentang
+600089.SS	TBEA
+600104.SS	SAIC Motor
+600111.SS	China Northern Rare Earth Group
+600115.SS	China Eastern Airlines Corp
+600132.SS	Chongqing Brewery
+600150.SS	China CSSC Holdings
+600176.SS	CHINA JUSHI
+600183.SS	Shengyi Technology
+600188.SS	Yanzhou Coal Mining
+600196.SS	Fosun Pharmaceutical
+600219.SS	Shandong Nanshan Aluminium
+600233.SS	YTO Express Group
+600276.SS	Jiangsu Hengrui Medicine
+600309.SS	Wanhua Chemical Group
+600332.SS	Guangzhou Baiyunshan Pharmaceutical Holdings
+600346.SS	Hengli Petrochemical
+600362.SS	Jiangxi Copper
+600372.SS	China Avionics Systems
+600406.SS	NARI Technology
+600426.SS	Shandong Hualu-Hengsheng Chemical
+600436.SS	Zhangzhou Pientzehuang Pharmaceutical
+600438.SS	Tongwei Company
+600460.SS	Hangzhou Silan Microelectronics
+600489.SS	Zhongjin Gold
+600515.SS	Hainan Airport Infrastructure
+600519.SS	Kweichow Moutai
+600547.SS	Shandong Gold-Mining
+600570.SS	Hundsun Technologies
+600584.SS	JCET
+600585.SS	Anhui Conch Cement
+600588.SS	Yonyou Network Technology
+600600.SS	Tsingtao Brewery
+600606.SS	China Development Holdings
+600660.SS	Fuyao Glass Industry Group
+600674.SS	Sichuan Chuantou Energy
+600690.SS	Qingdao Haier
+600732.SS	Shanghai Aiko Solar Energy
+600741.SS	HUAYU Automotive Systems Company
+600745.SS	Wingtech
+600754.SS	Shanghai Jin Jiang International Hotels
+600760.SS	AVIC SHENYANG AIRCRAFT COMPANY
+600795.SS	GD Power Development
+600803.SS	ENN Ecological Holdings
+600809.SS	Shanxi Xinghuacun Fen Wine Factory
+600837.SS	Haitong Securities Company
+600845.SS	Baosight Software
+600875.SS	Dongfang Electric Corporation
+600886.SS	SDIC Power Holdings
+600887.SS	Inner Mongolia Yili Industrial Group
+600893.SS	AVIC Aviation Engine Corporation
+600900.SS	China Yangtze Power
+600905.SS	China Three Gorges Renewables (Group)
+600918.SS	Zhongtai Securities
+600919.SS	Bank of Jiangsu
+600926.SS	Bank of Hangzhou
+600938.SS	CNOOC Limited
+600941.SS	China Mobile
+600958.SS	Orient Securities
+600989.SS	Ningxia Baofeng Energy Group
+600999.SS	China Merchants Securities
+601006.SS	Daqin Railway
+601009.SS	Bank of Nanjing
+601012.SS	Longi Green Energy Technology
+601021.SS	Spring Airlines
+601059.SS	CINDA SECURITIES
+601066.SS	China Securities
+601088.SS	China Shenhua Energy
+601100.SS	Jiangsu Hengli Hydraulic
+601111.SS	Air China
+601117.SS	China National Chemical Engineering
+601138.SS	Foxconn Industrial Internet
+601155.SS	Future Land Holdings
+601166.SS	Industrial Bank
+601169.SS	Bank of Beijing
+601186.SS	China Railway Construction
+601211.SS	Guotai Junan Securities
+601225.SS	Shaanxi Coal Industry Company
+601229.SS	Bank of Shanghai
+601236.SS	HONGTA SECURITIES
+601238.SS	Guangzhou Automobile Group
+601288.SS	Agricultural Bank of China
+601318.SS	Ping An Insurance
+601319.SS	People's Insurance Company of China
+601328.SS	Bank of Communications
+601336.SS	New China Life Insurance
+601360.SS	360 Security Technology
+601377.SS	Industrial Securities
+601390.SS	China Railway Group Limited
+601398.SS	Industrial and Commercial Bank of China
+601600.SS	Aluminum Corporation of China Limited
+601601.SS	China Pacific Insurance
+601607.SS	Shanghai Pharmaceuticals Holding
+601615.SS	MingYangSmartEnergyGroup
+601618.SS	Metallurgical Corporation of China
+601628.SS	China Life Insurance Company
+601633.SS	Great Wall Motor
+601658.SS	Postal Savings Bank of China
+601668.SS	China State Construction Engineering
+601669.SS	Power Construction Corporation of China
+601688.SS	Huatai Securities
+601689.SS	Ningbo Tuopu Group
+601698.SS	China Satellite Communications
+601699.SS	Shanxi Lu'an Environmental Energy Development
+601728.SS	China Telecom Corporation
+601766.SS	CRRC Corporation
+601788.SS	Everbright Securities
+601799.SS	Changzhou Xingyu Automotive Lighting Systems
+601800.SS	China Communications Construction Company
+601808.SS	China Oilfield Services
+601816.SS	Beijing-Shanghai High Speed Railway
+601818.SS	China Everbright Bank
+601838.SS	BANK OF CHENGDU
+601857.SS	PetroChina
+601865.SS	Flat Glass Group
+601868.SS	China Energy Engineering Corporation
+601872.SS	China Merchants Energy Shipping
+601877.SS	Zhejiang Chint Electrics
+601878.SS	ZHESHANG SECURITIES
+601881.SS	China Galaxy Securities
+601888.SS	China International Travel Service
+601898.SS	China Coal Energy
+601899.SS	Zijin Mining Group
+601901.SS	Founder Securities
+601916.SS	China Zheshang Bank
+601919.SS	China Cosco Holdings
+601939.SS	China Construction Bank
+601985.SS	China National Nuclear Power
+601988.SS	Bank of China
+601989.SS	China Shipbuilding Industry Company
+601995.SS	China International Capital Corporation
+601998.SS	China Citic Bank
+603019.SS	Dawning Information Industry
+603195.SS	GONGNIU GROUP
+603259.SS	WuXi AppTec
+603260.SS	Hoshine Silicon Industry
+603288.SS	Foshan Haitian Flavouring & Food Co
+603290.SS	StarPower Semiconductor
+603369.SS	Jiangsu King's Luck Brewery Joint-Stock
+603392.SS	BEIJING WANTAI BIOLOGICAL PHARMACY ENTERPRISE
+603486.SS	Ecovacs Robotics
+603501.SS	Will Semiconductor
+603659.SS	Shanghai Putailai New Energy Technology
+603799.SS	ZHEJIANG HUAYOU COBALT
+603806.SS	HANGZHOU FIRST PV MATERIAL
+603833.SS	Oppein Home Group
+603899.SS	SHANGHAI M&G STATIONERY
+603986.SS	GigaDevice
+603993.SS	China Molybdenum
+605117.SS	Ningbo Deye Technology
+605499.SS	Eastroc Beverage (Group)
+688008.SS	Montage Technology
+688012.SS	Advanced Micro-Fabrication Equipment
+688036.SS	Transsion
+688041.SS	Hygon Information Technology
+688065.SS	Cathay Biotech
+688111.SS	Beijing Kingsoft Office Software
+688126.SS	National Silicon Industry Group
+688187.SS	Zhuzhou CRRC Times Electric
+688223.SS	Jinko Solar
+688256.SS	Cambricon Technologies
+688271.SS	United Imaging
+688303.SS	XinJiang Daqo New Energy
+688363.SS	Bloomage Biotechnology Corporation
+688396.SS	China Resources Microelectronics
+688561.SS	Qi An Xin Technology Group
+688599.SS	Trina Solar
+688981.SS	Semiconductor Manufacturing International Corporation

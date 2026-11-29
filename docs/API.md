@@ -158,6 +158,16 @@ EQ-series listing screened from NSE's daily files: `items[]` with `symbol`, `etf
 (`consider` | `avoid`) and `reasons`. The store fills itself on start (about 10 minutes for two years)
 and tops up after 18:45 IST.
 
+Since 0.14 (#192) `market=` picks the exchange: `nse` (default), `bse` (the BSE listings of NSE's
+screened shares: `suffix` is `.BO`; BSE's own file isn't fetched because its terms couldn't be
+confirmed), or `us` (S&P 500), `uk` (FTSE 100), `de` (DAX 40), `eu` (Euro Stoxx 50 and CAC 40), `jp`
+(Nikkei 225), `hk` (Hang Seng), `cn` (CSI 300), `sg` (STI). Members come from
+`crates/gm-api/src/index_members/*.txt` (written by `scripts/index_members.py`, each with its
+Wikipedia source and date) and are screened on five years of Yahoo daily bars, refreshed once a day
+at one symbol a second; `median_value` is in rupees at the day's rate, `last_close` in the market's
+`currency`. Every answer also carries `markets` (each with its `as_of`), `suffix`, `names` and a
+`note`; a market not yet fetched says so in `note` rather than looking empty.
+
 `GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
 with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
 factor versions), and a `note` on how to read them.

@@ -406,8 +406,26 @@ pub struct Listing {
     pub reasons: Vec<String>,
 }
 
+/// One exchange on offer in Explore.
+#[derive(Clone, Deserialize)]
+pub struct MarketChoice {
+    pub code: String,
+    pub name: String,
+    pub index: String,
+    pub as_of: Option<String>,
+}
+
 #[derive(Clone, Deserialize)]
 pub struct Universe {
+    #[serde(default)]
+    pub markets: Vec<MarketChoice>,
+    /// What to add to a listed symbol to open it (".NS", ".BO", or "" when it has its own).
+    #[serde(default)]
+    pub suffix: String,
+    #[serde(default)]
+    pub currency: String,
+    #[serde(default)]
+    pub names: std::collections::HashMap<String, String>,
     pub as_of: Option<String>,
     pub days_of_history: usize,
     pub n_listings: usize,
@@ -418,11 +436,12 @@ pub struct Universe {
     pub items: Vec<Listing>,
 }
 
-/// The screened exchange (`view` consider | avoid, `kind` stock | etf | all).
-pub async fn universe(view: &str, kind: &str, q: &str) -> Result<Universe, String> {
+/// The screened exchange (`market` nse | bse | us | …, `view` consider | avoid, `kind` stock |
+/// etf | all).
+pub async fn universe(market: &str, view: &str, kind: &str, q: &str) -> Result<Universe, String> {
     serde_json::from_value(
         get(&format!(
-            "/api/v1/universe?view={view}&kind={kind}&q={}&limit=300",
+            "/api/v1/universe?market={market}&view={view}&kind={kind}&q={}&limit=300",
             enc(q)
         ))
         .await?,
