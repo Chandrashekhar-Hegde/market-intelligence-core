@@ -23,7 +23,7 @@
     try {
       await init();
       // Icons are fetched from <this folder>/assets, wherever the app is served.
-      run(new URL(".", location.href).pathname.replace(/\/$/, ""));
+      run(new URL(".", location.href).href.replace(/\/$/, ""));
       loading.remove();
     } catch (e) {
       loading.className = "error";

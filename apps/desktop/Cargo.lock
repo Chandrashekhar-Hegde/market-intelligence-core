@@ -2215,6 +2215,7 @@ dependencies = [
  "serde_json",
  "ureq",
  "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
