@@ -195,10 +195,7 @@ impl Render for TodayView {
             ("New money for 3+ years".into(), pick(&[Action::Sip])),
         ];
         sections.retain(|(_, rows)| !rows.is_empty());
-        let mut list = v_flex()
-            .max_w(crate::tokens::PAGE_MAX)
-            .child(header)
-            .child(self.brief_card(cx));
+        let mut list = v_flex().child(header).child(self.brief_card(cx));
         if !index_only.is_empty() {
             list = list.child(div().mt_4().p_3().rounded_md().bg(cx.theme().muted).child(format!(
                 "{} single stocks are calm and say the same thing: for new money, their market's index fund (NIFTY 50 or S&P 500) has the same expected growth with less risk; if you own them, keep them.",

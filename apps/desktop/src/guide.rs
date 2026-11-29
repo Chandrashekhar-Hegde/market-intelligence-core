@@ -130,7 +130,7 @@ impl Render for GuideView {
         let muted = cx.theme().muted_foreground;
         v_flex()
             .w_full()
-            .max_w(tokens::PAGE_MAX)
+            .max_w(tokens::PROSE_MAX)
             .gap_2()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("How it works"))
             .child(div().text_color(muted).child("What you are looking at, and how far to trust it."))

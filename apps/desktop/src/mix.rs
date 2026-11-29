@@ -137,7 +137,7 @@ impl Render for MixView {
             ));
         let items = self.buyable();
         if let Some(Err(e)) = &self.items {
-            return v_flex().max_w(crate::tokens::PAGE_MAX).child(header).child(
+            return v_flex().w_full().child(header).child(
                 div()
                     .mt_6()
                     .text_color(cx.theme().danger)
@@ -146,7 +146,6 @@ impl Render for MixView {
         }
         if items.is_empty() {
             return v_flex()
-                .max_w(crate::tokens::PAGE_MAX)
                 .child(header)
                 .child(div().mt_6().child("Loading the list…"));
         }
@@ -265,7 +264,6 @@ impl Render for MixView {
             }
         };
         v_flex()
-            .max_w(crate::tokens::PAGE_MAX)
             .child(header)
             .child(picker)
             .child(controls)

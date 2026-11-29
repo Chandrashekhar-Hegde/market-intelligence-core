@@ -32,12 +32,20 @@ for (const [name, engine, args] of engines) {
   const loaderError = await page.locator('#loading.error').textContent().catch(() => null)
   await page.waitForTimeout(8_000)
   const canvases = await page.locator('canvas').count()
+  // A pinch arrives as Ctrl + wheel: the app zooms its chart, the browser must not zoom the page.
+  await page.mouse.move(700, 500)
+  await page.keyboard.down('Control')
+  await page.mouse.wheel(0, -300)
+  await page.keyboard.up('Control')
+  await page.waitForTimeout(500)
+  const scale = await page.evaluate(() => window.visualViewport?.scale ?? 1)
   if (out) await page.screenshot({ path: `${out}/smoke-${name}.png` })
   const problems = [
     ...errors.map((e) => `page error: ${e}`),
     ...(loaderError ? [`loader: ${loaderError}`] : []),
     ...(canvases === 0 ? ['no canvas'] : []),
     ...(api.length === 0 ? ['the app made no API calls'] : []),
+    ...(scale !== 1 ? [`the browser zoomed the page (scale ${scale})`] : []),
   ]
   console.log(`${name}: ${problems.length ? problems.join('; ') : 'ok'} (canvas ${canvases}, API calls ${api.length})`)
   failed ||= problems.length > 0

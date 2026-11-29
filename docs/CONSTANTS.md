@@ -163,8 +163,9 @@ Every size and colour on screen is named in one file; a test (`screens_use_no_ba
 
 | Number | Value | Kind | Where and basis |
 |---|---|---|---|
-| Window, page and column widths | 1360 × 900 window; pages up to 1100 px; tables at least 900 px (narrower panels scroll sideways); columns 80–300 px | Design | Fits a 13-inch laptop; readable line length; the widest table's columns side by side |
+| Window, page and column widths | 1360 × 900 window; pages fill their panel (long prose stops at 1100 px, `PROSE_MAX`); tables at least 900 px (narrower panels scroll sideways); columns 80–300 px | Design | Fits a 13-inch laptop; readable line length; the widest table's columns side by side |
 | Chart sizes | price chart 320 px, mountain 220 px, range bar 300 × 16 px | Design | Room for the candles and the 25 mountain bands |
+| Chart zoom (`chart.rs`) | `ZOOM_STEP` 100 px of wheel ≈ a third; at least 20 sessions shown | Design | One press of + or − equals a firm wheel turn; fewer than 20 candles say nothing |
 | Chart colours | theme's green/red (and light shades), muted track, text colour for the zero line, 35% for the middle half | Theme | Read at every render, so the light/dark switch reaches the charts (`switching_the_theme_changes_the_chart_colours`) |
 | Futures chart (`futures.rs`) | future gets half the width; past as long as the future, at least 21 sessions; candles up to 130 sessions, a line after; candle body 70% of its slot; 5% room above and below; bands at 14% and 28% opacity, faint futures at 22% | Design | Past and future side by side at any range; candles stay readable; the three highlighted futures stand out |
 | `TESTED_DAYS` (`futures.rs`) | 63 sessions | Fact of the app | Ranges are tested on past days up to three months; longer tabs say "not tested" |

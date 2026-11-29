@@ -699,7 +699,11 @@ impl Render for InstrumentView {
                         .label(format!(
                             "Is the maths real? {real} of {} claims hold up here {}",
                             i.scoreboard.len(),
-                            if self.show_maths { "▴" } else { "▾" }
+                            if self.show_maths {
+                                "· hide"
+                            } else {
+                                "· show"
+                            }
                         ))
                         .outline()
                         .mt_6()
@@ -780,7 +784,6 @@ impl Render for InstrumentView {
         });
         let results = self.found.as_ref().map(|f| self.results(f, cx));
         v_flex()
-            .max_w(crate::tokens::PAGE_MAX)
             .child(top)
             .children(results)
             .children(stale)

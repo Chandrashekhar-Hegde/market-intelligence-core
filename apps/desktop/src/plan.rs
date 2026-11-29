@@ -307,7 +307,6 @@ impl Render for PlanView {
         };
         v_flex()
             .w_full()
-            .max_w(crate::tokens::PAGE_MAX)
             .child(header)
             .child(periods)
             .child(controls)

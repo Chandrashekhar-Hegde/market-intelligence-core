@@ -10,8 +10,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     Bounds, ContentMask, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    MouseMoveEvent, ParentElement as _, PathBuilder, Pixels, Render,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, fill, point,
+    MouseMoveEvent, ParentElement as _, PathBuilder, Pixels, Render, ScrollEvent,
+    StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window, canvas, div,
+    fill, point,
 };
 
 use crate::{api, fmt, tokens};
@@ -49,6 +50,8 @@ pub struct FuturesView {
     cache: HashMap<usize, Result<api::Futures, String>>,
     /// Where the mouse is across the chart (0 to 1), while it is over it.
     hover: Option<f32>,
+    /// Wheel movement not yet turned into a range step.
+    wheel: f32,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     _task: Option<Task<()>>,
 }
@@ -66,6 +69,7 @@ impl FuturesView {
                 .map_or(TABS[2].1, |(_, d)| *d),
             cache: HashMap::new(),
             hover: None,
+            wheel: 0.0,
             bounds: Rc::default(),
             _task: None,
         }
@@ -463,10 +467,30 @@ impl Render for FuturesView {
             .child(
                 div()
                     .id("futures-chart")
+                    .test_support()
                     .relative()
                     .w_full()
                     .h(tokens::FUTURES_H)
                     .child(chart)
+                    // Zooming in time: wheel out for a longer range, in for a shorter one, once
+                    // per ZOOM_STEP of wheel so a trackpad flick doesn't skip ranges. The page
+                    // under the chart stays still.
+                    .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.wheel += crate::chart::zoom_out_by(ev);
+                        let at = TABS.iter().position(|(_, d)| *d == this.days).unwrap_or(2);
+                        let next = if this.wheel >= crate::chart::ZOOM_STEP {
+                            (at + 1).min(TABS.len() - 1)
+                        } else if this.wheel <= -crate::chart::ZOOM_STEP {
+                            at.saturating_sub(1)
+                        } else {
+                            return;
+                        };
+                        this.wheel = 0.0;
+                        if next != at {
+                            this.select(TABS[next].1, cx);
+                        }
+                    }))
                     .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                         let b = this.bounds.get();
                         let w = f32::from(b.size.width).max(1.0);
@@ -559,6 +583,54 @@ mod tests {
             assert_eq!(v.days, 250);
             assert_eq!(v.shown().unwrap().projection.fan.last().unwrap().day, 250);
             assert_ne!(v.shown().unwrap().projection.fan.len(), month);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    async fn the_wheel_steps_through_ranges(cx: &mut TestAppContext) {
+        use gpui_kit::{ScrollDelta, point};
+        cx.update(gpui_kit::init);
+        let (window, view) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: P::default(),
+                    size: size(px(1000.), px(900.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |_, cx| {
+                cx.new(|_| {
+                    let mut v = FuturesView::new();
+                    for d in [21, 63] {
+                        v.preload("X", 100.0, fake(d));
+                    }
+                    v
+                })
+            })
+            .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            // A little wheel does nothing; a full step down zooms out to the next range.
+            window.scroll(
+                "futures-chart",
+                ScrollDelta::Pixels(point(px(0.), px(-30.))),
+                cx,
+            );
+            assert_eq!(view.read(cx).days, 21);
+            window.scroll(
+                "futures-chart",
+                ScrollDelta::Pixels(point(px(0.), px(-90.))),
+                cx,
+            );
+            assert_eq!(view.read(cx).days, 63);
+            window.scroll(
+                "futures-chart",
+                ScrollDelta::Pixels(point(px(0.), px(120.))),
+                cx,
+            );
+            assert_eq!(view.read(cx).days, 21);
         })
         .unwrap();
     }

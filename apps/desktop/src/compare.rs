@@ -13,8 +13,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AppContext as _, Bounds, ContentMask, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, MouseMoveEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, point,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    PathBuilder, Pixels, Render, ScrollEvent, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Task, TestSupportExt as _, Window, canvas, div, point,
 };
 
 use crate::{api, fmt, tokens};
@@ -45,6 +46,9 @@ pub struct CompareView {
     matrix: Matrix,
     show_maths: bool,
     hover: Option<f32>,
+    /// The days shown, [start, end) of the rebased points; None shows them all.
+    window: Option<(usize, usize)>,
+    drag: Option<(f32, usize, usize)>,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     _task: Option<Task<()>>,
 }
@@ -111,6 +115,8 @@ impl CompareView {
             matrix: Matrix::Daily,
             show_maths: false,
             hover: None,
+            window: None,
+            drag: None,
             bounds: Rc::default(),
             _task: None,
         };
@@ -141,6 +147,7 @@ impl CompareView {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.data = None;
+        self.window = None;
         cx.notify();
         if self.symbols.len() < 2 {
             return;
@@ -175,6 +182,20 @@ impl CompareView {
                 }
             }
         }));
+    }
+
+    /// Where a pointer is across the chart, 0 at the left edge and 1 at the right.
+    fn across(&self, x: Pixels) -> f32 {
+        let b = self.bounds.get();
+        let w = f32::from(b.size.width).max(1.0);
+        ((f32::from(x) - f32::from(b.origin.x)) / w).clamp(0.0, 1.0)
+    }
+
+    /// The + / − buttons: zoom around the latest day.
+    fn step(&mut self, dy: f32, all: usize, cx: &mut Context<Self>) {
+        let (s, e) = self.window.unwrap_or((0, all));
+        self.window = Some(crate::chart::zoom_window(s, e, all, dy, 1.0));
+        cx.notify();
     }
 
     fn name<'a>(&self, c: &'a api::Compared, symbol: &'a str) -> &'a str {
@@ -238,11 +259,7 @@ impl Render for CompareView {
             ))
             .child(chips)
             .child(controls);
-        let page = v_flex()
-            .w_full()
-            .max_w(tokens::PAGE_MAX)
-            .gap_4()
-            .child(head);
+        let page = v_flex().w_full().gap_4().child(head);
         let c = match &self.data {
             _ if self.symbols.len() < 2 => {
                 return page.child(
@@ -384,9 +401,12 @@ impl Render for CompareView {
         }
 
         // How each one grew: ₹100 put in on the first common day.
+        let all = cmp.rebased.len();
+        let (from, to) = self.window.unwrap_or((0, all));
+        let shown = &cmp.rebased[from.min(all)..to.min(all)];
         let series: Vec<Vec<f64>> = (0..cmp.symbols.len())
             .map(|i| {
-                cmp.rebased
+                shown
                     .iter()
                     .map(|p| p.values.get(i).copied().unwrap_or(100.0))
                     .collect()
@@ -399,12 +419,12 @@ impl Render for CompareView {
             .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
         let pad = (hi - lo).max(1e-6) * Y_PAD;
         let (lo, hi) = (lo - pad, hi + pad);
-        let n = cmp.rebased.len().max(2);
+        let n = shown.len().max(2);
         let hover_ix = self
             .hover
             .map(|f| ((f * (n - 1) as f32).round() as usize).min(n - 1));
         let readout = hover_ix
-            .and_then(|i| cmp.rebased.get(i))
+            .and_then(|i| shown.get(i))
             .map(|p| {
                 format!(
                     "{}: {}",
@@ -486,9 +506,23 @@ impl Render for CompareView {
         let chart = v_flex()
             .gap_1()
             .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .child("How each one grew"),
+                h_flex()
+                    .justify_between()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .child("How each one grew"),
+                    )
+                    .child(crate::chart::zoom_buttons(
+                        "compare-zoom",
+                        cx,
+                        move |v, cx| v.step(-crate::chart::ZOOM_STEP, all, cx),
+                        move |v, cx| v.step(crate::chart::ZOOM_STEP, all, cx),
+                        |v, cx| {
+                            v.window = None;
+                            cx.notify();
+                        },
+                    )),
             )
             .child(div().text_sm().text_color(muted).child(format!(
                 "₹100 (or 100 in its own currency) put in on {}, dividends included.",
@@ -499,16 +533,44 @@ impl Render for CompareView {
             .child(
                 div()
                     .id("compare-chart")
+                    .test_support()
                     .w_full()
                     .h(tokens::PRICE_CHART_H)
+                    .cursor_grab()
                     .child(lines)
-                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                        let b = this.bounds.get();
-                        let w = f32::from(b.size.width).max(1.0);
-                        this.hover = Some(
-                            ((f32::from(ev.position.x) - f32::from(b.origin.x)) / w)
-                                .clamp(0.0, 1.0),
-                        );
+                    // Wheel or pinch zooms around the pointer, drag moves through time; the page
+                    // under the chart stays still.
+                    .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _, cx| {
+                        cx.stop_propagation();
+                        let (s, e) = this.window.unwrap_or((0, all));
+                        let dy = crate::chart::zoom_out_by(ev);
+                        let f = this.across(ev.position.x);
+                        this.window = Some(crate::chart::zoom_window(s, e, all, dy, f));
+                        cx.notify();
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, _| {
+                            let (s, e) = this.window.unwrap_or((0, all));
+                            this.drag = Some((f32::from(ev.position.x), s, e));
+                        }),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseUpEvent, _, _| this.drag = None),
+                    )
+                    .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                        if let Some((x0, s0, e0)) = this.drag.filter(|_| ev.dragging()) {
+                            cx.stop_propagation();
+                            let w = f32::from(this.bounds.get().size.width).max(1.0);
+                            this.window = Some(crate::chart::pan_window(
+                                s0,
+                                e0,
+                                all,
+                                (f32::from(ev.position.x) - x0) / w,
+                            ));
+                        }
+                        this.hover = Some(this.across(ev.position.x));
                         cx.notify();
                     }))
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
@@ -534,7 +596,7 @@ impl Render for CompareView {
             .child(chart)
             .child(
                 Button::new("compare-maths")
-                    .label(if self.show_maths { "Hide the maths ▴" } else { "Show all the maths ▾" })
+                    .label(if self.show_maths { "Hide the maths" } else { "Show all the maths" })
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_maths = !this.show_maths;
