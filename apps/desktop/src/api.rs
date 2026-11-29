@@ -1,6 +1,6 @@
 //! The API client, shared by the desktop and web builds: one async path over GPUI's HTTP client
 //! (the browser's fetch on the web, `ureq` on its own threads on the desktop).
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use futures::AsyncReadExt as _;
 use gm_domain::analysis::plain::{Action, Claim, Plain};
@@ -18,17 +18,80 @@ pub fn init(http: Arc<dyn HttpClient>) {
     let _ = HTTP.set(http);
 }
 
-fn base() -> String {
+/// The server chosen in Settings (desktop); empty means the default.
+static SERVER: Mutex<String> = Mutex::new(String::new());
+
+pub fn set_server(url: &str) {
+    *SERVER.lock().expect("server") = url.trim().trim_end_matches('/').to_string();
+}
+
+/// Where requests go: `GM_API_URL` (for a local API), else Settings, else production.
+pub fn base() -> String {
     if cfg!(target_family = "wasm") {
         return String::new();
     }
-    std::env::var("GM_API_URL").unwrap_or_else(|_| DEFAULT_API.into())
+    if let Ok(url) = std::env::var("GM_API_URL") {
+        return url;
+    }
+    let chosen = SERVER.lock().expect("server").clone();
+    if chosen.is_empty() {
+        DEFAULT_API.into()
+    } else {
+        chosen
+    }
+}
+
+/// What the status bar shows: the server's own clock at its last answer, the last failure,
+/// and who wrote the brief.
+#[derive(Clone, Default, PartialEq)]
+pub struct Status {
+    pub answered_at: Option<String>,
+    pub error: Option<String>,
+    pub errors: u64,
+    pub reader: Option<String>,
+}
+
+static STATUS: Mutex<Status> = Mutex::new(Status {
+    answered_at: None,
+    error: None,
+    errors: 0,
+    reader: None,
+});
+
+pub fn status() -> Status {
+    STATUS.lock().expect("status").clone()
+}
+
+/// `Date: Sun, 29 Nov 2026 05:12:09 GMT` as India time, "10:42". The server's clock, so the
+/// browser build needs no clock of its own.
+fn ist(date: &str) -> Option<String> {
+    let hms = date.split_whitespace().nth(4)?;
+    let mut parts = hms.split(':').map(|p| p.parse::<i64>().ok());
+    let (h, m) = (parts.next()??, parts.next()??);
+    let mins = (h * 60 + m + 330).rem_euclid(1440);
+    Some(format!("{:02}:{:02}", mins / 60, mins % 60))
 }
 
 pub async fn get(path: &str) -> Result<Value, String> {
     if OFFLINE.get() {
         return from_cache(path);
     }
+    let result = fetch(path).await;
+    let mut status = STATUS.lock().expect("status");
+    match &result {
+        Ok((_, at)) => {
+            status.answered_at = at.clone().or(status.answered_at.take());
+            status.error = None;
+        }
+        Err(e) => {
+            status.error = Some(e.clone());
+            status.errors += 1;
+        }
+    }
+    result.map(|(v, _)| v)
+}
+
+async fn fetch(path: &str) -> Result<(Value, Option<String>), String> {
     let mut req = http::Request::builder().uri(format!("{}{path}", base()));
     // The desktop sends the beta token from its environment (never from disk); the browser
     // sends the sign-in cookie by itself.
@@ -39,6 +102,11 @@ pub async fn get(path: &str) -> Result<Value, String> {
     let client = HTTP.get().ok_or("no HTTP client")?.clone();
     let resp = client.send(req).await.map_err(|e| e.to_string())?;
     let status = resp.status();
+    let at = resp
+        .headers()
+        .get("date")
+        .and_then(|d| d.to_str().ok())
+        .and_then(ist);
     let mut bytes = Vec::new();
     resp.into_body()
         .read_to_end(&mut bytes)
@@ -56,7 +124,7 @@ pub async fn get(path: &str) -> Result<Value, String> {
         let _ = std::fs::create_dir_all(file.parent().expect("cache dir"));
         let _ = std::fs::write(&file, value.to_string());
     }
-    Ok(value)
+    Ok((value, at))
 }
 
 /// The desktop's HTTP client: each request on its own thread with `ureq`, answered through a
@@ -82,22 +150,29 @@ impl HttpClient for Ureq {
         let uri = req.uri().to_string();
         let headers = req.headers().clone();
         std::thread::spawn(move || {
-            let result = (|| -> anyhow::Result<(u16, Vec<u8>)> {
+            let result = (|| -> anyhow::Result<(u16, Option<String>, Vec<u8>)> {
                 let mut r = ureq::get(&uri).config().http_status_as_error(false).build();
                 for (name, value) in &headers {
                     r = r.header(name.as_str(), value.to_str()?);
                 }
                 let mut resp = r.call()?;
                 let status = resp.status().as_u16();
-                Ok((status, resp.body_mut().read_to_vec()?))
+                let date = resp
+                    .headers()
+                    .get("date")
+                    .and_then(|d| d.to_str().ok())
+                    .map(str::to_string);
+                Ok((status, date, resp.body_mut().read_to_vec()?))
             })();
             let _ = tx.send(result);
         });
         Box::pin(async move {
-            let (status, bytes) = rx.await??;
-            Ok(http::Response::builder()
-                .status(status)
-                .body(AsyncBody::from(bytes))?)
+            let (status, date, bytes) = rx.await??;
+            let mut resp = http::Response::builder().status(status);
+            if let Some(date) = date {
+                resp = resp.header("date", date);
+            }
+            Ok(resp.body(AsyncBody::from(bytes))?)
         })
     }
 }
@@ -302,7 +377,10 @@ pub struct Brief {
 
 /// The morning brief: facts from the app, worded by Gemini when every number checks out.
 pub async fn brief() -> Result<Brief, String> {
-    serde_json::from_value(get("/api/v1/brief").await?).map_err(|e| format!("brief: {e}"))
+    let brief: Brief =
+        serde_json::from_value(get("/api/v1/brief").await?).map_err(|e| format!("brief: {e}"))?;
+    STATUS.lock().expect("status").reader = Some(brief.writer.clone());
+    Ok(brief)
 }
 
 #[derive(Clone, Deserialize)]
@@ -393,4 +471,20 @@ pub async fn plan(
         .await?,
     )
     .map_err(|e| format!("plan: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_servers_clock_reads_as_india_time() {
+        assert_eq!(
+            super::ist("Sun, 29 Nov 2026 05:12:09 GMT").as_deref(),
+            Some("10:42")
+        );
+        assert_eq!(
+            super::ist("Sun, 29 Nov 2026 20:00:00 GMT").as_deref(),
+            Some("01:30")
+        );
+        assert_eq!(super::ist("garbage"), None);
+    }
 }

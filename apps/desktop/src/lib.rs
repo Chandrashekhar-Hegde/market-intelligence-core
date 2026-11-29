@@ -9,160 +9,17 @@ mod instrument;
 mod mix;
 mod news;
 mod plan;
+mod settings;
+mod shell;
 mod today;
 
-use gpui_kit::component::{
-    ActiveTheme, Selectable as _,
-    button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
-};
+use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
-    AppContext as _, Bounds, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, WindowBounds,
+    AppContext as _, Bounds, FontWeight, ParentElement as _, Styled as _, Window, WindowBounds,
     WindowOptions, div, px, size,
 };
 
 use gm_domain::analysis::plain::Action;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Screen {
-    Today,
-    Instrument,
-    Explore,
-    Mix,
-    Plan,
-    News,
-}
-
-struct Shell {
-    screen: Screen,
-    today: Entity<today::TodayView>,
-    instrument: Entity<instrument::InstrumentView>,
-    mix: Entity<mix::MixView>,
-    plan: Entity<plan::PlanView>,
-    explore: Entity<explore::ExploreView>,
-    news: Entity<news::NewsView>,
-}
-
-impl Shell {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let today = cx.new(today::TodayView::new);
-        let instrument = cx.new(|cx| instrument::InstrumentView::new(window, cx));
-        let mix = cx.new(|cx| mix::MixView::new(window, cx));
-        let plan = cx.new(|cx| plan::PlanView::new(window, cx));
-        let explore = cx.new(|cx| explore::ExploreView::new(window, cx));
-        cx.subscribe(&explore, |this, _, open: &today::Open, cx| {
-            this.screen = Screen::Instrument;
-            let symbol = open.0.clone();
-            this.instrument.update(cx, |view, cx| view.load(symbol, cx));
-            cx.notify();
-        })
-        .detach();
-        let news = cx.new(news::NewsView::new);
-        cx.subscribe(&today, |this, _, open: &today::Open, cx| {
-            this.screen = Screen::Instrument;
-            let symbol = open.0.clone();
-            this.instrument.update(cx, |view, cx| view.load(symbol, cx));
-            cx.notify();
-        })
-        .detach();
-        let screen = match std::env::var("GM_DESKTOP_SCREEN").as_deref() {
-            Ok("instrument") => Screen::Instrument,
-            Ok("news") => Screen::News,
-            Ok("mix") => Screen::Mix,
-            Ok("plan") => Screen::Plan,
-            Ok("explore") => Screen::Explore,
-            _ => Screen::Today,
-        };
-        Self {
-            screen,
-            today,
-            instrument,
-            mix,
-            plan,
-            explore,
-            news,
-        }
-    }
-
-    fn nav(
-        &self,
-        id: &'static str,
-        label: &'static str,
-        screen: Screen,
-        cx: &mut Context<Self>,
-    ) -> Button {
-        Button::new(id)
-            .label(label)
-            .ghost()
-            .selected(self.screen == screen)
-            .w_full()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.screen = screen;
-                cx.notify();
-            }))
-    }
-}
-
-impl Render for Shell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (bg, fg, sidebar, border) = (
-            theme.background,
-            theme.foreground,
-            theme.sidebar,
-            theme.sidebar_border,
-        );
-        h_flex()
-            .size_full()
-            .bg(bg)
-            .text_color(fg)
-            .child(
-                v_flex()
-                    .w(px(190.))
-                    .h_full()
-                    .p_3()
-                    .gap_1()
-                    .bg(sidebar)
-                    .border_r_1()
-                    .border_color(border)
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Internal"),
-                    )
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .mb_3()
-                            .child("Market Intelligence"),
-                    )
-                    .child(self.nav("nav-today", "Today", Screen::Today, cx))
-                    .child(self.nav("nav-instrument", "Instrument", Screen::Instrument, cx))
-                    .child(self.nav("nav-explore", "Explore", Screen::Explore, cx))
-                    .child(self.nav("nav-plan", "Plan", Screen::Plan, cx))
-                    .child(self.nav("nav-mix", "Your mix", Screen::Mix, cx))
-                    .child(self.nav("nav-news", "News desk", Screen::News, cx)),
-            )
-            .child(
-                div()
-                    .id("content")
-                    .flex_1()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .p_6()
-                    .child(match self.screen {
-                        Screen::Today => self.today.clone().into_any_element(),
-                        Screen::Instrument => self.instrument.clone().into_any_element(),
-                        Screen::Explore => self.explore.clone().into_any_element(),
-                        Screen::Mix => self.mix.clone().into_any_element(),
-                        Screen::Plan => self.plan.clone().into_any_element(),
-                        Screen::News => self.news.clone().into_any_element(),
-                    }),
-            )
-    }
-}
 
 /// A coloured label for an action.
 pub fn action_chip(action: Action, cx: &gpui_kit::App) -> gpui_kit::Div {
@@ -239,10 +96,11 @@ fn open_main(cx: &mut gpui_kit::App) {
     let bounds = Bounds::centered(None, size(px(1360.), px(height)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        ..Default::default()
+        ..gpui_kit::component::TitleBar::window_options()
     };
+    settings::init(cx);
     gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| Shell::new(window, cx))
+        cx.new(|cx| shell::Shell::new(window, cx))
     })
     .expect("failed to open window");
 }
@@ -269,7 +127,8 @@ thread_local! {
 
 /// The web app: the same window painted on a canvas, HTTP over the browser's fetch (same
 /// origin, so the sign-in cookie goes with it). Fonts are bundled: a browser has none to lend.
-/// `base` is the path the page was served from ("" at the root, "/app" under it), for icons.
+/// `base` is the full address the page was served from (e.g. "https://host/app"), for icons:
+/// their loader needs an absolute URL.
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn run(base: String) -> Result<(), wasm_bindgen::JsValue> {

@@ -264,6 +264,7 @@ impl Render for TodayView {
                 row = row.child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .text_sm()
                         .truncate()
                         .child(item.headline.clone().unwrap_or_default()),

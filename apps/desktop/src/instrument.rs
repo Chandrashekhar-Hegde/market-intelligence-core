@@ -350,6 +350,8 @@ impl Render for InstrumentView {
                             .child(crate::action_chip(p.action, cx))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .text_lg()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(p.headline.clone()),
@@ -377,6 +379,7 @@ impl Render for InstrumentView {
                             .child(
                                 v_flex()
                                     .flex_1()
+                                    .min_w_0()
                                     .child(
                                         div()
                                             .font_weight(FontWeight::BOLD)

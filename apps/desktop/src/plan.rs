@@ -18,7 +18,7 @@ use gpui_kit::{
 use crate::{api, fmt};
 
 /// Periods offered, in trading days.
-const PERIODS: [(&str, usize); 7] = [
+pub(crate) const PERIODS: [(&str, usize); 7] = [
     ("1 day", 1),
     ("3 days", 3),
     ("1 week", 5),
@@ -40,15 +40,18 @@ pub struct PlanView {
 
 impl PlanView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let amount = cx.new(|cx| InputState::new(window, cx).default_value("10000"));
-        let max_loss = cx.new(|cx| InputState::new(window, cx).default_value("500"));
+        let prefs = crate::settings::get(cx).clone();
+        let amount =
+            cx.new(|cx| InputState::new(window, cx).default_value(format!("{}", prefs.amount)));
+        let max_loss =
+            cx.new(|cx| InputState::new(window, cx).default_value(format!("{}", prefs.max_loss)));
         let picks = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Your own NSE picks, e.g. RELIANCE, ITC")
         });
         let days = std::env::var("GM_DESKTOP_DAYS")
             .ok()
             .and_then(|d| d.parse().ok())
-            .unwrap_or(3);
+            .unwrap_or(prefs.days);
         let mut v = Self {
             amount,
             max_loss,

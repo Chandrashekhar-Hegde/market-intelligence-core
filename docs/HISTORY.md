@@ -213,3 +213,12 @@ pass/fail criteria. The seed of 42 is explained (it keeps answers reproducible; 
 them current) and will be replaced by a seed derived from the data (#172). Open checks from 0.12:
 the planner replay (#163) and the NSE-hours checks (#164).
 
+## 29 Nov: U1 passed, U2 app frame
+
+The proof run passed: the same GPUI code runs in Chrome and Safari engines at `/app/` (7.8 MB
+compressed, about 2.5 s to start after sign-in). U2 then gave the app its frame from
+gpui-component: dock panels, a folding sidebar, a theme switch, a status bar, notifications and a
+Settings page, all saved between runs. Two web-only snags: the icon loader needs an absolute URL
+(the loader page now passes `location`'s full address), and the dock shows a panel's title only
+when it is added through `panel_handle`, not as a bare entity.
+
