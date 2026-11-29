@@ -349,6 +349,27 @@ is how many separate periods ten years hold:
 - 9 years, so a yearly chance is good to about ±33;
 - one five-year stretch.
 
+## 30 Nov: warnings, and what they turned out to say
+
+The owner asked for warnings because the Indian market is unforgiving: manipulation, smoke
+before fire. They chose "flag now, call later".
+- **Detectors:** six, from NSE's own files. Delivery comes from the full daily file, two years
+  backfilled at the usual polite pace.
+- **Study:** what followed each firing, judged on a year the detectors weren't tuned on.
+
+The result: every sign really did come before big moves, about twice as often as an ordinary day.
+But the direction was a coin flip, so the app says "expect turbulence", never "sell".
+
+Two things caught on the way:
+- A liquid PSU on a heavy day was labelled "manipulation risk" for low delivery. In a liquid
+  share that is a day-trading frenzy, so it is now that label only in thin shares.
+- Days without a delivery figure were stored as NaN. JSON writes NaN as null and can't read it
+  back, so on the next restart the whole two-year store failed to load, silently, and was
+  refetched over the top.
+  - **Caught:** in the local real run, before it shipped.
+  - **Now:** a missing figure is stored as empty, an unreadable store is logged and kept aside,
+    and the boards for other exchanges skip a day rather than save NaN.
+
 ## 30 Nov (early): the page stops jumping, and the web app gets addresses
 
 The owner found that changing the futures period made the whole page jump and snap back.

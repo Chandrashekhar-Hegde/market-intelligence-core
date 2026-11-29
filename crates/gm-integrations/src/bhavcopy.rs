@@ -171,8 +171,124 @@ pub async fn fetch(
     Ok(Vec::new())
 }
 
+/// One EQ listing's day from NSE's full daily file (`sec_bhavdata_full`), which adds the
+/// delivered quantity to the usual prices: the share of the day's volume that was taken home
+/// rather than bought and sold within the day.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullRow {
+    pub symbol: String,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    pub prev_close: f64,
+    /// Delivered share of traded quantity, 0–100 ("-" in the file when not reported).
+    pub delivery_pct: Option<f64>,
+}
+
+pub fn full_url(base: &str, d: NaiveDate) -> String {
+    format!(
+        "{base}/products/content/sec_bhavdata_full_{}.csv",
+        d.format("%d%m%Y")
+    )
+}
+
+/// EQ-series rows of a full daily file.
+pub fn parse_full(csv: &str) -> Vec<FullRow> {
+    let mut lines = csv.lines();
+    let Some(header) = lines.next() else {
+        return Vec::new();
+    };
+    let cols: Vec<&str> = header.split(',').map(str::trim).collect();
+    let at = |name: &str| cols.iter().position(|c| *c == name);
+    let (Some(sym), Some(ser), Some(o), Some(h), Some(l), Some(c), Some(pc), Some(dp)) = (
+        at("SYMBOL"),
+        at("SERIES"),
+        at("OPEN_PRICE"),
+        at("HIGH_PRICE"),
+        at("LOW_PRICE"),
+        at("CLOSE_PRICE"),
+        at("PREV_CLOSE"),
+        at("DELIV_PER"),
+    ) else {
+        return Vec::new();
+    };
+    lines
+        .filter_map(|line| {
+            let f: Vec<&str> = line.split(',').map(str::trim).collect();
+            if f.get(ser)? != &"EQ" {
+                return None;
+            }
+            let num = |i: usize| f.get(i)?.parse::<f64>().ok();
+            let row = FullRow {
+                symbol: f.get(sym)?.to_string(),
+                open: num(o)?,
+                high: num(h)?,
+                low: num(l)?,
+                close: num(c)?,
+                prev_close: num(pc)?,
+                delivery_pct: num(dp),
+            };
+            (row.close > 0.0 && row.prev_close > 0.0).then_some(row)
+        })
+        .collect()
+}
+
+/// One day's full file. Ok(empty) on a holiday (404).
+pub async fn fetch_full(
+    http: &reqwest::Client,
+    base: &str,
+    d: NaiveDate,
+) -> Result<Vec<FullRow>, ProviderError> {
+    let resp = http
+        .get(full_url(base, d))
+        .header("User-Agent", "Mozilla/5.0 (end-of-day files only)")
+        .send()
+        .await
+        .map_err(|e| ProviderError::Unavailable(format!("full bhavcopy: {e}")))?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(Vec::new());
+    }
+    if !resp.status().is_success() {
+        return Err(ProviderError::Unavailable(format!(
+            "full bhavcopy: status {}",
+            resp.status()
+        )));
+    }
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| ProviderError::Unavailable(format!("full bhavcopy: {e}")))?;
+    Ok(parse_full(&text))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_full_file_gives_delivery_and_skips_other_series() {
+        // Rows as published for 27 Nov 2026 (spaces after commas included).
+        let csv = "SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE, AVG_PRICE, TTL_TRD_QNTY, TURNOVER_LACS, NO_OF_TRADES, DELIV_QTY, DELIV_PER\n\
+            20MICRONS, EQ, 27-Nov-2026, 176.43, 176.00, 180.00, 176.00, 180.00, 178.83, 178.53, 28814, 51.44, 948, 17672, 61.33\n\
+            21STCENMGM, BE, 27-Nov-2026, 48.20, 46.00, 50.40, 46.00, 50.10, 49.44, 47.26, 2405, 1.14, 43, -, -\n\
+            RELIANCE, EQ, 27-Nov-2026, 1396.20, 1393.80, 1398.00, 1373.10, 1382.60, 1382.60, 1382.12, 12173225, 168248.40, 249818, 6663541, 54.74\n";
+        let rows = super::parse_full(csv);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].symbol, "RELIANCE");
+        assert_eq!(
+            (rows[1].open, rows[1].high, rows[1].low),
+            (1393.8, 1398.0, 1373.1)
+        );
+        assert_eq!((rows[1].close, rows[1].prev_close), (1382.6, 1396.2));
+        assert_eq!(rows[1].delivery_pct, Some(54.74));
+        assert_eq!(
+            super::full_url(
+                "https://x",
+                chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap()
+            ),
+            "https://x/products/content/sec_bhavdata_full_27112026.csv"
+        );
+    }
+
     use super::*;
 
     #[test]
