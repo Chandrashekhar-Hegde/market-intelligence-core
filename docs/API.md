@@ -115,10 +115,18 @@ Bars carry `chart.splits_inferred`: splits or bonus issues Yahoo hadn't adjusted
 `/api/v1/analyze` adds `news_weights` (`{fitted, n_events, first, last, voting_kinds}`), so the
 page can say how the news vote was weighed.
 
-`GET /api/v1/projection?symbol=&price=&seed=42` returns the forecast fans recomputed from a live
-`price`: `{symbol, price, last_close, last_date, computed_at, projections}`, with `projections`
-shaped as in `/analyze`. The 10-year daily fit is cached per symbol until the next close. A
-price more than about 50% away from the last close is a 400.
+`GET /api/v1/projection?symbol=&price=&days=&seed=` returns the forecast fans recomputed from a
+live `price`: `{symbol, price, last_close, last_date, computed_at, history_days, drift_from,
+projections}`, with `projections` shaped as in `/analyze`. The 10-year daily fit is cached per
+symbol until the next close. A price more than about 50% away from the last close is a 400.
+- `days` (1–1250): one fan that many sessions long, for the futures chart; fans over 250 days
+  keep every k-th day (each fan point's `day` says which). Without it: 5, 21 and 63 days.
+- `drift_from`: for a single stock, the home index whose long-run growth replaces its own;
+  otherwise `own history`.
+- `seed`: a number, `random`, or omitted for a seed from the data (symbol, last close date,
+  price). The same holds for `/analyze` (with the last close as the price).
+- Each projection has `highlights` (`bad`, `typical`, `good`: `path` and `ends_above`, the share
+  of futures ending higher) and `chance_error` (the simulation's 95% margin on any chance).
 
 `GET /api/v1/universe?view=consider|avoid|all&kind=stock|etf|all&q=&limit=` (Phase 0.12): every NSE
 EQ-series listing screened from NSE's daily files: `items[]` with `symbol`, `etf`, `n_days`,
@@ -146,7 +154,7 @@ every number in it appears in the facts. Served at once from the cache (saved on
 `GM_LLM_API_KEY` may list several keys separated by commas: when one is refused for its daily
 limit, the reader moves to the next.
 
-`GET /api/v1/analyze?symbol=&range=10y&benchmark=auto&seed=42&paths=2000&fd=0.07` analyses any symbol (default `10y` since 27 Nov 2026; the app offers 5 or 10 years):
+`GET /api/v1/analyze?symbol=&range=10y&benchmark=auto&seed=&paths=2000&fd=0.07` analyses any symbol (default `10y` since 27 Nov 2026; the app offers 5 or 10 years):
 
 - `plain` (Phase 0.11) is the analysis in plain words, from `gm_domain::analysis::plain` and shared
   with the desktop app: `action` (`buy`, `sell`, `trim`, `keep`, `sip`, `index_instead`, `fd`,

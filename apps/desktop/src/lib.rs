@@ -5,6 +5,7 @@ pub mod api;
 mod chart;
 mod explore;
 mod fmt;
+mod futures;
 mod instrument;
 mod mix;
 mod news;

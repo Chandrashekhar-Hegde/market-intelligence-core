@@ -232,3 +232,17 @@ colours reads better. Removing the fixed 1080 px page widths showed that tables 
 narrow panel broke their text column letter by letter; tables now keep their columns and scroll
 sideways.
 
+## 29 Nov: U4, the futures chart, and a seed from the data
+
+The Monte Carlo futures are back on the Instrument screen, with 1D to 5Y tabs and three
+highlighted futures. Two honest corrections came out of building it:
+- **The good future isn't exactly 1 in 10.** The path that hugs the 90th-percentile track day by
+  day ended above only 16 in 100 futures (5 years), so each label states its own share.
+- **Five years of a stock's own growth over-promised.** Replaying Reliance's own days put the
+  typical 5-year future at ₹2,995 from ₹1,383. With NIFTY 50's growth, as the long-run answer
+  already uses for single stocks, it is ₹2,606.
+
+The fixed seed 42 is gone: the seed now comes from the symbol, last close and price. A planner
+API test turned out to depend on luck: its stub history had only two day moves, so the typical
+result was a coin flip that the old seed happened to win. It now uses a spread of moves.
+

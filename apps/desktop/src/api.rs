@@ -473,6 +473,39 @@ pub async fn plan(
     .map_err(|e| format!("plan: {e}"))
 }
 
+/// One fan for the futures chart, `days` trading days ahead of the live price: the forecast
+/// that replays the instrument's own past days (or the next model when history is short).
+#[derive(Clone)]
+pub struct Futures {
+    pub days: usize,
+    /// Daily returns the fit used: how many separate periods of `days` the history holds.
+    pub history_days: usize,
+    /// Whose long-run growth the fan uses: a single stock's home index, or "own history".
+    pub drift_from: String,
+    pub projection: gm_domain::analysis::Projection,
+}
+
+pub async fn futures(symbol: &str, price: f64, days: usize) -> Result<Futures, String> {
+    let v = get(&format!(
+        "/api/v1/projection?symbol={}&price={price}&days={days}",
+        enc(symbol)
+    ))
+    .await?;
+    let all: Vec<gm_domain::analysis::Projection> =
+        serde_json::from_value(v["projections"].clone()).map_err(|e| format!("futures: {e}"))?;
+    let projection = ["bootstrap", "garch_t", "gbm"]
+        .iter()
+        .find_map(|m| all.iter().find(|p| p.model == *m))
+        .cloned()
+        .ok_or("no forecast for this instrument")?;
+    Ok(Futures {
+        days,
+        history_days: v["history_days"].as_u64().unwrap_or(0) as usize,
+        drift_from: v["drift_from"].as_str().unwrap_or("own history").into(),
+        projection,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -227,7 +227,12 @@ pub async fn plan_route(
         });
     }
 
-    let seed = (q.amount as u64) ^ ((q.days as u64) << 32);
+    // A fresh draw for every new trading day, amount and period; the same answer within one.
+    let seed = gm_domain::analysis::montecarlo::data_seed(
+        &format!("plan|{}|{}", q.days, picks_all.join(",")),
+        &common.last().copied().unwrap_or_default().to_string(),
+        q.amount,
+    );
     let result = tokio::task::spawn_blocking(move || {
         plan(
             &holdings, &returns, &specs, q.amount, q.days, max_loss, seed,
