@@ -148,13 +148,14 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `NSE_MATCHES` (`lib.rs`), `MAX_HITS` (`openfigi.rs`) | 15, 25 | Product | How many listings a backup search returns |
 | OpenFIGI exchange codes (`openfigi.rs`) | IS→.NS, IB→.BO, US, LN→.L, JT→.T, HK→.HK, … | Market fact | Bloomberg's exchange codes for the exchanges the app charts, mapped to Yahoo suffixes |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |
-| Fixed-deposit default | 7% | Market fact | Web `DEFAULT_FD_RATE`: a typical big-bank 1–3 year FD (Nov 2026); each user can change it |
+| Fixed-deposit default | 7% | Market fact | `DEPOSIT_RATE` (the `/analyze` default for `fd`): a typical big-bank 1–3 year FD (Nov 2026) |
 | LRS limit, TCS | $250,000 a year; 20% above ₹10 lakh (from 1 Apr 2026) | Market fact | Today page; from secondary sources (Business Today, INDmoney), check the latest notification |
 | Long-run tiers | 80, 60, 45 in 100 | Judgement | Wording of the long-run answer: 80 is the owner's bar for a firm statement |
 | Single-stock growth | home index's | Fitted | Across the NIFTY 50 (2016–2026), the spread of 10-year mean returns is smaller than sampling noise (τ̂ = 0) |
 | Panel correlation ρ̄ | measured daily (0.25 on 27 Nov 2026) | Fitted | Design effect for the rule priors |
 | Model reader pacing | 5 s, batches of 25 | Engineering | Free-tier limits |
-| Close-range profile (web `CLOSE_PROFILE`) | share of variance left and 90% band per half hour | Fitted | 50 NIFTY 50 stocks × 60 days of 5-minute bars (31 Aug–27 Nov 2026); held 88.8% out of sample. Refit when the kept 1-minute bars cover a year |
+| `CLOSE_PROFILE` (`close_range.rs`, ported from the web app) | share of variance left and 90% band per half hour | Fitted | 50 NIFTY 50 stocks × 60 days of 5-minute bars (31 Aug–27 Nov 2026); held 88.8% out of sample. Refit when the kept 1-minute bars cover a year |
+| `SESSION_MINUTES`, `OC_DAYS`, `MIN_OC_DAYS` (`close_range.rs`) | 375 minutes; 250 and 60 sessions | Market fact; convention | NSE's 09:15–15:30 session; a year of open-to-close moves, and no range from under about three months |
 | Cache times, timeouts, parallelism | various | Engineering | `gm-api`, `gm-integrations` |
 
 ## The app's look (`apps/desktop/src/tokens.rs`)

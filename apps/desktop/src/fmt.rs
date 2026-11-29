@@ -51,9 +51,45 @@ pub fn pct(x: f64) -> String {
     )
 }
 
+/// An exchange timestamp ("2026-11-27T09:59:10Z") as India time, "27 Nov 15:29 IST". From the
+/// string itself, so the browser build needs no clock.
+pub fn ist(utc: &str) -> String {
+    let parse = || -> Option<String> {
+        let (date, time) = utc.trim_end_matches('Z').split_once('T')?;
+        let mut d = date.split('-').map(|p| p.parse::<u32>().ok());
+        let (_, month, day) = (d.next()??, d.next()??, d.next()??);
+        let mut t = time.split(':').map(|p| p.parse::<u32>().ok());
+        let (h, m) = (t.next()??, t.next()??);
+        let mins = h * 60 + m + 330;
+        // ponytail: a time after 18:30 UTC rolls into the next Indian day; months end on day 28+.
+        let (day, mins) = if mins >= 1440 {
+            (day + 1, mins - 1440)
+        } else {
+            (day, mins)
+        };
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        Some(format!(
+            "{day} {} {:02}:{:02} IST",
+            MONTHS.get(month as usize - 1)?,
+            mins / 60,
+            mins % 60
+        ))
+    };
+    parse().unwrap_or_else(|| utc.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exchange_times_read_as_india_time() {
+        assert_eq!(ist("2026-11-27T09:59:10Z"), "27 Nov 15:29 IST");
+        assert_eq!(ist("2026-11-27T19:00:00Z"), "28 Nov 00:30 IST");
+        assert_eq!(ist("nonsense"), "nonsense");
+    }
 
     #[test]
     fn lakh_grouping() {

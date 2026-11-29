@@ -1,4 +1,4 @@
-.PHONY: gate gate-live fmt fmt-check clippy test audit check web-install web-build web-test web-e2e web-check perf-check check-all run-api run-worker docker-build docker-up docker-down migrate smoke-api verify-postgres release-check
+.PHONY: gate gate-live fmt fmt-check clippy test audit check web browser-smoke perf-check check-all run-api run-worker docker-build docker-up docker-down migrate smoke-api verify-postgres release-check
 
 gate:
 	scripts/check.sh
@@ -23,26 +23,18 @@ audit:
 
 check: fmt-check clippy test audit
 
-web-install:
-	npm ci --prefix apps/web
+# The web app: the GPUI app (apps/desktop) compiled to WebAssembly, into target/web.
+web:
+	scripts/build_web.sh target/web
 
-web-build:
-	npm run build --prefix apps/web
-
-web-test:
-	npm run test --prefix apps/web
-
-web-e2e:
-	npm run test:e2e --prefix apps/web
-
-web-check:
-	npm run check --prefix apps/web
+# Checks a running server's web app starts in Chromium and WebKit (URL=http://127.0.0.1:8000/).
+browser-smoke:
+	cd tests/browser && npm ci && node smoke.mjs $${URL:-http://127.0.0.1:8000/}
 
 perf-check:
 	cargo test -p gm-domain --test decision_perf --all-features
-	npm run test:e2e --prefix apps/web -- --grep p95
 
-check-all: check web-check
+check-all: gate
 
 run-api:
 	cargo run -p gm-api -- --host $${GM_HOST:-127.0.0.1} --port $${GM_PORT:-8000}
@@ -68,4 +60,4 @@ smoke-api:
 verify-postgres:
 	scripts/verify_postgres.sh
 
-release-check: check-all web-e2e perf-check verify-postgres docker-build
+release-check: check-all perf-check verify-postgres docker-build

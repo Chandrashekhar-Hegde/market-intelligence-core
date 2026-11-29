@@ -39,7 +39,7 @@ impl ThemePref {
 }
 
 /// Layouts saved by an older build are dropped rather than misread.
-pub const LAYOUT_VERSION: usize = 1;
+pub const LAYOUT_VERSION: usize = 2;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -124,7 +124,12 @@ fn file() -> Option<std::path::PathBuf> {
 /// Tests never touch the user's own settings.
 #[cfg(test)]
 fn file() -> Option<std::path::PathBuf> {
-    Some(std::env::temp_dir().join(format!("gm-desktop-test-{}.json", std::process::id())))
+    // One file per test (tests run in parallel, each on a thread named after it).
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("test")
+        .replace(':', "_");
+    Some(std::env::temp_dir().join(format!("gm-desktop-{}-{test}.json", std::process::id())))
 }
 
 #[cfg(not(target_family = "wasm"))]

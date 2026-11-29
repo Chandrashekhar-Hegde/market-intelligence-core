@@ -1,6 +1,6 @@
 # Phase 0.13: one GPUI app for desktop and web (answers first, then the plan)
 
-**Status:** approved 2026-11-29. Issues: parent #165; U1 #166, U2 #167, U3 #168, U4 #169, U5 #170, U6 #171; seed policy #172; constants register #173; then #174 (0.14 warnings), #175 (0.15 horizon diversification, after #163 replay), #176 (0.16 investor formulas). Open checks from 0.12: #163 (planner replay), #164 (NSE-hours checks).
+**Status:** approved 2026-11-29; done 2026-11-29 (U1–U6, #172, plus the search backups #181). Issues: parent #165; U1 #166, U2 #167, U3 #168, U4 #169, U5 #170, U6 #171; seed policy #172; constants register #173; then #174 (0.14 warnings), #175 (0.15 horizon diversification, after #163 replay), #176 (0.16 investor formulas). Open checks from 0.12: #163 (planner replay), #164 (NSE-hours checks).
 
 ## Context
 - **Where we are:** Phase 0.12 is live (PRs #157–#162).

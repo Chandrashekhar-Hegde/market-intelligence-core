@@ -538,7 +538,11 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))
         .route("/api/v1/compare", get(compare_instruments))
-        .route("/access", post(grant_access));
+        .route("/access", post(grant_access))
+        // The app lived at /app/ while React held /; old links land on the one app now.
+        .route("/app", get(|| async { Redirect::permanent("/") }))
+        .route("/app/", get(|| async { Redirect::permanent("/") }))
+        .route("/app/{*rest}", get(|| async { Redirect::permanent("/") }));
     let router = match config.web_assets {
         Some(web_assets) => router.fallback_service(ServeDir::new(web_assets)),
         None => router,
@@ -1483,12 +1487,31 @@ async fn quote(
         .chart(&query.symbol, "5d")
         .await
         .map_err(ApiError::provider)?;
+    let close_range = close_range(&state, &chart).await;
     Ok(Json(serde_json::json!({
         "quote": chart.meta,
         "source": chart.source,
         "fetched_at": chart.fetched_at,
         "delayed": true,
+        "close_range": close_range,
     })))
+}
+
+/// While the session runs: where today's close is likely to land (9 in 10), from the price now,
+/// a year of open-to-close moves and the share of the session gone (the server's clock against
+/// the exchange's own session times). Best-effort: None when any part is missing.
+async fn close_range(state: &AppState, chart: &ChartData) -> Option<[f64; 2]> {
+    use gm_domain::analysis::close_range::{close_range_today, open_to_close_vol};
+    let meta = &chart.meta;
+    let price = meta.last_price.filter(|_| meta.market_open)?;
+    let day = state.yahoo.intraday(&meta.symbol, "1d").await.ok()?;
+    let (start, end) = (day.session_start?, day.session_end?);
+    let now = chrono::Utc::now().timestamp();
+    let elapsed = (now - start) as f64 / (end - start).max(1) as f64;
+    let year = state.yahoo.chart(&meta.symbol, "1y").await.ok()?;
+    let moves: Vec<(f64, f64)> = year.bars.iter().map(|b| (b.open, b.close)).collect();
+    let (lo, hi) = close_range_today(price, open_to_close_vol(&moves)?, elapsed)?;
+    Some([lo, hi])
 }
 
 /// Stories naming the company from every news source, newest first and de-duplicated, with
@@ -3634,6 +3657,19 @@ mod tests {
 
     fn get_req(uri: &str) -> axum::http::request::Builder {
         Request::builder().method("GET").uri(uri)
+    }
+
+    #[tokio::test]
+    async fn old_app_links_land_on_the_one_app() {
+        for uri in ["/app", "/app/", "/app/gm_desktop.js"] {
+            let response = market_app(false, None)
+                .await
+                .oneshot(get_req(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT, "{uri}");
+            assert_eq!(response.headers()[header::LOCATION], "/", "{uri}");
+        }
     }
 
     #[tokio::test]

@@ -34,18 +34,22 @@ pub enum Screen {
     Explore,
     Plan,
     Mix,
+    Compare,
     News,
+    Guide,
     Settings,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 7] = [
+    pub const ALL: [Screen; 9] = [
         Screen::Today,
         Screen::Instrument,
         Screen::Explore,
         Screen::Plan,
         Screen::Mix,
+        Screen::Compare,
         Screen::News,
+        Screen::Guide,
         Screen::Settings,
     ];
 
@@ -57,7 +61,9 @@ impl Screen {
             Screen::Explore => "explore",
             Screen::Plan => "plan",
             Screen::Mix => "mix",
+            Screen::Compare => "compare",
             Screen::News => "news",
+            Screen::Guide => "guide",
             Screen::Settings => "settings",
         }
     }
@@ -69,7 +75,9 @@ impl Screen {
             Screen::Explore => "Explore",
             Screen::Plan => "Plan",
             Screen::Mix => "Your mix",
+            Screen::Compare => "Compare",
             Screen::News => "News desk",
+            Screen::Guide => "How it works",
             Screen::Settings => "Settings",
         }
     }
@@ -81,7 +89,9 @@ impl Screen {
             Screen::Explore => IconName::Globe,
             Screen::Plan => IconName::Calendar,
             Screen::Mix => IconName::ChartPie,
+            Screen::Compare => IconName::Network,
             Screen::News => IconName::Inbox,
+            Screen::Guide => IconName::BookOpen,
             Screen::Settings => IconName::Settings,
         }
     }
@@ -163,6 +173,8 @@ impl Shell {
         let plan = cx.new(|cx| plan::PlanView::new(window, cx));
         let mix = cx.new(|cx| mix::MixView::new(window, cx));
         let news = cx.new(news::NewsView::new);
+        let compare = cx.new(|cx| crate::compare::CompareView::new(window, cx));
+        let guide = cx.new(|_| crate::guide::GuideView);
         let shell = cx.weak_entity();
         let prefs = cx.new(|_| SettingsView { shell });
         cx.subscribe_in(&today, window, |this, _, open: &today::Open, window, cx| {
@@ -178,13 +190,15 @@ impl Shell {
         )
         .detach();
 
-        let views: [AnyView; 7] = [
+        let views: [AnyView; 9] = [
             today.into(),
             instrument.clone().into(),
             explore.into(),
             plan.into(),
             mix.into(),
+            compare.into(),
             news.into(),
+            guide.into(),
             prefs.into(),
         ];
         let panels: Vec<Entity<ScreenPanel>> = Screen::ALL
@@ -296,6 +310,7 @@ impl Shell {
             Screen::Explore,
             Screen::Plan,
             Screen::Mix,
+            Screen::Compare,
         ]
         .into_iter()
         .fold(DockLayout::tabs(), |l, s| {
@@ -684,6 +699,41 @@ mod tests {
     use super::*;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
+
+    /// Every screen opens from the sidebar and draws, even with no server to answer.
+    #[gpui_kit::test]
+    async fn every_screen_opens_and_draws(cx: &mut TestAppContext) {
+        settings::forget();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            settings::init(cx);
+        });
+        let (window, shell) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1360.), px(900.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| Shell::new(window, cx))
+            })
+            .expect("window")
+        });
+        for screen in Screen::ALL {
+            cx.update_window(window, |_, window, cx| {
+                shell.update(cx, |s, cx| s.open(screen, window, cx));
+                window.render_frame(cx);
+                assert!(
+                    window.find(screen.name()).visible(),
+                    "{screen:?} is not on screen"
+                );
+            })
+            .unwrap();
+        }
+        settings::forget();
+    }
 
     #[gpui_kit::test]
     async fn the_news_dock_toggles_and_the_choices_survive_a_restart(cx: &mut TestAppContext) {

@@ -62,22 +62,19 @@ crates/
                       access gate, CORS, legacy fixture routes (/events, /payments/*; /decide answers 410)
   gm-persistence/     Postgres (optional; nothing in the market path needs it yet)
   gm-worker/          migration CLI
-apps/desktop/         THE app (Rust, GPUI via gpui-kit 0.11, Longbridge's gpui-component): one
-                      library for desktop (src/main.rs) and the browser (wasm, `run` in src/lib.rs,
-                      web/index.html, fonts/); its own workspace and toolchain (Rust 1.100.1;
-                      the web build needs nightly-2026-10-31, as GPUI's web platform does).
-                      Production serves the web build at /app/ (React stays at / until #171).
-                      src/shell.rs is the frame (title bar, sidebar, dock of screen panels,
-                      status bar, Settings page); src/settings.rs saves choices (file / localStorage);
-                      src/tokens.rs holds every size and colour (a test bans bare ones in screens)
-apps/web/             React + Vite + TanStack Query + lightweight-charts
-  src/Markets.tsx     home view: search, live quote, candles, quality, TradingView widget
-  src/Analysis.tsx    analysis panels (findings, fan, risk, volatility, validation, tests, beta)
-  src/Compare.tsx     Compare tab: chips, rebased chart, correlation heatmap, PCA, pairs
-  src/Guide.tsx       "How it works": data sources, what is stored, how to read it, glossary
-  src/marketData.ts   pure UI helpers (unit-tested); keep components out of it
-  src/App.tsx         shell; "Event lab (fixtures)" tab holds the old fixture console
-  tests/e2e/          Playwright; marketMocks.ts mocks /api/v1 so CI never hits Yahoo
+apps/desktop/         THE app, desktop and web (Rust, GPUI via gpui-kit 0.11, Longbridge's
+                      gpui-component): one library for the desktop (src/main.rs) and the browser
+                      (wasm, `run` in src/lib.rs, web/index.html, fonts/); its own workspace and
+                      toolchain (Rust 1.100.1; the web build needs nightly-2026-10-31, as GPUI's
+                      web platform does). Production serves the web build at / (old /app/ links
+                      redirect). React was retired on 29 Nov 2026 (#171).
+  src/shell.rs        the frame: title bar, sidebar, dock of screen panels, status bar, Settings
+  src/settings.rs     saved choices (a file on the desktop, localStorage in the browser)
+  src/tokens.rs       every size and colour (a test bans bare ones in screens)
+  src/api.rs          the API client (GPUI's HTTP client: fetch on the web, ureq on the desktop)
+  src/{today,instrument,explore,plan,mix,compare,news,guide}.rs   the screens
+  src/{futures,chart,numbers}.rs   futures chart, price chart, every number behind an answer
+tests/browser/        browser smoke: loads the web app in Chromium and WebKit (Playwright)
 scripts/
   check.sh            the local gate (what the pre-push hook runs)
   smoke_api.sh        end-to-end API checks; works against Railway with a token
@@ -91,8 +88,10 @@ docs/                 STATUS, METHODOLOGY, CONSTANTS (every number and its sourc
 Needs:
 - Rust 1.96+ and `cargo install cargo-audit --locked` (without it the local gate skips the audit
   that CI runs);
-- Node 24 (see `.nvmrc`);
-- Playwright Chromium, for browser tests;
+- for the web app: `rustup toolchain install nightly-2026-10-31 --target wasm32-unknown-unknown`,
+  `cargo install wasm-bindgen-cli --version 0.2.130 --locked`, and Node 24 for the browser smoke
+  (`cd tests/browser && npm ci && npx playwright install chromium webkit`); without them the gate
+  skips the web smoke, which Docker and CI still run;
 - only when regenerating maths references: Python 3.12 and `uv`.
 
 Steps that need production access are done by a maintainer: Railway spikes, the production smoke
@@ -103,37 +102,35 @@ maintainer.
 git clone https://github.com/Chandrashekhar-Hegde/market-intelligence-core.git
 cd market-intelligence-core
 git config core.hooksPath .githooks        # enables the pre-push gate
-(cd apps/web && npm ci && npx playwright install chromium)
 scripts/check.sh                            # full gate: must print "All checks passed."
 ```
 
-Run locally (two terminals):
+Run locally:
 
 ```bash
 cargo run -p gm-api                         # API on :8000; no DB, no token needed locally
-(cd apps/web && npm run dev)                # UI on :5173 (allowed by default CORS)
+cd apps/desktop && GM_API_URL=http://127.0.0.1:8000 cargo run --release     # desktop app
+scripts/build_web.sh target/web && WEB_ASSETS_DIR=target/web cargo run -p gm-api   # web app at :8000/
 ```
 
-Production-like (one origin, gated): build the web app with `VITE_API_BASE_URL=` (empty), then run
-`gm-api` with `WEB_ASSETS_DIR=apps/web/dist GM_ACCESS_TOKEN=... GM_CORS_ORIGINS=none`.
+Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 
 ## Commands you'll use
 
 | Goal | Command |
 |---|---|
 | Full gate (same as CI minus Docker) | `scripts/check.sh` or `make gate` |
-| Quick iteration (skip Playwright) | `scripts/check.sh --fast` |
+| Quick iteration (skip the browser smoke) | `scripts/check.sh --fast` |
 | Before a deploy: also hit real Yahoo | `scripts/check.sh --live` or `make gate-live` |
 | One Rust test | `cargo test -p gm-domain analysis::tests::aapl` |
-| Web unit tests | `cd apps/web && npm run test` |
-| Browser tests (mocked data) | `cd apps/web && npx playwright test` |
-| Browser test on real data | `cd apps/web && npm run test:e2e:live` |
+| App tests (UI and logic) | `cd apps/desktop && cargo test` |
+| Web app starts in browsers (a running server) | `cd tests/browser && node smoke.mjs http://127.0.0.1:8000/ [shots-dir]` (`GM_ACCESS_TOKEN` for a gated one) |
 | Smoke a running API | `BASE_URL=http://127.0.0.1:8000 scripts/smoke_api.sh` |
 | Smoke production | `BASE_URL=https://gm-api-production-911a7e90.up.railway.app GM_ACCESS_TOKEN=$(railway variable list --service gm-api --json \| jq -r .GM_ACCESS_TOKEN) scripts/smoke_api.sh` |
 | Measure NSE stream lag (09:15–15:30 IST) | `LIVE_STREAM_SYMBOL=RELIANCE.NS cargo test -p gm-integrations -- --ignored live_stream --nocapture` |
 | Backfill news history, then load it into production | `cargo run --release -p gm-api --bin backfill_news -- <dir>`, then `backfill_news read <dir>` (needs `GM_LLM_*`), then `BASE_URL=… GM_ACCESS_TOKEN=… scripts/upload_backfill.sh <dir>` |
 | Desktop app against production | `cd apps/desktop && GM_ACCESS_TOKEN=$(railway variable list --service gm-api --json \| jq -r .GM_ACCESS_TOKEN) cargo run --release` (`GM_API_URL` for a local API) |
-| Build the app for the browser | `rustup toolchain install nightly-2026-10-31 --target wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli --version 0.2.130 --locked`, then `scripts/build_web.sh <dir>/app` and `WEB_ASSETS_DIR=<dir> cargo run -p gm-api`; open `http://127.0.0.1:8000/app/` |
+| Build the app for the browser | `scripts/build_web.sh <dir>` and `WEB_ASSETS_DIR=<dir> cargo run -p gm-api`; open `http://127.0.0.1:8000/` |
 | Desktop screenshot (no screen-recording permission needed) | `cargo run --release --features screenshot` with `GM_DESKTOP_SCREEN=today\|instrument\|news`, `GM_DESKTOP_SYMBOL`, `GM_DESKTOP_SCREENSHOT=out.png` |
 | Regenerate analysis references | `uv venv .refenv && VIRTUAL_ENV=.refenv uv pip install numpy scipy statsmodels arch pandas && .refenv/bin/python scripts/gen_reference.py` |
 
@@ -168,15 +165,17 @@ Production-like (one origin, gated): build the web app with `VITE_API_BASE_URL=`
 - **API.** Tests run against in-process Yahoo stubs (`yahoo_stub`, `stream_stub` in
   `gm-api/src/lib.rs`). No network in non-ignored tests. Live checks are `#[ignore]` with a
   `live` name.
-- **Web.**
-  - Vitest with mocked `fetch` and a fake `EventSource` (`Markets.test.tsx`).
-  - Playwright with `tests/e2e/marketMocks.ts`, on desktop and phone width. It includes an axe
-    accessibility check and a "no horizontal overflow" check.
-  - `@live` specs only run via `npm run test:e2e:live`.
-- **Lint.** oxlint with warnings as errors (react, react-hooks, jsx-a11y, typescript, vitest).
-  `react-in-jsx-scope` and `prefer-tag-over-role` are off on purpose, and `no-noninteractive-tabindex`
-  allows labelled `region`s, because resizable (scrollable) panels must be keyboard-reachable for axe
-  (see `.oxlintrc.json`).
+- **The app (desktop and web).**
+  - GPUI UI tests (`#[gpui_kit::test]`, headless windows, real clicks): every screen opens and
+    draws, tabs change the futures fan, the dock and settings persist.
+  - Logic as plain unit tests (formatting, the numbers behind an answer, compare words); no
+    screen may write a bare size or colour (`tokens::tests`), and every label passes 3:1
+    contrast in both themes.
+  - The browser smoke (`tests/browser/smoke.mjs`) loads the wasm build in Chromium and WebKit
+    and fails on page errors, a failed start, no canvas, or no API calls. CI runs it on the
+    Docker image; the gate runs it when the web toolchain is installed.
+  - A canvas app has no DOM to audit, so the old axe accessibility check has no equivalent yet;
+    screen-reader support is a known gap.
 
 ## Deployment and secrets
 
@@ -259,7 +258,7 @@ The design behind the queue is in [docs/plans/](docs/plans/README.md). Commit a 
 *before* starting significant new work.
 
 Snapshot (2026-11-29):
-- **Shipped:** 0.1–0.12 (0.11: Gemini, plain actions, native desktop app, daily brief; 0.12: interactive charts, cached screens, P&L after costs, "Is the maths real?", Merton 3-month range, probability mountain, whole NSE + mutual funds with a momentum lean, the planner).
-- **Next (0.13, UI first):** #166 wasm proof run (done) → #167 chrome (done) → #168 theme (done) → #169 futures chart with #172 seed (done) → #170 parity → #171 retire React. Also ready: #164 NSE-hours checks, #163 planner replay, #173 constants, #45 (rest), #71, #64, #91, #9, #67.
-- **After the UI:** #174 warnings (0.14), #175 horizon diversification (0.15), #176 investor formulas (0.16).
+- **Shipped:** 0.1–0.13 (0.11: Gemini, plain actions, native desktop app, daily brief; 0.12: interactive charts, cached screens, P&L after costs, "Is the maths real?", Merton 3-month range, probability mountain, whole NSE + mutual funds with a momentum lean, the planner; 0.13: one GPUI app for desktop and web at `/`, dock and settings, one theme, the futures chart, a seed from the data, search backups; React retired).
+- **Next:** #164 NSE-hours checks (a trading day), #173 constants, #163 planner replay, then #174 warnings (0.14). Also ready: #45 (rest), #71, #64, #91, #9, #67.
+- **Later:** #175 horizon diversification (0.15, after #163), #176 investor formulas (0.16).
 - **Waiting on owner decisions:** #80 (Postgres cost), #83, #85, #89, #109 (GDELT from Railway), #121 (Claude news reader: key).

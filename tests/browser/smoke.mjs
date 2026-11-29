@@ -1,0 +1,46 @@
+// The web app is the GPUI app compiled to WebAssembly and painted on a canvas, so this checks
+// that it starts in real browsers rather than inspecting the DOM:
+//   node smoke.mjs <url> [screenshot-dir]      (GM_ACCESS_TOKEN signs in to a gated server)
+// It fails on any page error, on a loader that reports a failed start, on no canvas, or when the
+// app never calls the API.
+import { chromium, webkit } from 'playwright'
+
+const url = process.argv[2] ?? 'http://127.0.0.1:8000/'
+const out = process.argv[3]
+const token = process.env.GM_ACCESS_TOKEN
+// Headless Chromium has no GPU: WebGL2 through SwiftShader.
+const engines = [
+  ['chromium', chromium, ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist']],
+  ['webkit', webkit, []],
+].filter(([name]) => !process.env.GM_SMOKE_ENGINES || process.env.GM_SMOKE_ENGINES.split(',').includes(name))
+
+let failed = false
+for (const [name, engine, args] of engines) {
+  const browser = await engine.launch({ args })
+  const context = await browser.newContext({
+    viewport: { width: 1360, height: 900 },
+    extraHTTPHeaders: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  const page = await context.newPage()
+  const errors = []
+  const api = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('response', (r) => { if (r.url().includes('/api/v1/')) api.push(r.status()) })
+  await page.goto(url)
+  // The loader removes itself once the app runs, or turns into an error message.
+  await page.waitForFunction(() => !document.querySelector('#loading:not(.error)'), null, { timeout: 60_000 })
+  const loaderError = await page.locator('#loading.error').textContent().catch(() => null)
+  await page.waitForTimeout(8_000)
+  const canvases = await page.locator('canvas').count()
+  if (out) await page.screenshot({ path: `${out}/smoke-${name}.png` })
+  const problems = [
+    ...errors.map((e) => `page error: ${e}`),
+    ...(loaderError ? [`loader: ${loaderError}`] : []),
+    ...(canvases === 0 ? ['no canvas'] : []),
+    ...(api.length === 0 ? ['the app made no API calls'] : []),
+  ]
+  console.log(`${name}: ${problems.length ? problems.join('; ') : 'ok'} (canvas ${canvases}, API calls ${api.length})`)
+  failed ||= problems.length > 0
+  await browser.close()
+}
+process.exit(failed ? 1 : 0)

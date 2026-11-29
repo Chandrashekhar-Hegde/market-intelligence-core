@@ -1,0 +1,766 @@
+//! Compare two to ten instruments from any exchange on the days they all traded: which grew
+//! more, which is bumpier, how deep they fell, whether they move together, and what holding
+//! them all in equal amounts would do to the swing. The full maths is one click away.
+use std::{cell::Cell, collections::HashMap, rc::Rc};
+
+use gm_domain::analysis::plain::Action;
+use gpui_kit::component::{
+    ActiveTheme as _, Selectable as _,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    v_flex,
+};
+use gpui_kit::{
+    AppContext as _, Bounds, ContentMask, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, MouseMoveEvent, ParentElement as _, PathBuilder, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, point,
+};
+
+use crate::{api, fmt, tokens};
+
+const RANGES: [&str; 4] = ["1y", "2y", "5y", "10y"];
+/// The server compares at most ten at once.
+const MAX: usize = 10;
+/// Pairs described in words under the table.
+const PAIRS_IN_WORDS: usize = 6;
+/// Mixing "cuts the swing" only when it cuts it by more than this share.
+const MEANINGFUL_CUT: f64 = 0.02;
+/// Room above and below the drawn lines, as a share of their range.
+const Y_PAD: f64 = 0.05;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Matrix {
+    Weekly,
+    Daily,
+    Rank,
+}
+
+pub struct CompareView {
+    symbols: Vec<String>,
+    range: &'static str,
+    add: Entity<InputState>,
+    data: Option<Result<api::Compared, String>>,
+    actions: HashMap<String, Result<Action, String>>,
+    matrix: Matrix,
+    show_maths: bool,
+    hover: Option<f32>,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    _task: Option<Task<()>>,
+}
+
+/// "move closely together" and the like, from a correlation.
+pub fn correlation_words(rho: f64) -> String {
+    let r = rho.abs();
+    let strength = match r {
+        r if r >= 0.8 => "very closely",
+        r if r >= 0.6 => "closely",
+        r if r >= 0.4 => "somewhat",
+        r if r >= 0.2 => "loosely",
+        _ => return "move independently of each other".into(),
+    };
+    if rho > 0.0 {
+        format!("move {strength} together")
+    } else {
+        format!("move {strength} in opposite directions")
+    }
+}
+
+/// The yearly swing of an equal-amount mix against a typical one alone, and the share it cuts.
+pub fn equal_mix(cov: &[Vec<f64>]) -> Option<(f64, f64, f64)> {
+    let n = cov.len();
+    if n < 2 {
+        return None;
+    }
+    let w = 1.0 / n as f64;
+    let variance: f64 = cov.iter().flatten().map(|c| w * w * c).sum();
+    let alone = cov
+        .iter()
+        .enumerate()
+        .map(|(i, row)| row[i].max(0.0).sqrt())
+        .sum::<f64>()
+        / n as f64;
+    let mix = variance.max(0.0).sqrt();
+    (alone > 0.0).then_some((mix, alone, 1.0 - mix / alone))
+}
+
+impl CompareView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let add =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Add: name or symbol, then Enter"));
+        cx.subscribe_in(
+            &add,
+            window,
+            |this, state, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    let text = state.read(cx).value().to_string();
+                    state.update(cx, |s, cx| s.set_value("", window, cx));
+                    this.add(text, cx);
+                }
+            },
+        )
+        .detach();
+        let mut v = Self {
+            symbols: ["RELIANCE.NS", "TCS.NS", "^NSEI"]
+                .map(String::from)
+                .to_vec(),
+            range: "5y",
+            add,
+            data: None,
+            actions: HashMap::new(),
+            matrix: Matrix::Daily,
+            show_maths: false,
+            hover: None,
+            bounds: Rc::default(),
+            _task: None,
+        };
+        v.load(cx);
+        v
+    }
+
+    fn add(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.symbols.len() >= MAX {
+            return;
+        }
+        self._task = Some(cx.spawn(async move |this, cx| {
+            let found = api::resolve(&text).await;
+            this.update(cx, |v, cx| match found {
+                Ok(s) if !v.symbols.contains(&s) => {
+                    v.symbols.push(s);
+                    v.load(cx);
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    v.data = Some(Err(e));
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn load(&mut self, cx: &mut Context<Self>) {
+        self.data = None;
+        cx.notify();
+        if self.symbols.len() < 2 {
+            return;
+        }
+        let (symbols, range) = (self.symbols.clone(), self.range);
+        self._task = Some(cx.spawn(async move |this, cx| {
+            let result = api::compare(&symbols, range).await;
+            let ok = result.is_ok();
+            this.update(cx, |v, cx| {
+                if let Ok(c) = &result {
+                    // Instruments in different time zones close hours apart: weekly first.
+                    let apart = c.notes.iter().any(|n| n.contains("different times"));
+                    v.matrix = if apart { Matrix::Weekly } else { Matrix::Daily };
+                }
+                v.data = Some(result);
+                cx.notify();
+            })
+            .ok();
+            // Each one's own call, filled in as they arrive (cached on the server).
+            if ok {
+                for s in symbols {
+                    let a = api::action(&s).await;
+                    if this
+                        .update(cx, |v, cx| {
+                            v.actions.insert(s, a);
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        }));
+    }
+
+    fn name<'a>(&self, c: &'a api::Compared, symbol: &'a str) -> &'a str {
+        c.names
+            .iter()
+            .find(|(s, _)| s == symbol)
+            .map_or(symbol, |(_, n)| n.as_str())
+    }
+}
+
+impl Render for CompareView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = cx.theme();
+        let (muted, danger) = (t.muted_foreground, t.danger);
+        let chips = h_flex()
+            .flex_wrap()
+            .gap_2()
+            .children(self.symbols.iter().enumerate().map(|(i, s)| {
+                let gone = s.clone();
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .size(tokens::SWATCH)
+                            .rounded_full()
+                            .bg(tokens::series(i, cx)),
+                    )
+                    .child(s.clone())
+                    .child(
+                        Button::new(("remove", i))
+                            .label("×")
+                            .ghost()
+                            .compact()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.symbols.retain(|x| *x != gone);
+                                this.load(cx);
+                            })),
+                    )
+            }));
+        let controls = h_flex()
+            .gap_2()
+            .items_center()
+            .child(div().w(tokens::INPUT_L).child(Input::new(&self.add)))
+            .children(RANGES.map(|r| {
+                Button::new(r)
+                    .label(r)
+                    .ghost()
+                    .compact()
+                    .selected(self.range == r)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.range = r;
+                        this.load(cx);
+                    }))
+            }));
+        let head = v_flex()
+            .gap_2()
+            .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Compare"))
+            .child(div().text_color(muted).child(
+                "Which did better, which is riskier, and do they move together? Two to ten instruments from any exchange, on the days they all traded.",
+            ))
+            .child(chips)
+            .child(controls);
+        let page = v_flex()
+            .w_full()
+            .max_w(tokens::PAGE_MAX)
+            .gap_4()
+            .child(head);
+        let c = match &self.data {
+            _ if self.symbols.len() < 2 => {
+                return page.child(
+                    div()
+                        .text_color(muted)
+                        .child("Pick at least two instruments to compare."),
+                );
+            }
+            None => {
+                return page.child(
+                    div()
+                        .text_color(muted)
+                        .child(format!("Aligning {} price histories…", self.symbols.len())),
+                );
+            }
+            Some(Err(e)) => {
+                return page.child(
+                    div()
+                        .text_color(danger)
+                        .child(SharedString::from(e.clone())),
+                );
+            }
+            Some(Ok(c)) => c.clone(),
+        };
+        // Screenshots wait for every row's call too.
+        if self.actions.len() == self.symbols.len() {
+            crate::ready(window, cx, "compare");
+        }
+        let cmp = &c.comparison;
+        let years = ((cmp.last_date - cmp.first_date).num_days() as f64 / 365.25)
+            .round()
+            .max(1.0);
+
+        // Side by side.
+        let by_vol = {
+            let mut v: Vec<_> = cmp.performance.iter().collect();
+            v.sort_by(|a, b| a.annual_vol.total_cmp(&b.annual_vol));
+            v
+        };
+        let calmest = (by_vol.len() > 1 && by_vol[0].annual_vol < by_vol[1].annual_vol)
+            .then(|| by_vol[0].symbol.clone());
+        let bumpiest = (by_vol.len() > 1
+            && by_vol[by_vol.len() - 1].annual_vol > by_vol[by_vol.len() - 2].annual_vol)
+            .then(|| by_vol[by_vol.len() - 1].symbol.clone());
+        let col = |w, s: String| div().w(w).flex_none().child(s);
+        let header = h_flex()
+            .gap_3()
+            .text_sm()
+            .text_color(muted)
+            .child(div().flex_1().min_w_0().child("Instrument"))
+            .child(col(tokens::COL_NUM_L, "Grew a year".into()))
+            .child(col(tokens::COL_LABEL, "How bumpy".into()))
+            .child(col(tokens::COL_NUM, "Worst fall".into()))
+            .child(col(tokens::COL_NUM_L, "Today's call".into()));
+        let rows = cmp.performance.iter().map(|p| {
+            let tag = if Some(&p.symbol) == calmest.as_ref() {
+                " · calmest"
+            } else if Some(&p.symbol) == bumpiest.as_ref() {
+                " · bumpiest"
+            } else {
+                ""
+            };
+            let call = match self.actions.get(&p.symbol) {
+                Some(Ok(a)) => crate::action_chip(*a, cx),
+                Some(Err(_)) => div().child("—"),
+                None => div().text_color(muted).child("…"),
+            };
+            h_flex()
+                .gap_3()
+                .py_1()
+                // The symbol here; full names are in the sentences below.
+                .child(div().flex_1().min_w_0().truncate().child(p.symbol.clone()))
+                .child(col(tokens::COL_NUM_L, fmt::pct(p.annual_return)))
+                .child(col(
+                    tokens::COL_LABEL,
+                    format!("±{:.0}%{tag}", p.annual_vol * 100.0),
+                ))
+                .child(col(
+                    tokens::COL_NUM,
+                    format!("−{:.0}%", p.max_drawdown * 100.0),
+                ))
+                .child(h_flex().w(tokens::COL_NUM_L).flex_none().child(call))
+        });
+        // Narrow enough for a panel beside the news desk: the name gives way first.
+        let side = v_flex().child(header).children(rows);
+
+        // In words.
+        let mut by_ret: Vec<_> = cmp.performance.iter().collect();
+        by_ret.sort_by(|a, b| b.annual_return.total_cmp(&a.annual_return));
+        let mut words = Vec::new();
+        if let (Some(top), Some(low)) = (by_ret.first(), by_ret.last())
+            && top.symbol != low.symbol
+        {
+            words.push(format!(
+                "{} grew the most ({} a year); {} the least ({}).",
+                self.name(&c, &top.symbol),
+                fmt::pct(top.annual_return),
+                self.name(&c, &low.symbol),
+                fmt::pct(low.annual_return)
+            ));
+        }
+        if let Some(fall) = cmp
+            .performance
+            .iter()
+            .max_by(|a, b| a.max_drawdown.total_cmp(&b.max_drawdown))
+        {
+            words.push(format!(
+                "The deepest fall was {}'s: −{:.0}% from a high at its worst.",
+                self.name(&c, &fall.symbol),
+                fall.max_drawdown * 100.0
+            ));
+        }
+        let weekly = self.matrix == Matrix::Weekly;
+        for pair in cmp.pairs.iter().take(PAIRS_IN_WORDS) {
+            let rho = if weekly {
+                pair.correlation_weekly
+            } else {
+                pair.correlation_daily
+            };
+            words.push(format!(
+                "{} and {} {} (correlation {rho:.2}).",
+                self.name(&c, &pair.a),
+                self.name(&c, &pair.b),
+                correlation_words(rho)
+            ));
+        }
+        if let Some((mix, alone, cut)) = equal_mix(&cmp.covariance_annual) {
+            words.push(format!(
+                "Holding all {} in equal amounts swings about ±{:.0}% a year, against ±{:.0}% for a typical one alone: {}",
+                cmp.symbols.len(),
+                mix * 100.0,
+                alone * 100.0,
+                if cut > MEANINGFUL_CUT {
+                    format!("mixing them cuts the swing by about {:.0}%.", cut * 100.0)
+                } else {
+                    "mixing them barely reduces the swing, because they move together.".into()
+                }
+            ));
+        }
+
+        // How each one grew: ₹100 put in on the first common day.
+        let series: Vec<Vec<f64>> = (0..cmp.symbols.len())
+            .map(|i| {
+                cmp.rebased
+                    .iter()
+                    .map(|p| p.values.get(i).copied().unwrap_or(100.0))
+                    .collect()
+            })
+            .collect();
+        let colors: Vec<_> = (0..series.len()).map(|i| tokens::series(i, cx)).collect();
+        let (lo, hi) = series
+            .iter()
+            .flatten()
+            .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        let pad = (hi - lo).max(1e-6) * Y_PAD;
+        let (lo, hi) = (lo - pad, hi + pad);
+        let n = cmp.rebased.len().max(2);
+        let hover_ix = self
+            .hover
+            .map(|f| ((f * (n - 1) as f32).round() as usize).min(n - 1));
+        let readout = hover_ix
+            .and_then(|i| cmp.rebased.get(i))
+            .map(|p| {
+                format!(
+                    "{}: {}",
+                    p.date,
+                    cmp.symbols
+                        .iter()
+                        .zip(&p.values)
+                        .map(|(s, v)| format!("{s} {v:.0}"))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                )
+            })
+            .unwrap_or_else(|| "Hover over the chart to read any day.".into());
+        let (bounds, hover, track) = (Rc::clone(&self.bounds), self.hover, cx.theme().border);
+        let lines = canvas(
+            move |b, _, _| bounds.set(b),
+            move |b, _, window, _| {
+                window.with_content_mask(Some(ContentMask { bounds: b }), |window| {
+                    let at = |i: usize, v: f64| {
+                        point(
+                            b.origin.x + b.size.width * (i as f32 / (n - 1) as f32),
+                            b.origin.y + b.size.height * ((hi - v) / (hi - lo)) as f32,
+                        )
+                    };
+                    // ₹100: where each line started.
+                    let mut base = PathBuilder::stroke(tokens::LINE_THIN);
+                    base.move_to(at(0, 100.0));
+                    base.line_to(at(n - 1, 100.0));
+                    if let Ok(p) = base.build() {
+                        window.paint_path(p, track);
+                    }
+                    for (s, color) in series.iter().zip(&colors) {
+                        let mut path = PathBuilder::stroke(tokens::LINE_BOLD);
+                        path.move_to(at(0, s[0]));
+                        s.iter()
+                            .enumerate()
+                            .skip(1)
+                            .for_each(|(i, v)| path.line_to(at(i, *v)));
+                        if let Ok(p) = path.build() {
+                            window.paint_path(p, *color);
+                        }
+                    }
+                    if let Some(f) = hover {
+                        let x = b.origin.x + b.size.width * f;
+                        let mut cursor = PathBuilder::stroke(tokens::LINE_THIN);
+                        cursor.move_to(point(x, b.origin.y));
+                        cursor.line_to(point(x, b.origin.y + b.size.height));
+                        if let Ok(p) = cursor.build() {
+                            window.paint_path(p, track);
+                        }
+                    }
+                });
+            },
+        )
+        .size_full();
+        let legend =
+            h_flex()
+                .flex_wrap()
+                .gap_x_4()
+                .text_sm()
+                .children(cmp.symbols.iter().enumerate().map(|(i, s)| {
+                    let end = cmp
+                        .rebased
+                        .last()
+                        .and_then(|p| p.values.get(i))
+                        .copied()
+                        .unwrap_or(100.0);
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .size(tokens::SWATCH)
+                                .rounded_full()
+                                .bg(tokens::series(i, cx)),
+                        )
+                        .child(format!("{} ₹{end:.0}", self.name(&c, s)))
+                }));
+        let chart = v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .child("How each one grew"),
+            )
+            .child(div().text_sm().text_color(muted).child(format!(
+                "₹100 (or 100 in its own currency) put in on {}, dividends included.",
+                cmp.first_date
+            )))
+            .child(legend)
+            .child(div().text_sm().text_color(muted).child(readout))
+            .child(
+                div()
+                    .id("compare-chart")
+                    .w_full()
+                    .h(tokens::PRICE_CHART_H)
+                    .child(lines)
+                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                        let b = this.bounds.get();
+                        let w = f32::from(b.size.width).max(1.0);
+                        this.hover = Some(
+                            ((f32::from(ev.position.x) - f32::from(b.origin.x)) / w)
+                                .clamp(0.0, 1.0),
+                        );
+                        cx.notify();
+                    }))
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if !hovered {
+                            this.hover = None;
+                            cx.notify();
+                        }
+                    })),
+            );
+
+        let mut page = page
+            .child(div().text_sm().text_color(muted).child(format!(
+                "Over the last {years:.0} year{} ({} trading days all of them traded).",
+                if years == 1.0 { "" } else { "s" },
+                cmp.n_common_days
+            )))
+            .child(div().font_weight(FontWeight::BOLD).child("Side by side"))
+            .child(side)
+            .child(v_flex().gap_1().children(words.into_iter().map(|w| div().child(format!("• {w}")))))
+            .child(div().text_sm().text_color(muted).child(
+                "Past growth is not a forecast. The call column is each one's own answer on the Instrument screen.",
+            ))
+            .child(chart)
+            .child(
+                Button::new("compare-maths")
+                    .label(if self.show_maths { "Hide the maths ▴" } else { "Show all the maths ▾" })
+                    .outline()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_maths = !this.show_maths;
+                        cx.notify();
+                    })),
+            );
+        if self.show_maths {
+            page = page.child(self.maths(&c, cx));
+        }
+        page
+    }
+}
+
+impl CompareView {
+    fn maths(&self, c: &api::Compared, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let cmp = &c.comparison;
+        let muted = cx.theme().muted_foreground;
+        let h = |s: &str| {
+            div()
+                .mt_3()
+                .font_weight(FontWeight::BOLD)
+                .child(s.to_string())
+        };
+        let note = |s: String| div().text_sm().text_color(muted).child(s);
+        let cell = |w, s: String| div().w(w).flex_none().text_right().child(s);
+
+        let perf = v_flex()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(div().flex_1().child("Instrument"))
+                    .child(cell(tokens::COL_NUM_L, "Total".into()))
+                    .child(cell(tokens::COL_NUM_L, "A year".into()))
+                    .child(cell(tokens::COL_NUM_L, "Volatility".into()))
+                    .child(cell(tokens::COL_NUM, "Sharpe".into()))
+                    .child(cell(tokens::COL_NUM_L, "Worst fall".into())),
+            )
+            .children(cmp.performance.iter().map(|p| {
+                h_flex()
+                    .gap_3()
+                    .child(div().flex_1().child(p.symbol.clone()))
+                    .child(cell(tokens::COL_NUM_L, fmt::pct(p.total_return)))
+                    .child(cell(tokens::COL_NUM_L, fmt::pct(p.annual_return)))
+                    .child(cell(
+                        tokens::COL_NUM_L,
+                        format!("{:.1}%", p.annual_vol * 100.0),
+                    ))
+                    .child(cell(tokens::COL_NUM, format!("{:.2}", p.sharpe)))
+                    .child(cell(
+                        tokens::COL_NUM_L,
+                        format!("{:.1}%", p.max_drawdown * 100.0),
+                    ))
+            }));
+
+        let values = match self.matrix {
+            Matrix::Weekly => &cmp.correlation_weekly,
+            Matrix::Daily => &cmp.correlation_daily,
+            Matrix::Rank => &cmp.spearman_daily,
+        };
+        let basis = h_flex().gap_1().children(
+            [
+                (Matrix::Weekly, "Weekly"),
+                (Matrix::Daily, "Daily"),
+                (Matrix::Rank, "Rank"),
+            ]
+            .map(|(m, label)| {
+                Button::new(label)
+                    .label(label)
+                    .ghost()
+                    .compact()
+                    .selected(self.matrix == m)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.matrix = m;
+                        cx.notify();
+                    }))
+            }),
+        );
+        let heat = v_flex()
+            .child(
+                h_flex()
+                    .gap_1()
+                    .text_sm()
+                    .child(div().w(tokens::COL_LABEL).flex_none())
+                    .children(
+                        cmp.symbols
+                            .iter()
+                            .map(|s| cell(tokens::COL_NUM_L, s.clone())),
+                    ),
+            )
+            .children(cmp.symbols.iter().enumerate().map(|(i, row)| {
+                h_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .w(tokens::COL_LABEL)
+                            .flex_none()
+                            .text_sm()
+                            .child(row.clone()),
+                    )
+                    .children(values.get(i).into_iter().flatten().map(|v| {
+                        div()
+                            .w(tokens::COL_NUM_L)
+                            .flex_none()
+                            .text_right()
+                            .px_1()
+                            .bg(tokens::heat(*v, cx))
+                            .child(format!("{v:.2}"))
+                    }))
+            }));
+
+        let pca = v_flex().children(cmp.pca.explained.iter().take(3).enumerate().map(
+            |(i, share)| {
+                div().child(format!(
+                    "Factor {}: {:.0}% of all the movement",
+                    i + 1,
+                    share * 100.0
+                ))
+            },
+        ));
+
+        let pairs = v_flex()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(div().flex_1().child("Pair"))
+                    .child(cell(tokens::COL_LABEL, "Correlation (wk / day)".into()))
+                    .child(cell(tokens::COL_NAME, "Tied over the long run?".into()))
+                    .child(cell(tokens::COL_NUM_L, "Half-life".into()))
+                    .child(cell(tokens::COL_NUM_L, "Spread today".into())),
+            )
+            .children(cmp.pairs.iter().map(|p| {
+                let ci = &p.cointegration;
+                h_flex()
+                    .gap_3()
+                    .child(div().flex_1().child(format!("{} / {}", p.a, p.b)))
+                    .child(cell(
+                        tokens::COL_LABEL,
+                        format!("{:.2} / {:.2}", p.correlation_weekly, p.correlation_daily),
+                    ))
+                    .child(cell(
+                        tokens::COL_NAME,
+                        format!(
+                            "{:.2} vs {:.2}: {}",
+                            ci.statistic,
+                            ci.critical_values[1],
+                            if ci.cointegrated_5pct {
+                                "tied"
+                            } else {
+                                "not tied"
+                            }
+                        ),
+                    ))
+                    .child(cell(
+                        tokens::COL_NUM_L,
+                        ci.half_life_days
+                            .filter(|_| ci.cointegrated_5pct)
+                            .map_or("—".into(), |d| format!("{d:.0} days")),
+                    ))
+                    .child(cell(
+                        tokens::COL_NUM_L,
+                        if ci.cointegrated_5pct {
+                            format!("{:.1} SD", ci.spread_z_now)
+                        } else {
+                            "—".into()
+                        },
+                    ))
+            }));
+
+        v_flex()
+            .gap_1()
+            .child(h("What the data says"))
+            .child(note(format!(
+                "{} common trading days · {} to {}",
+                cmp.n_common_days, cmp.first_date, cmp.last_date
+            )))
+            .children(cmp.findings.iter().map(|f| div().child(format!("• {f}"))))
+            .children(c.notes.iter().map(|n| note(n.clone())))
+            .child(h("Performance over the common period"))
+            .child(tokens::wide_table("perf-table", perf))
+            .child(h("Correlation"))
+            .child(note("1 = move together, 0 = unrelated, −1 = opposite.".into()))
+            .child(basis)
+            .child(tokens::wide_table("heatmap", heat))
+            .child(h("How much is one shared factor?"))
+            .child(pca)
+            .child(note(
+                "Factor 1 is usually \"the market\": when it explains most of the movement, these rise and fall together and holding all of them diversifies little.".into(),
+            ))
+            .child(h("Covariance shrinkage"))
+            .child(note(format!(
+                "Ledoit–Wolf moves the sample covariance {:.0}% of the way toward a simple target: sample covariances overfit noise, and shrinking makes portfolio risk steadier.",
+                cmp.covariance_shrinkage * 100.0
+            )))
+            .child(h("Pairs (Engle–Granger, 5% level)"))
+            .child(note(
+                "Correlation is about daily moves; cointegration is about prices staying tied over the long run. A tied pair's gap keeps closing (the half-life says how fast).".into(),
+            ))
+            .child(tokens::wide_table("pairs-table", pairs))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn correlations_read_as_words() {
+        assert_eq!(correlation_words(0.85), "move very closely together");
+        assert_eq!(
+            correlation_words(-0.45),
+            "move somewhat in opposite directions"
+        );
+        assert_eq!(correlation_words(0.1), "move independently of each other");
+    }
+
+    #[test]
+    fn an_equal_mix_of_unrelated_holdings_cuts_the_swing() {
+        // Two holdings, 20% swing each, unrelated: the mix swings 20%/√2.
+        let (mix, alone, cut) = equal_mix(&[vec![0.04, 0.0], vec![0.0, 0.04]]).unwrap();
+        assert!((alone - 0.2).abs() < 1e-12);
+        assert!((mix - 0.2 / 2f64.sqrt()).abs() < 1e-12);
+        assert!(cut > 0.29 && cut < 0.3);
+        assert!(equal_mix(&[vec![0.04]]).is_none());
+    }
+}

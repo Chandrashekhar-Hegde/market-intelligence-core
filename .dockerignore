@@ -2,10 +2,7 @@
 .github
 target
 apps/desktop/target
-apps/web/dist
-apps/web/node_modules
-apps/web/test-results
-apps/web/playwright-report
+tests/browser/node_modules
 coverage
 lcov.info
 .env

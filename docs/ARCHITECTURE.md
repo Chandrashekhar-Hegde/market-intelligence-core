@@ -37,8 +37,7 @@ flowchart LR
     Hub --> SSE["gm-api /api/v1/stream (SSE)"]
     API -->|"prices in, report out"| Engine["gm-domain::analysis (pure)\ndistribution · predictability · volatility\nmontecarlo · risk · validation"]
     API --> Quality["gm-domain::quality (pure)"]
-    API --> Web["apps/web Markets + Analysis panels"]
-    SSE --> Web
+    API --> App["apps/desktop: the GPUI app\n(native on the desktop, WebAssembly at /)"]
 ```
 
 - **Providers fetch, the domain computes.** `analyze_instrument` in `gm-api/src/lib.rs` fetches the

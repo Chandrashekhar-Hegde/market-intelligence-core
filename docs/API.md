@@ -54,7 +54,10 @@ endpoints). Responses are cached in-process for 60 s (`5d`/`1mo`) or 15 min.
   the data-quality report: OHLC consistency, non-positive prices, zero-volume days,
   missing days versus NIFTY's trading days (INR listings only), staleness, and
   return outliers above a robust z of 8.
-- `GET /api/v1/quote?symbol=` returns `{quote, source, fetched_at, delayed: true}`.
+- `GET /api/v1/quote?symbol=` returns `{quote, source, fetched_at, delayed: true, close_range}`.
+  `close_range` is `[low, high]` while the session runs: where today's close is likely to land
+  (9 in 10), from the price now, a year of open-to-close moves and the share of the session gone
+  (`analysis/close_range.rs`); `null` otherwise.
   `quote.market_open` is true only during the regular session; it uses Yahoo's trading
   period, so it is also false on exchange holidays.
   It also carries Yahoo's `change`, `change_pct` and `day_volume` for the latest session.
@@ -302,3 +305,9 @@ The smoke script checks `/health`, `/ready`, `/version`, `/openapi.json`, the
 payment test-mode order and signature flow, signed webhook verification, that `/decide`
 answers 410, intraday bars, and news (a GDELT 503 is tolerated). API unit tests also cover `/events`,
 `/events/{event_id}`, and payment bad-signature paths.
+
+## The web app
+
+`GET /` serves the GPUI app compiled to WebAssembly (`WEB_ASSETS_DIR`), behind the same access
+gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
+(`GM_CORS_ORIGINS=none`): the web app is same-origin and the desktop app is not a browser.

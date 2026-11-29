@@ -1,0 +1,12 @@
+{
+  "name": "gm-browser-smoke",
+  "private": true,
+  "description": "Loads the GPUI app's browser build and checks it starts: no page errors, a canvas, API calls.",
+  "type": "module",
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.61.1"
+  }
+}

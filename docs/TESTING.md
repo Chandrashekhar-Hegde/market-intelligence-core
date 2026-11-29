@@ -8,8 +8,8 @@ runtime paths work locally.
 ```bash
 git config core.hooksPath .githooks   # once per clone: enables the pre-push hook
 scripts/check.sh                      # what the hook runs; same checks as CI minus Docker
-scripts/check.sh --fast               # skip Playwright while iterating
-scripts/check.sh --live               # also hit real Yahoo (run before a deploy)
+scripts/check.sh --fast               # skip the web app's browser smoke while iterating
+scripts/check.sh --live               # also hit real Yahoo and OpenFIGI (run before a deploy)
 ```
 
 `scripts/check.sh` runs, and stops at the first failure:
@@ -20,17 +20,17 @@ scripts/check.sh --live               # also hit real Yahoo (run before a deploy
 | Rust lint | `cargo clippy --workspace --all-targets --all-features -- -D warnings` |
 | Rust tests | `cargo test --workspace --all-features` |
 | Dependency audit | `cargo audit --deny warnings` (skipped if not installed; CI always runs it) |
-| Web lint | `npm run lint` (oxlint with react, react-hooks, jsx-a11y, typescript, vitest rules; warnings fail) |
-| Web types + build | `npm run build` (`tsc -b && vite build`) |
-| Web unit tests | `npm run test` (Vitest + Testing Library) |
-| Browser tests | `npx playwright test` (desktop + mobile Chrome, axe accessibility, p95 budget) |
+| The app (macOS) | `cd apps/desktop`: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (GPUI UI tests and logic) |
+| The app for the browser | `cargo +nightly-2026-10-31 check --lib --target wasm32-unknown-unknown` (warnings fail) |
+| Web app smoke | `scripts/build_web.sh`, serve it, `tests/browser/smoke.mjs` in Chromium and WebKit (skipped without the web toolchain or with `--fast`) |
 
-Browser tests mock `/api/v1/*` (`tests/e2e/marketMocks.ts`), so they never depend on Yahoo.
+The React site and its Vitest, Playwright and axe suites were retired on 29 Nov 2026 (#171): the
+web app is the GPUI app compiled to WebAssembly. Its UI tests run headless GPUI windows with real
+clicks; the browser smoke checks the wasm build starts (no page errors, a canvas, API calls).
 Real-network checks are opt-in:
 
-- `cargo test --workspace -- --ignored live` hits Yahoo chart, search and the streamer.
-  Set `LIVE_STREAM_SYMBOL=RELIANCE.NS` in NSE hours (09:15–15:30 IST) to measure NSE lag.
-- `npm run test:e2e:live` (`@live` specs) drives the UI against a local API on real data.
+- `cargo test --workspace -- --ignored live` hits Yahoo chart, search and the streamer, and
+  OpenFIGI. Set `LIVE_STREAM_SYMBOL=RELIANCE.NS` in NSE hours (09:15–15:30 IST) to measure NSE lag.
 
 ### What the market-data tests cover
 
@@ -74,23 +74,14 @@ The smoke test verifies:
 ## Browser Smoke Test
 
 ```bash
-make web-e2e
+make web && WEB_ASSETS_DIR=target/web make run-api     # in one terminal
+make browser-smoke                                     # in another
 ```
 
-This starts the Rust API without persistence, starts the Vite app with
-`VITE_API_BASE_URL` pointed at that API, filters the Event Inbox fixture feed,
-checks selected event detail metadata, submits the Decision Workbench fixture,
-runs the visible payment test-mode verification flow, and checks that the
-evidence, risk gates, replay metadata, similar-event history, and missing-fact
-state render in Chromium.
-
-The browser suite also runs:
-
-- desktop and mobile projects for responsive coverage
-- primary-screen accessibility scan for WCAG 2.x A/AA serious and critical
-  violations
-- UI decision-flow p95 performance check; default budget:
-  `UI_DECISION_P95_MAX_MS=2500`
+`tests/browser/smoke.mjs` loads the web app in Chromium (WebGL2 through SwiftShader, since
+headless Chrome has no GPU) and WebKit. It fails on any page error, a loader that reports a failed
+start, no canvas, or no API calls, and saves a screenshot per browser when given a folder. CI runs
+it on the Docker image after building it.
 
 ## Performance Gates
 
@@ -101,7 +92,6 @@ make perf-check
 This runs:
 
 - `cargo test -p gm-domain --test decision_perf --all-features`
-- `npm run test:e2e --prefix apps/web -- --grep p95`
 
 The Rust decision-path check measures score plus decision generation over a
 deterministic fixture. Default budget: `DECISION_P95_MAX_MICROS=25000`.

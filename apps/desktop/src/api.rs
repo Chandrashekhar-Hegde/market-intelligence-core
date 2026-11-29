@@ -229,12 +229,16 @@ pub fn from_disk<T, F: std::future::Future<Output = Result<T, String>>>(
         .map(|v| (v, format!("{:02}:{:02}", ist / 3600, ist % 3600 / 60)))
 }
 
-fn enc(symbol: &str) -> String {
-    symbol
-        .replace('^', "%5E")
-        .replace('=', "%3D")
-        .replace('&', "%26")
-        .replace(' ', "%20")
+/// Percent-encodes a query value (symbols, names typed into search).
+fn enc(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 #[derive(Clone, Deserialize)]
@@ -257,6 +261,10 @@ pub struct Instrument {
     pub scoreboard: Vec<Claim>,
     pub findings: Vec<String>,
     pub bars: Vec<Bar>,
+    /// The whole /analyze answer, for "every number behind it".
+    pub analysis: Value,
+    /// The data-quality report on the price history.
+    pub quality: Value,
 }
 
 /// A typed name ("reliance") or a symbol ("RELIANCE.NS", "^NSEI") to a symbol.
@@ -299,6 +307,8 @@ pub async fn instrument(symbol: &str, range: &str, fd: f64) -> Result<Instrument
         findings: serde_json::from_value(a["report"]["findings"].clone()).unwrap_or_default(),
         bars: serde_json::from_value(bars["chart"]["bars"].clone())
             .map_err(|e| format!("bars: {e}"))?,
+        quality: bars["quality"].clone(),
+        analysis: a,
     })
 }
 
@@ -504,6 +514,106 @@ pub async fn futures(symbol: &str, price: f64, days: usize) -> Result<Futures, S
         drift_from: v["drift_from"].as_str().unwrap_or("own history").into(),
         projection,
     })
+}
+
+/// The latest trade: its price, when, and whether the market is open now.
+#[derive(Clone, Deserialize)]
+pub struct Quote {
+    pub last_price: f64,
+    pub change_pct: Option<f64>,
+    pub last_trade_at: Option<String>,
+    #[serde(default)]
+    pub market_open: bool,
+    /// While the session runs: where today's close is likely to land (9 in 10).
+    #[serde(skip)]
+    pub close_range: Option<[f64; 2]>,
+}
+
+pub async fn quote(symbol: &str) -> Result<Quote, String> {
+    let v = get(&format!("/api/v1/quote?symbol={}", enc(symbol))).await?;
+    let mut q: Quote =
+        serde_json::from_value(v["quote"].clone()).map_err(|e| format!("quote: {e}"))?;
+    q.close_range = serde_json::from_value(v["close_range"].clone())
+        .ok()
+        .flatten();
+    Ok(q)
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Hit {
+    pub symbol: String,
+    pub name: String,
+    pub exchange: String,
+    pub country: String,
+    pub quote_type: String,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Market {
+    pub country: String,
+    pub exchange: String,
+    pub count: usize,
+}
+
+/// Search results across exchanges, with the markets they came from (for filters) and which
+/// source answered (Yahoo, or the backups when Yahoo found nothing).
+#[derive(Clone, Deserialize)]
+pub struct Found {
+    pub results: Vec<Hit>,
+    pub markets: Vec<Market>,
+    #[serde(default)]
+    pub sources: Vec<String>,
+}
+
+pub async fn search(q: &str, exchange: Option<&str>) -> Result<Found, String> {
+    let filter = exchange.map_or(String::new(), |e| format!("&exchange={}", enc(e)));
+    serde_json::from_value(get(&format!("/api/v1/instruments/search?q={}{filter}", enc(q))).await?)
+        .map_err(|e| format!("search: {e}"))
+}
+
+/// Two to ten instruments side by side on their common days.
+#[derive(Clone)]
+pub struct Compared {
+    pub comparison: gm_domain::analysis::multi::Comparison,
+    /// Display names by symbol.
+    pub names: Vec<(String, String)>,
+    pub notes: Vec<String>,
+}
+
+pub async fn compare(symbols: &[String], range: &str) -> Result<Compared, String> {
+    let list: Vec<String> = symbols.iter().map(|s| enc(s)).collect();
+    let v = get(&format!(
+        "/api/v1/compare?symbols={}&range={range}",
+        list.join(",")
+    ))
+    .await?;
+    let comparison =
+        serde_json::from_value(v["comparison"].clone()).map_err(|e| format!("compare: {e}"))?;
+    let names = v["instruments"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|i| {
+                    let s = i["symbol"].as_str()?;
+                    Some((s.to_string(), i["name"].as_str().unwrap_or(s).to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let notes = serde_json::from_value(v["notes"].clone()).unwrap_or_default();
+    Ok(Compared {
+        comparison,
+        names,
+        notes,
+    })
+}
+
+/// One instrument's call for a comparison table: its plain headline action.
+pub async fn action(symbol: &str) -> Result<Action, String> {
+    let a = get(&format!("/api/v1/analyze?symbol={}&range=10y", enc(symbol))).await?;
+    let plain: Plain =
+        serde_json::from_value(a["plain"].clone()).map_err(|e| format!("plain: {e}"))?;
+    Ok(plain.action)
 }
 
 #[cfg(test)]

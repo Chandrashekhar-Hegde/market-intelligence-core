@@ -21,6 +21,8 @@ use gpui_kit::{
 use crate::{api, chart::PriceChart, fmt};
 
 const AMOUNT: f64 = 10_000.0;
+/// How often the price is checked while the market is open.
+const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(10);
 
 enum Load {
     Loading(String),
@@ -40,7 +42,14 @@ pub struct InstrumentView {
     /// Set while showing the last copy from disk: its time.
     stale: Option<String>,
     show_maths: bool,
+    /// The latest trade for the instrument shown, refreshed while its market is open.
+    live: Option<(String, api::Quote)>,
+    /// Search results to pick from, and the exchange they are filtered to.
+    found: Option<Result<api::Found, String>>,
+    filter: Option<String>,
     _task: Option<Task<()>>,
+    _search: Option<Task<()>>,
+    _poll: Task<()>,
 }
 
 impl InstrumentView {
@@ -52,7 +61,7 @@ impl InstrumentView {
         cx.subscribe_in(&search, window, |this, state, event: &InputEvent, _, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 let text = state.read(cx).value().to_string();
-                this.load(text, cx);
+                this.find(text, None, cx);
             }
         })
         .detach();
@@ -70,13 +79,76 @@ impl InstrumentView {
             state: Load::Loading(symbol.clone()),
             stale: None,
             show_maths: std::env::var("GM_DESKTOP_MATHS").is_ok(),
+            live: None,
+            found: None,
+            filter: None,
             _task: None,
+            _search: None,
+            _poll: cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(LIVE_POLL).await;
+                    let Ok(symbol) = this.update(cx, |v, _| v.wants_quote()) else {
+                        break;
+                    };
+                    let Some(symbol) = symbol else { continue };
+                    if let Ok(q) = api::quote(&symbol).await {
+                        let _ = this.update(cx, |v, cx| {
+                            v.live = Some((symbol, q));
+                            cx.notify();
+                        });
+                    }
+                }
+            }),
         };
         view.load(symbol, cx);
         view
     }
 
+    /// The symbol whose price to check now: the one shown, unless its market is known closed.
+    fn wants_quote(&self) -> Option<String> {
+        let Load::Ready(i) = &self.state else {
+            return None;
+        };
+        match &self.live {
+            Some((s, q)) if *s == i.symbol && !q.market_open => None,
+            _ => Some(i.symbol.clone()),
+        }
+    }
+
+    /// A typed symbol opens at once; a name shows the matches to pick from (one match opens).
+    fn find(&mut self, text: String, exchange: Option<String>, cx: &mut Context<Self>) {
+        let t = text.trim().to_string();
+        if t.is_empty() {
+            return;
+        }
+        if exchange.is_none()
+            && (t.contains(['.', '^', '='])
+                || t.chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()))
+        {
+            self.found = None;
+            return self.load(t, cx);
+        }
+        self.filter = exchange.clone();
+        self._search = Some(cx.spawn(async move |this, cx| {
+            let result = api::search(&t, exchange.as_deref()).await;
+            this.update(cx, |v, cx| {
+                match &result {
+                    Ok(f) if f.results.len() == 1 && v.filter.is_none() => {
+                        let s = f.results[0].symbol.clone();
+                        v.found = None;
+                        v.load(s, cx);
+                    }
+                    _ => v.found = Some(result),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     pub fn load(&mut self, text: String, cx: &mut Context<Self>) {
+        self.found = None;
         self.state = Load::Loading(text.clone());
         self.stale = None;
         // The last copy at once, if this instrument was opened before.
@@ -142,6 +214,114 @@ impl InstrumentView {
                 cx.notify();
             }))
     }
+}
+
+impl InstrumentView {
+    /// Matches to pick from, with a chip per exchange they came from.
+    fn results(&self, found: &Result<api::Found, String>, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let t = cx.theme();
+        let (muted, danger, hover) = (t.muted_foreground, t.danger, t.list_hover);
+        let f = match found {
+            Err(e) => {
+                return div()
+                    .mt_2()
+                    .text_color(danger)
+                    .child(SharedString::from(e.clone()));
+            }
+            Ok(f) if f.results.is_empty() => {
+                return div()
+                    .mt_2()
+                    .text_color(muted)
+                    .child("Nothing found. Try a symbol (RELIANCE.NS) or another spelling.");
+            }
+            Ok(f) => f,
+        };
+        let q = self.search.read(cx).value().to_string();
+        let chips = h_flex().flex_wrap().gap_1().children(
+            std::iter::once(("All".to_string(), None))
+                .chain(f.markets.iter().map(|m| {
+                    (
+                        format!("{} · {} ({})", m.exchange, m.country, m.count),
+                        Some(m.exchange.clone()),
+                    )
+                }))
+                .enumerate()
+                .map(|(ix, (label, ex))| {
+                    let q = q.clone();
+                    Button::new(("market", ix))
+                        .label(label)
+                        .ghost()
+                        .compact()
+                        .selected(self.filter == ex)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.find(q.clone(), ex.clone(), cx)),
+                        )
+                }),
+        );
+        let rows = f.results.iter().enumerate().map(|(ix, h)| {
+            let symbol = h.symbol.clone();
+            h_flex()
+                .id(("hit", ix))
+                .gap_3()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|s| s.bg(hover))
+                .on_click(cx.listener(move |this, _, _, cx| this.load(symbol.clone(), cx)))
+                .child(
+                    div()
+                        .w(crate::tokens::COL_LABEL)
+                        .flex_none()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(h.symbol.clone()),
+                )
+                .child(div().flex_1().min_w_0().child(h.name.clone()))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(format!("{} · {} · {}", h.exchange, h.country, h.quote_type)),
+                )
+        });
+        let source = (f.sources.first().map(String::as_str) != Some("Yahoo")
+            && !f.sources.is_empty())
+        .then(|| {
+            format!(
+                "Yahoo found nothing; these came from {}.",
+                f.sources.join(" and ")
+            )
+        });
+        v_flex()
+            .mt_2()
+            .gap_1()
+            .child(chips)
+            .children(source.map(|s| div().text_xs().text_color(muted).child(s)))
+            .children(rows)
+    }
+}
+
+/// What the data checks found on the price history, in a line or a short list.
+fn quality_note(q: &serde_json::Value, cx: &App) -> gpui_kit::Div {
+    let t = cx.theme();
+    let warnings: Vec<String> = q["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| w.as_str().map(str::to_string))
+        .collect();
+    if q["passed"].as_bool() == Some(true) && warnings.is_empty() {
+        return div().mt_1().text_xs().text_color(t.muted_foreground).child(format!(
+            "Data checks passed: {} days from {} to {}, no impossible prices, gaps or stale data.",
+            q["n_bars"], q["first_date"].as_str().unwrap_or("?"), q["last_date"].as_str().unwrap_or("?")
+        ));
+    }
+    v_flex()
+        .mt_1()
+        .text_xs()
+        .text_color(t.warning)
+        .child("Data checks found:")
+        .children(warnings.into_iter().map(|w| div().child(format!("• {w}"))))
 }
 
 fn sessions(range: &str) -> usize {
@@ -335,10 +515,33 @@ impl Render for InstrumentView {
                     crate::ready(window, cx, "instrument");
                 }
                 let p = &i.plain;
-                let change = i
-                    .change_pct
+                let live = self
+                    .live
+                    .as_ref()
+                    .filter(|(s, _)| *s == i.symbol)
+                    .map(|(_, q)| q);
+                let price = live.map_or(i.price, |q| q.last_price);
+                let change = live
+                    .and_then(|q| q.change_pct)
+                    .or(i.change_pct)
                     .map(|c| fmt::pct(c / 100.0))
                     .unwrap_or_default();
+                let when = live.map(|q| {
+                    format!(
+                        "{} · last trade {}{}",
+                        if q.market_open {
+                            "Market open, checked every 10 s"
+                        } else {
+                            "Market closed"
+                        },
+                        q.last_trade_at.as_deref().map(fmt::ist).unwrap_or_default(),
+                        q.close_range.map_or(String::new(), |[lo, hi]| format!(
+                            " · today's close: 9 in 10 between {} and {}",
+                            fmt::price(lo),
+                            fmt::price(hi)
+                        ))
+                    )
+                });
                 let mut body = v_flex()
                     .child(
                         h_flex()
@@ -354,11 +557,12 @@ impl Render for InstrumentView {
                             .child(div().text_color(muted).child(i.symbol.clone()))
                             .child(div().text_2xl().child(format!(
                                 "{} {}",
-                                fmt::price(i.price),
+                                fmt::price(price),
                                 i.currency
                             )))
                             .child(div().text_color(muted).child(change)),
                     )
+                    .children(when.map(|w| div().text_xs().text_color(muted).child(w)))
                     .child(
                         h_flex()
                             .mt_4()
@@ -456,7 +660,8 @@ impl Render for InstrumentView {
                 }
                 body = body
                     .child(heading("Price history"))
-                    .child(self.chart.clone());
+                    .child(self.chart.clone())
+                    .child(quality_note(&i.quality, cx));
                 // GM_DESKTOP_SECTION=futures starts at the futures chart.
                 if section.as_deref() == Ok("futures") {
                     body = v_flex();
@@ -479,6 +684,10 @@ impl Render for InstrumentView {
                 }
                 if let Some(h) = &p.how {
                     body = body.child(div().mt_1().text_sm().text_color(muted).child(h.clone()));
+                }
+                // GM_DESKTOP_SECTION=maths starts at "Is the maths real?".
+                if section.as_deref() == Ok("maths") {
+                    body = v_flex();
                 }
                 let real = i
                     .scoreboard
@@ -546,7 +755,14 @@ impl Render for InstrumentView {
                                     .text_sm()
                                     .child(format!("{}: {}. {}", a.question, a.verdict, a.why))
                             }))
-                            .children(i.findings.iter().map(|f| div().text_sm().child(f.clone()))),
+                            .children(i.findings.iter().map(|f| div().text_sm().child(f.clone())))
+                            .child(
+                                div()
+                                    .mt_3()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("Every number behind it"),
+                            )
+                            .child(crate::numbers::view(&i.analysis, cx)),
                     )
                 })
             }
@@ -562,9 +778,11 @@ impl Render for InstrumentView {
                     format!("Showing the copy from {at} IST · refreshing…")
                 })
         });
+        let results = self.found.as_ref().map(|f| self.results(f, cx));
         v_flex()
             .max_w(crate::tokens::PAGE_MAX)
             .child(top)
+            .children(results)
             .children(stale)
             .child(body)
     }
