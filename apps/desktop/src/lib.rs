@@ -12,34 +12,34 @@ mod plan;
 mod settings;
 mod shell;
 mod today;
+mod tokens;
 
-use gpui_kit::component::ActiveTheme;
 use gpui_kit::{
     AppContext as _, Bounds, FontWeight, ParentElement as _, Styled as _, Window, WindowBounds,
-    WindowOptions, div, px, size,
+    WindowOptions, div, size,
 };
 
 use gm_domain::analysis::plain::Action;
 
 /// A coloured label for an action.
 pub fn action_chip(action: Action, cx: &gpui_kit::App) -> gpui_kit::Div {
-    let t = cx.theme();
-    let (bg, label) = match action {
-        Action::Buy => (t.green, "Buy"),
-        Action::Sip => (t.green, "SIP"),
-        Action::Keep => (t.green, "Keep"),
-        Action::Sell => (t.red, "Sell"),
-        Action::Trim => (t.yellow, "Trim"),
-        Action::IndexInstead => (t.blue, "Index fund"),
-        Action::Fd => (t.muted_foreground, "FD as good"),
-        Action::Watch => (t.muted_foreground, "Watch"),
+    let (bg, fg) = tokens::action_colors(action, cx);
+    let label = match action {
+        Action::Buy => "Buy",
+        Action::Sip => "SIP",
+        Action::Keep => "Keep",
+        Action::Sell => "Sell",
+        Action::Trim => "Trim",
+        Action::IndexInstead => "Index fund",
+        Action::Fd => "FD as good",
+        Action::Watch => "Watch",
     };
     div()
         .px_2()
         .py_0p5()
         .rounded_md()
         .bg(bg)
-        .text_color(gpui_kit::white())
+        .text_color(fg)
         .text_xs()
         .font_weight(FontWeight::BOLD)
         .child(label)
@@ -92,8 +92,8 @@ fn open_main(cx: &mut gpui_kit::App) {
     let height = std::env::var("GM_DESKTOP_HEIGHT")
         .ok()
         .and_then(|h| h.parse().ok())
-        .unwrap_or(900.0);
-    let bounds = Bounds::centered(None, size(px(1360.), px(height)), cx);
+        .unwrap_or(tokens::WINDOW_H);
+    let bounds = Bounds::centered(None, size(tokens::WINDOW_W, height.into()), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         ..gpui_kit::component::TitleBar::window_options()
