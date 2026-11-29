@@ -67,6 +67,10 @@ async fn main() -> anyhow::Result<()> {
         llm: gm_integrations::llm::LlmConfig::from_env(),
         data_dir: args.data_dir,
         warm_today: true,
+        openfigi_url: Some(
+            std::env::var("GM_OPENFIGI_URL")
+                .unwrap_or_else(|_| gm_integrations::openfigi::BASE.to_string()),
+        ),
         ..ApiConfig::default()
     })
     .await?;

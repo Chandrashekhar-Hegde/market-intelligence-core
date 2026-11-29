@@ -246,6 +246,13 @@ The fixed seed 42 is gone: the seed now comes from the symbol, last close and pr
 API test turned out to depend on luck: its stub history had only two day moves, so the typical
 result was a coin flip that the old seed happened to win. It now uses a spread of moves.
 
+## 29 Nov: search backups
+
+On 29 Nov production search for "reliance" came back empty for several minutes while Yahoo
+answered the same query from a laptop. Search now falls back to NSE's own listings and to
+OpenFIGI (Bloomberg's free symbology service). Google Finance was considered and left out: it has
+no API and its terms don't allow scraping.
+
 ## 29 Nov: one app, React retired
 
 The owner asked to drop the React site, which had stood still while the desktop app grew, and to

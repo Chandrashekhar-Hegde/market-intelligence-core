@@ -145,6 +145,8 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `DAILY_LIMIT_BACKOFF` (`llm.rs`) | 30 min | Judgement | After a "requests per day" refusal, ask again twice an hour instead of on every batch |
 | `FUTURES_MAX_DAYS`, `CHART_POINTS` (`gm-api` `lib.rs`) | 1,250 sessions, 250 points | Product; engineering | The futures chart reaches five years; a drawn fan needs no more points than a chart has pixels to spare |
 | Planner seed (`plan.rs`) | from the data | Convention | Period, picks, last shared trading day and amount (`data_seed`): a fresh draw each day, the same answer within one |
+| `NSE_MATCHES` (`lib.rs`), `MAX_HITS` (`openfigi.rs`) | 15, 25 | Product | How many listings a backup search returns |
+| OpenFIGI exchange codes (`openfigi.rs`) | IS→.NS, IB→.BO, US, LN→.L, JT→.T, HK→.HK, … | Market fact | Bloomberg's exchange codes for the exchanges the app charts, mapped to Yahoo suffixes |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |
 | Fixed-deposit default | 7% | Market fact | `DEPOSIT_RATE` (the `/analyze` default for `fd`): a typical big-bank 1–3 year FD (Nov 2026) |
 | LRS limit, TCS | $250,000 a year; 20% above ₹10 lakh (from 1 Apr 2026) | Market fact | Today page; from secondary sources (Business Today, INDmoney), check the latest notification |

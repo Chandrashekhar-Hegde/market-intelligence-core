@@ -67,6 +67,9 @@ pub struct ApiConfig {
     pub data_dir: Option<PathBuf>,
     /// Keep the daily list warm in the background (on in the server, off in tests).
     pub warm_today: bool,
+    /// OpenFIGI, the search backup when Yahoo finds nothing (on in the server; off in tests
+    /// unless a test points it at a stub).
+    pub openfigi_url: Option<String>,
 }
 
 impl Default for ApiConfig {
@@ -88,6 +91,7 @@ impl Default for ApiConfig {
             llm: None,
             data_dir: None,
             warm_today: false,
+            openfigi_url: None,
         }
     }
 }
@@ -108,6 +112,7 @@ struct AppState {
     stream: YahooStream,
     gdelt: gm_integrations::gdelt::GdeltClient,
     news: gm_integrations::news::NewsClient,
+    openfigi: Option<gm_integrations::openfigi::OpenFigiClient>,
     llm: Option<gm_integrations::llm::LlmReader>,
     live_fits: Arc<std::sync::Mutex<std::collections::HashMap<String, Arc<LiveFit>>>>,
     recorder: Option<Arc<recorder::Recorder>>,
@@ -385,6 +390,10 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
             .yahoo_base_url
             .map(YahooClient::new)
             .unwrap_or_default(),
+        openfigi: config
+            .openfigi_url
+            .clone()
+            .map(gm_integrations::openfigi::OpenFigiClient::new),
         stream: config
             .yahoo_stream_url
             .map(YahooStream::new)
@@ -664,11 +673,7 @@ async fn search_instruments(
     let india_ok = wants(&query.country, "India");
     // Yahoo ranks by region; India first unless the user asked for another market.
     let region = if india_ok { "IN" } else { "US" };
-    let mut hits = state
-        .yahoo
-        .search(&query.q, region)
-        .await
-        .map_err(ApiError::provider)?;
+    let (mut hits, sources) = search_with_backups(&state, &query.q, region).await?;
 
     // Yahoo's search rarely returns BSE listings, and a typed ticker may not be "found" by
     // name. Both are resolved through the (cached) quote endpoint and kept only if they exist.
@@ -730,8 +735,93 @@ async fn search_instruments(
     let rank = |h: &SearchHit| first_seen.iter().position(|b| *b == base(&h.symbol));
     hits.sort_by_key(|h| (h.country != "India", rank(h)));
     Ok(Json(
-        serde_json::json!({ "results": hits, "markets": markets }),
+        serde_json::json!({ "results": hits, "markets": markets, "sources": sources }),
     ))
+}
+
+/// Yahoo's search, and when it finds nothing (it sometimes answers cloud servers with an empty
+/// list), NSE's own listings from the daily files and then OpenFIGI. Says which answered.
+/// A Yahoo error is returned only when the backups find nothing either.
+async fn search_with_backups(
+    state: &AppState,
+    q: &str,
+    region: &str,
+) -> Result<(Vec<gm_integrations::yahoo::SearchHit>, Vec<&'static str>), ApiError> {
+    let yahoo = state.yahoo.search(q, region).await;
+    match &yahoo {
+        Ok(hits) if !hits.is_empty() => return Ok((hits.clone(), vec!["Yahoo"])),
+        Ok(_) => tracing::warn!(q, "Yahoo search found nothing; trying the backups"),
+        Err(error) => tracing::warn!(%error, q, "Yahoo search failed; trying the backups"),
+    }
+    let mut hits = nse_listings(state, q);
+    let mut sources = Vec::new();
+    if !hits.is_empty() {
+        sources.push("NSE daily file");
+    }
+    if let Some(figi) = &state.openfigi {
+        match figi.search(q).await {
+            Ok(found) => {
+                let before = hits.len();
+                for h in found {
+                    if !hits.iter().any(|x| x.symbol == h.symbol) {
+                        hits.push(h);
+                    }
+                }
+                if hits.len() > before {
+                    sources.push("OpenFIGI (Bloomberg)");
+                }
+            }
+            Err(error) => tracing::warn!(%error, q, "OpenFIGI search failed"),
+        }
+    }
+    match yahoo {
+        Err(e) if hits.is_empty() => Err(ApiError::provider(e)),
+        _ => Ok((hits, sources)),
+    }
+}
+
+/// How many NSE listings a backup search returns: an exact symbol first, then symbols that
+/// start with the text, then names that contain it.
+const NSE_MATCHES: usize = 15;
+
+fn nse_listings(state: &AppState, q: &str) -> Vec<gm_integrations::yahoo::SearchHit> {
+    let wanted = q.trim().to_uppercase();
+    let wanted = wanted.strip_suffix(".NS").unwrap_or(&wanted);
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let guard = state.exchange.read().expect("exchange lock");
+    let (store, screened) = &*guard;
+    let etf = |s: &str| screened.iter().any(|x| x.symbol == s && x.etf);
+    let mut found: Vec<(u8, &String)> = store
+        .series
+        .keys()
+        .filter_map(|s| {
+            let name = store.names.get(s).map(|n| n.to_uppercase());
+            let rank = if s == wanted {
+                0
+            } else if s.starts_with(wanted) {
+                1
+            } else if name.is_some_and(|n| n.contains(wanted)) {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, s))
+        })
+        .collect();
+    found.sort();
+    found
+        .into_iter()
+        .take(NSE_MATCHES)
+        .map(|(_, s)| gm_integrations::yahoo::SearchHit {
+            symbol: format!("{s}.NS"),
+            name: store.names.get(s).cloned().unwrap_or_else(|| s.clone()),
+            exchange: "NSE".into(),
+            country: "India".into(),
+            quote_type: if etf(s) { "ETF" } else { "EQUITY" }.into(),
+        })
+        .collect()
 }
 
 async fn bars(
@@ -3720,6 +3810,10 @@ mod tests {
             match (fail, params.get("q").map(String::as_str)) {
                 (true, _) => (StatusCode::INTERNAL_SERVER_ERROR, String::new()),
                 (false, Some("reliance")) => (StatusCode::OK, SEARCH_RELIANCE.to_string()),
+                // What Yahoo sometimes answers a cloud server: a valid, empty list.
+                (false, Some("reliance industries")) => {
+                    (StatusCode::OK, r#"{"quotes":[]}"#.to_string())
+                }
                 _ => (StatusCode::OK, SEARCH.to_string()),
             }
         };
@@ -4238,6 +4332,64 @@ mod tests {
             1,
             "the spent key is asked once, then skipped"
         );
+    }
+
+    #[tokio::test]
+    async fn an_empty_yahoo_search_falls_back_to_nse_listings_and_openfigi() {
+        let dir = std::env::temp_dir().join(format!("gm-search-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = serde_json::json!({
+            "days": ["2026-11-27"], "holidays": [],
+            "series": { "RELIANCE": [[0, 1382.6, 0.001, 1e9]], "TCS": [[0, 3100.0, 0.0, 1e9]] },
+            "names": { "RELIANCE": "RELIANCE INDUSTRIES LTD", "TCS": "TATA CONSULTANCY SERVICES LTD" },
+        });
+        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
+        // OpenFIGI stub: Reliance again (dropped as a duplicate) and a US listing.
+        let figi = Router::new().route(
+            "/v3/search",
+            axum::routing::post(|| async {
+                r#"{"data":[
+                    {"ticker":"RELIANCE","name":"RELIANCE INDUSTRIES LIMITED","exchCode":"IS","securityType":"Common Stock"},
+                    {"ticker":"RIGL","name":"RELIANCE INDUSTRIES (US LISTING)","exchCode":"US","securityType":"Common Stock"}
+                ]}"#
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let figi_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, figi).await.unwrap() });
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some(yahoo_stub(false).await),
+            data_dir: Some(dir.clone()),
+            openfigi_url: Some(figi_url),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, body) = get_json(
+            app.clone(),
+            "/api/v1/instruments/search?q=reliance%20industries",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let symbols: Vec<&str> = body["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["symbol"].as_str().unwrap())
+            .collect();
+        assert!(symbols.contains(&"RELIANCE.NS"), "{symbols:?}");
+        assert!(symbols.contains(&"RIGL"), "{symbols:?}");
+        assert!(!symbols.contains(&"TCS.NS"), "{symbols:?}");
+        assert_eq!(symbols.iter().filter(|s| **s == "RELIANCE.NS").count(), 1);
+        assert_eq!(
+            body["sources"],
+            serde_json::json!(["NSE daily file", "OpenFIGI (Bloomberg)"])
+        );
+        // When Yahoo answers, it alone answers.
+        let (_, body) = get_json(app, "/api/v1/instruments/search?q=reliance").await;
+        assert_eq!(body["sources"], serde_json::json!(["Yahoo"]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// After a restart the last brief is served from the data volume at once, without a rescan.

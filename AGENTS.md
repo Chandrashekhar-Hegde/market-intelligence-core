@@ -231,6 +231,9 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 - **Yahoo is unofficial.** It can rate-limit or block. The fallbacks are NSE bhavcopy for
   end-of-day data (#45) and a broker feed for licensed live ticks (#68, which needs the owner's
   account). The NSE website JSON API is off-limits: its terms forbid automated access.
+- **Yahoo search can come back empty from cloud IPs.** Search then falls back to NSE's
+  listings and OpenFIGI (`search_with_backups`; the response's `sources` says which answered).
+  Tests keep OpenFIGI off unless they point `openfigi_url` at a stub.
 - **Yahoo can send odd bodies from cloud IPs.** Never default a missing upstream field to
   "empty". Surface it as an error carrying the body (see the search incident in `docs/HISTORY.md`).
   If production search or bars look empty, check `railway logs --service gm-api` for warnings.
