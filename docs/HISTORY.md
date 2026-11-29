@@ -299,3 +299,16 @@ The Instrument screen used to open straight on NIFTY 50. It now opens on a home 
 - the instruments opened last;
 - the day's headlines.
 
+## 29 Nov: profit goals
+
+The owner pointed out that every screen asked only how much you could stand to lose. Now each one
+also asks how much you want to make:
+- **Instrument:** the odds of a profit goal per period, from the stock's own past stretches,
+  including whether the goal or the loss limit came first.
+- **Plan:** picks the choice most likely to reach the goal.
+
+When the goal is out of reach within the limit, the plan says so and says what a bigger loss would
+buy. For ₹300 in a month on ₹10,000 with a ₹500 limit, only the overnight fund stays within the
+limit, and it makes ₹46. The momentum lean made ₹300 in 47 of 100 futures, but its worst 5 in 100
+averaged a ₹2,690 loss.
+

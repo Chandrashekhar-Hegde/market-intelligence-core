@@ -34,6 +34,8 @@ pub struct PlanQuery {
     max_loss: Option<f64>,
     /// Your own NSE symbols, comma-separated (e.g. RELIANCE,ITC).
     picks: Option<String>,
+    /// The profit you want, ₹ after costs: the pick is then the choice most likely to reach it.
+    goal: Option<f64>,
 }
 
 pub async fn plan_route(
@@ -233,9 +235,10 @@ pub async fn plan_route(
         &common.last().copied().unwrap_or_default().to_string(),
         q.amount,
     );
+    let goal = q.goal.filter(|g| *g > 0.0);
     let result = tokio::task::spawn_blocking(move || {
         plan(
-            &holdings, &returns, &specs, q.amount, q.days, max_loss, seed,
+            &holdings, &returns, &specs, q.amount, q.days, max_loss, goal, seed,
         )
     })
     .await
@@ -243,7 +246,7 @@ pub async fn plan_route(
     Ok(Json(serde_json::json!({
         "plan": result,
         "history_days": common.len(),
-        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. The pick: the best typical result among choices whose average loss in the worst 5 of 100 futures stays within your limit.",
+        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. The pick, among choices whose average loss in the worst 5 of 100 futures stays within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
     })))
 }
 

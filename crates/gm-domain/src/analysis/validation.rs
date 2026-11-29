@@ -69,6 +69,9 @@ pub struct ChanceCheck {
     /// Every percentile of the lowest point reached within each stretch (simple return from
     /// the start; 0 when it never dipped): how far it went against you before you sold.
     pub dip_percentiles: Vec<f64>,
+    /// Every percentile (0..=100) of the highest point reached on the way, as a simple return.
+    #[serde(default)]
+    pub peak_percentiles: Vec<f64>,
     /// Where the range comes from: "past stretches", or "jump-diffusion" (see
     /// `JUMP_DIFFUSION_FROM`).
     #[serde(default)]
@@ -153,6 +156,17 @@ pub fn chance_check(returns: &[f64], horizon: usize) -> Option<ChanceCheck> {
     let dip_percentiles: Vec<f64> = (0..=100)
         .map(|p| sorted_quantile(&dips, p as f64 / 100.0).exp_m1())
         .collect();
+    let mut peaks: Vec<f64> = (0..=returns.len() - horizon)
+        .map(|start| {
+            (1..=horizon)
+                .map(|k| cum[start + k] - cum[start])
+                .fold(0.0, f64::max)
+        })
+        .collect();
+    peaks.sort_by(f64::total_cmp);
+    let peak_percentiles: Vec<f64> = (0..=100)
+        .map(|p| sorted_quantile(&peaks, p as f64 / 100.0).exp_m1())
+        .collect();
     Some(ChanceCheck {
         horizon_days: horizon,
         range_held: held as f64 / forecasts.len() as f64,
@@ -161,6 +175,7 @@ pub fn chance_check(returns: &[f64], horizon: usize) -> Option<ChanceCheck> {
         n_stretches: all.len(),
         percentiles,
         dip_percentiles,
+        peak_percentiles,
         model: "past stretches".into(),
         n: forecasts.len(),
         mean_forecast: numeric::mean(&forecasts),

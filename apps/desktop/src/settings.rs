@@ -51,6 +51,8 @@ pub struct Prefs {
     /// are the user's own choices, not estimates: the planner works for any values.
     pub amount: f64,
     pub max_loss: f64,
+    /// The profit wanted (rupees after costs); 0 means no goal.
+    pub goal: f64,
     pub days: usize,
     pub sidebar_collapsed: bool,
     /// Instruments opened last, newest first (the Instrument home lists them).
@@ -66,6 +68,7 @@ impl Default for Prefs {
             server: String::new(),
             amount: 10_000.0,
             max_loss: 500.0,
+            goal: 0.0,
             days: 3,
             sidebar_collapsed: false,
             recent: Vec::new(),

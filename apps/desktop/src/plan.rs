@@ -32,6 +32,7 @@ pub(crate) const PERIODS: [(&str, usize); 7] = [
 pub struct PlanView {
     amount: Entity<InputState>,
     max_loss: Entity<InputState>,
+    goal: Entity<InputState>,
     picks: Entity<InputState>,
     days: usize,
     result: Option<Result<api::PlanAnswer, String>>,
@@ -46,6 +47,14 @@ impl PlanView {
             cx.new(|cx| InputState::new(window, cx).default_value(format!("{}", prefs.amount)));
         let max_loss =
             cx.new(|cx| InputState::new(window, cx).default_value(format!("{}", prefs.max_loss)));
+        let goal = cx.new(|cx| {
+            let s = InputState::new(window, cx).placeholder("optional");
+            if prefs.goal > 0.0 {
+                s.default_value(format!("{}", prefs.goal))
+            } else {
+                s
+            }
+        });
         let picks = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Your own NSE picks, e.g. RELIANCE, ITC")
         });
@@ -56,6 +65,7 @@ impl PlanView {
         let mut v = Self {
             amount,
             max_loss,
+            goal,
             picks,
             days,
             result: None,
@@ -77,11 +87,12 @@ impl PlanView {
                 .unwrap_or(0.0)
         };
         let (amount, max_loss) = (num(&self.amount, cx), num(&self.max_loss, cx));
+        let goal = num(&self.goal, cx).max(0.0);
         let picks = self.picks.read(cx).value().to_string();
         let days = self.days;
         self.busy = true;
         self._task = Some(cx.spawn(async move |this, cx| {
-            let result = api::plan(amount, days, max_loss, &picks).await;
+            let result = api::plan(amount, days, max_loss, goal, &picks).await;
             this.update(cx, |v, cx| {
                 v.result = Some(result);
                 v.busy = false;
@@ -110,6 +121,7 @@ fn plan_view(
     bad: gpui_kit::Hsla,
     method: &str,
 ) -> impl IntoElement {
+    let with_goal = p.options.iter().any(|o| o.goal_chance.is_some());
     let pick = &p.options[p.pick];
     let head = |s: &'static str, w: gpui_kit::Pixels| div().w(w).text_right().child(s);
     v_flex()
@@ -170,7 +182,10 @@ fn plan_view(
                             .child(head("Profit in", crate::tokens::COL_NUM))
                             .child(head("Worst 5 in 100", crate::tokens::COL_MONEY))
                             .child(head("Costs", crate::tokens::COL_NUM_S))
-                            .child(head("Within limit", crate::tokens::COL_NUM_L)),
+                            .child(head("Within limit", crate::tokens::COL_NUM_L))
+                            .when(with_goal, |r| {
+                                r.child(head("Reaches goal", crate::tokens::COL_NUM_L))
+                            }),
                     )
                     .children(p.options.iter().enumerate().map(|(i, o)| {
                         h_flex()
@@ -217,6 +232,14 @@ fn plan_view(
                                     "✘ too risky"
                                 },
                             ))
+                            .when_some(o.goal_chance, |r, c| {
+                                r.child(
+                                    div()
+                                        .w(crate::tokens::COL_NUM_L)
+                                        .text_right()
+                                        .child(format!("{:.0} of 100", c * 100.0)),
+                                )
+                            })
                     })),
             ),
         )
@@ -244,7 +267,7 @@ impl Render for PlanView {
             .w_full()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Plan"))
             .child(div().w_full().text_sm().text_color(muted).child(
-                "Say how much, for how long, and the most you can stand to lose. Each real choice is played out 10,000 times on the past two years' days (all holdings on the same days, so they move together as they did), in whole units, after every charge. Nothing here forecasts direction: every holding is given the market's long-run growth.",
+                "Say how much, for how long, the most you can stand to lose and, if you like, how much you want to make. Each real choice is played out 10,000 times on the past two years' days (all holdings on the same days, so they move together as they did), in whole units, after every charge. Nothing here forecasts direction: every holding is given the market's long-run growth.",
             ));
         let periods = h_flex()
             .gap_1()
@@ -261,6 +284,7 @@ impl Render for PlanView {
                     }))
             }));
         let controls = h_flex()
+            .flex_wrap()
             .mt_3()
             .gap_3()
             .items_center()
@@ -275,6 +299,12 @@ impl Render for PlanView {
                 div()
                     .w(crate::tokens::INPUT_S)
                     .child(Input::new(&self.max_loss)),
+            )
+            .child(div().child("I want to make ₹"))
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_S)
+                    .child(Input::new(&self.goal)),
             )
             .child(
                 div()

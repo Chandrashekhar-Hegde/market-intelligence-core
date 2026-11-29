@@ -78,7 +78,7 @@ fn open(
 impl Render for HomeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.market.is_some() && self.desk.is_some() {
-            crate::ready(window, cx, "home");
+            crate::ready(window, cx, "instrument");
         }
         let t = cx.theme();
         let (muted, border, hover, danger) = (t.muted_foreground, t.border, t.list_hover, t.danger);
