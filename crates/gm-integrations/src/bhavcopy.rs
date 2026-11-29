@@ -17,6 +17,8 @@ pub struct Row {
     /// The exchange's previous close, adjusted on ex-dates for splits and bonuses.
     pub prev_close: f64,
     pub volume: f64,
+    /// The company's name (the newer file format carries it; the older one doesn't).
+    pub name: Option<String>,
 }
 
 const MONTHS: [&str; 12] = [
@@ -101,6 +103,7 @@ pub fn parse(csv: &str) -> Vec<Row> {
     ) else {
         return Vec::new();
     };
+    let name = at(&["FinInstrmNm"]);
     lines
         .filter_map(|line| {
             let f: Vec<&str> = line.split(',').map(str::trim).collect();
@@ -116,6 +119,10 @@ pub fn parse(csv: &str) -> Vec<Row> {
                 close: num(c)?,
                 prev_close: num(pc)?,
                 volume: num(v)?,
+                name: name
+                    .and_then(|i| f.get(i))
+                    .filter(|n| !n.is_empty())
+                    .map(|n| n.to_string()),
             };
             (row.close > 0.0 && row.prev_close > 0.0).then_some(row)
         })
@@ -191,6 +198,7 @@ mod tests {
             (rows[0].symbol.as_str(), rows[0].high, rows[0].volume),
             ("RELIANCE", 1510.0, 54321.0)
         );
+        assert_eq!(rows[0].name.as_deref(), Some("RELIANCE INDUSTRIES LTD"));
         assert_eq!(
             urls("https://x", NaiveDate::from_ymd_opt(2019, 1, 2).unwrap())[0],
             "https://x/content/historical/EQUITIES/2019/JAN/cm02JAN2019bhav.csv.zip"

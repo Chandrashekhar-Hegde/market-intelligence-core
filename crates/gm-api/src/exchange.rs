@@ -34,6 +34,9 @@ pub struct Store {
     /// Weekdays that had no file (holidays), so they are not asked for again.
     pub holidays: BTreeSet<NaiveDate>,
     pub series: HashMap<String, Vec<Point>>,
+    /// Company names from the daily file (newer format only), for searching by name.
+    #[serde(default)]
+    pub names: HashMap<String, String>,
 }
 
 impl Store {
@@ -45,6 +48,9 @@ impl Store {
         let idx = self.days.len() as u32;
         self.days.push(day);
         for r in rows {
+            if let Some(name) = &r.name {
+                self.names.insert(r.symbol.clone(), name.clone());
+            }
             let ret = (r.close / r.prev_close).ln();
             self.series.entry(r.symbol.clone()).or_default().push(Point(
                 idx,
@@ -77,6 +83,8 @@ impl Store {
             points.sort_by_key(|p| p.0);
         }
         self.series.retain(|_, p| !p.is_empty());
+        let series = &self.series;
+        self.names.retain(|s, _| series.contains_key(s));
     }
 
     pub fn screen(&self) -> Vec<Screened> {
@@ -296,6 +304,7 @@ mod tests {
             close,
             prev_close: prev,
             volume: vol,
+            name: None,
         }
     }
 
