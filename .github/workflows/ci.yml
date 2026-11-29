@@ -25,31 +25,33 @@ jobs:
           tool: cargo-audit
       - name: Audit dependencies
         run: cargo audit --deny warnings
+      - name: Docker build
+        run: docker build -t market-intelligence-core:ci .
+      # The web app is the GPUI app compiled to WebAssembly (built inside the image): start the
+      # real image and check the app starts in Chromium and WebKit.
+      - name: Start the image
+        run: |
+          docker run -d --name gm -p 8000:8000 market-intelligence-core:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 2; done
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - name: Install web dependencies
-        run: npm ci
-        working-directory: apps/web
-      - name: Lint web
-        run: npm run lint
-        working-directory: apps/web
-      - name: Test web
-        run: npm run test
-        working-directory: apps/web
-      - name: Build web
-        run: npm run build
-        working-directory: apps/web
-      - name: Install browser
-        run: npx playwright install --with-deps chromium
-        working-directory: apps/web
-      - name: Browser, accessibility, and performance smoke
-        run: npm run test:e2e
-        working-directory: apps/web
-      - name: Docker build
-        run: docker build -t market-intelligence-core:ci .
+          cache-dependency-path: tests/browser/package-lock.json
+      - name: Install browser smoke
+        run: npm ci && npx playwright install --with-deps chromium webkit
+        working-directory: tests/browser
+      - name: Browser smoke (the app starts, draws and calls the API)
+        run: mkdir -p shots && node smoke.mjs http://127.0.0.1:8000/ shots
+        working-directory: tests/browser
+      - name: Server log on failure
+        if: failure()
+        run: docker logs gm | tail -100
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-smoke
+          path: tests/browser/shots
 
   # The native desktop app (GPUI) is its own workspace and toolchain (apps/desktop/rust-toolchain.toml);
   # it is built where GPUI's Metal backend lives. Free for public repositories.

@@ -15,11 +15,12 @@ Issues are for concrete, ready work.
 
 ## Local setup
 
-Needs Rust 1.96+, Node 24 (`.nvmrc`) and `cargo install cargo-audit --locked`.
+Needs Rust 1.96+ and `cargo install cargo-audit --locked`. For the web app's browser smoke: the
+`nightly-2026-10-31` toolchain with the wasm32 target, `wasm-bindgen-cli` 0.2.130 and Node 24
+(see AGENTS.md); the gate skips that step without them, and CI always runs it.
 
 ```bash
 git config core.hooksPath .githooks          # pre-push gate: nothing is pushed unless it passes
-(cd apps/web && npm ci && npx playwright install chromium)
 scripts/check.sh                             # must end with "All checks passed."
 ```
 
@@ -53,7 +54,8 @@ An issue is done when **all** of these are true:
     behavioural test where the truth is known;
   - providers on recorded fixtures;
   - API on in-process stubs;
-  - UI with Vitest, plus Playwright with axe.
+  - the app with GPUI UI tests (`cd apps/desktop && cargo test`), and the browser smoke for the
+    web build.
 - [ ] Docs are updated in the same PR:
   - [docs/ROADMAP.md](docs/ROADMAP.md): move the item to *Done*;
   - [docs/STATUS.md](docs/STATUS.md);

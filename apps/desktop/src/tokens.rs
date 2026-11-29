@@ -34,6 +34,8 @@ pub const ZERO_LINE_W: Pixels = px(2.);
 pub const FUTURES_H: Pixels = px(340.);
 pub const LINE_THIN: Pixels = px(1.);
 pub const LINE_BOLD: Pixels = px(2.5);
+/// A colour key next to a series name.
+pub const SWATCH: Pixels = px(10.);
 
 // Inputs.
 pub const INPUT_S: Pixels = px(130.);
@@ -129,6 +131,26 @@ pub fn text_on(bg: Hsla, cx: &App) -> Hsla {
     } else {
         t.foreground
     }
+}
+
+/// The colour of series `i` in a multi-line chart, from the theme's chart colours.
+pub fn series(i: usize, cx: &App) -> Hsla {
+    let t = cx.theme();
+    let all = [
+        t.chart_1, t.chart_2, t.chart_3, t.chart_4, t.chart_5, t.blue, t.magenta, t.cyan, t.yellow,
+        t.green,
+    ];
+    all[i % all.len()]
+}
+
+/// Strongest tint of a correlation cell (at ±1); weaker correlations are lighter.
+const HEAT_OPACITY: f32 = 0.5;
+
+/// A correlation cell: green for moving together, red for opposite, faint near zero.
+pub fn heat(rho: f64, cx: &App) -> Hsla {
+    let t = cx.theme();
+    let base = if rho >= 0.0 { t.success } else { t.danger };
+    base.opacity(rho.abs().min(1.0) as f32 * HEAT_OPACITY)
 }
 
 /// A label's background and text for each action, from the theme's meaning colours.

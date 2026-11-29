@@ -1,11 +1,3 @@
-FROM node:24-bookworm-slim AS web-builder
-WORKDIR /workspace/apps/web
-COPY apps/web/package.json apps/web/package-lock.json ./
-RUN npm ci
-COPY apps/web ./
-# Empty base URL: the bundle calls the API on its own origin.
-RUN VITE_API_BASE_URL= npm run build
-
 # The GPUI app (apps/desktop) built for the browser: the same code as the desktop app.
 FROM rust:1.96-bookworm AS app-web-builder
 RUN rustup toolchain install nightly-2026-10-31 --profile minimal --target wasm32-unknown-unknown \
@@ -31,9 +23,8 @@ RUN apt-get update \
     && useradd --system --create-home --home-dir /app --shell /usr/sbin/nologin gm
 WORKDIR /app
 COPY --from=api-builder /workspace/target/release/gm-api /usr/local/bin/gm-api
-COPY --from=web-builder /workspace/apps/web/dist /app/web
-# Served at /app/ until the React app is retired (#171).
-COPY --from=app-web-builder /out /app/web/app
+# The one app, at /: the same GPUI code as the desktop app, compiled to WebAssembly.
+COPY --from=app-web-builder /out /app/web
 COPY migrations /app/migrations
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV GM_HOST=0.0.0.0 \

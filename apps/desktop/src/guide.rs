@@ -1,0 +1,152 @@
+//! How it works: what each screen does, where the data comes from, what is stored, how far to
+//! trust each number, and a glossary. Formulas and sources are in docs/METHODOLOGY.md.
+use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::{
+    Context, FontWeight, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
+};
+
+use crate::tokens;
+
+const SECTIONS: &[(&str, &[&str])] = &[
+    (
+        "What this app does",
+        &[
+            "Pick any stock, index, ETF, fund, cryptocurrency or currency pair, on any exchange. The app fetches its price history and latest price, checks the data, and turns ten years of it into plain answers: what to do if you own it, what to do if you don't, and what ₹10,000 could become over a day, a week, a month and longer, after costs.",
+            "It gives a Buy or Sell call only when a rule has proven itself on that instrument's own past, judged fairly: each day's signal uses only what was known that day, after trading costs, in both halves of the history, allowing for having tried many rules. Otherwise it says what to do instead (keep, trim, buy the index fund, a deposit is as good). It never places orders and is not personal financial advice.",
+        ],
+    ),
+    (
+        "The screens",
+        &[
+            "Today: one action for each holding on the list, and the morning brief worded from the app's own numbers.",
+            "Instrument: one instrument in full. The answer, profit or loss after costs from 1 day to 3 months, the probability mountain, the price chart, possible futures from 1 day to 5 years, whether the advice has paid off here, and every number behind it.",
+            "Explore: every NSE stock and ETF screened from the exchange's daily files, and every index mutual fund.",
+            "Plan: say how much, for how long and the most you can lose; each real choice is played out 10,000 times in whole units after every charge.",
+            "Your mix: up to ten holdings sized so each adds about the same risk.",
+            "Compare: two to ten instruments side by side, whether they move together, and what holding them all would do to the swing.",
+            "News desk: today's headlines read for what they mean for Indian shares, banks, IT, oil, gold and the rupee.",
+            "Settings: theme, panels, the planner's starting values and (on the desktop) the server. Panels can be closed, dragged into splits or the side dock, resized and zoomed; the layout is remembered.",
+        ],
+    ),
+    (
+        "Where the data comes from",
+        &[
+            "Prices and history: Yahoo Finance (free, unofficial). Closing prices are adjusted for splits and dividends, so a payout doesn't look like a crash. The price on the Instrument screen is checked every 10 seconds while the market is open, with the time of the last trade.",
+            "NSE's own daily files (bhavcopy) for every listed share and ETF, and AMFI for every mutual fund's daily value.",
+            "When Yahoo's search finds nothing, the search falls back to NSE's listings and OpenFIGI, Bloomberg's free symbol service, and says so.",
+            "News: Google News, Economic Times, Mint, Business Standard, BusinessLine, CNBC and Bloomberg feeds, read by Gemini when its key is set, otherwise by the built-in reader.",
+            "Data checks run on every price series: impossible prices, missing trading days, stale data and one-day jumps that come straight back are listed under the chart.",
+        ],
+    ),
+    (
+        "What is stored",
+        &[
+            "About you: nothing but a sign-in cookie (web) and your settings (this computer's settings folder, or this browser's storage). There are no accounts, names or emails, and the app keeps no record of what you look at.",
+            "On the server: two years of NSE's daily files, the fund list, today's list and brief, and a record of headlines for testing the news reader. Prices from Yahoo are held in memory for minutes and refetched, because adjusted prices change whenever a company pays a dividend.",
+            "Forecasts are recomputed from fresh data. Their random draws are seeded from the data itself (the symbol, the last close and the price), so the same data gives the same numbers and every new price gives a fresh draw.",
+        ],
+    ),
+    (
+        "How to read the numbers",
+        &[
+            "Ranges, not predictions. \"9 in 10 between\" means that in the instrument's own past, 9 of 10 periods of that length ended in that range. The width is reliable; where the centre sits is not, because average growth is very uncertain (its ± is shown).",
+            "Possible futures: 2,000 simulated paths built from the instrument's own past days. The bands hold 9 in 10 and half of them; three are picked out (bad, typical, good) with how many futures end higher. Beyond 3 months the ranges are untested and the chart says so. A single company is given its market's long-run growth, because its own past growth can't be told apart from its market's.",
+            "Every chance comes with the simulation's own margin of error (about ±2 in 100 at 2,000 paths).",
+            "Is the maths real? One line per claim, each tested on past data and marked real or not, then every number behind them.",
+        ],
+    ),
+    (
+        "How a model earns trust",
+        &[
+            "With enough history (about two and a half years), the app replays the past one day at a time. Each day each model forecasts the next using only what it knew then, and is scored against what happened and against the simplest baseline: the next day will look like the last two years.",
+            "A model earns its place only if it beats that baseline by more than luck and its bad-day estimates hold up. Many instruments have no winner. That is a finding, not a failure.",
+        ],
+    ),
+    (
+        "Limits to keep in mind",
+        &[
+            "Past behaviour describes risk; it doesn't promise returns.",
+            "Yahoo is free and unofficial: occasionally slow, delayed or briefly unavailable. Errors say so, and the status bar shows when the server last answered.",
+            "Returns are in each instrument's own currency; comparisons across currencies include exchange-rate moves.",
+            "Company fundamentals (earnings, debt) are not in the analysis yet.",
+        ],
+    ),
+];
+
+const GLOSSARY: &[(&str, &str)] = &[
+    ("Return", "How much the price changed, as a percentage."),
+    (
+        "Volatility",
+        "How much the price typically swings in a year. 20% means a year usually ends within about ±20% of its average.",
+    ),
+    (
+        "Drawdown",
+        "How far the price fell from its previous high; the worst drawdown is the deepest such fall.",
+    ),
+    (
+        "VaR (value at risk)",
+        "\"On 1 day in 100 the loss went beyond X%.\" A threshold, not the worst case.",
+    ),
+    (
+        "Expected shortfall",
+        "The average loss on the days beyond the VaR threshold: how bad the bad days are.",
+    ),
+    (
+        "Sharpe ratio",
+        "Return per unit of risk, per year. Around 0.5 is typical for shares; shown with its ±.",
+    ),
+    ("Beta", "How much it moves when its home market moves 1%."),
+    (
+        "Alpha",
+        "Return the market doesn't explain. Usually indistinguishable from zero once you see its ±.",
+    ),
+    (
+        "p-value",
+        "How surprising the data would be if nothing were going on. Below 0.05 is called significant.",
+    ),
+    (
+        "Fat tails",
+        "Extreme days happen far more often than a bell curve says. Almost every real market has them.",
+    ),
+    (
+        "Correlation",
+        "Whether two move together day to day: 1 together, 0 unrelated, −1 opposite.",
+    ),
+    (
+        "Cointegration",
+        "Whether two prices stay tied over the long run, so the gap keeps closing.",
+    ),
+    (
+        "Half-life",
+        "For a gap that closes over time: trading days to close halfway.",
+    ),
+];
+
+pub struct GuideView;
+
+impl Render for GuideView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ready(window, cx, "guide");
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .w_full()
+            .max_w(tokens::PAGE_MAX)
+            .gap_2()
+            .child(div().text_2xl().font_weight(FontWeight::BOLD).child("How it works"))
+            .child(div().text_color(muted).child("What you are looking at, and how far to trust it."))
+            .children(SECTIONS.iter().map(|(title, paragraphs)| {
+                v_flex()
+                    .mt_3()
+                    .gap_1()
+                    .child(div().text_lg().font_weight(FontWeight::BOLD).child(*title))
+                    .children(paragraphs.iter().map(|p| div().child(*p)))
+            }))
+            .child(div().mt_3().text_lg().font_weight(FontWeight::BOLD).child("Glossary"))
+            .children(GLOSSARY.iter().map(|(term, meaning)| {
+                div().child(format!("{term}: {meaning}"))
+            }))
+            .child(div().mt_2().text_sm().text_color(muted).child(
+                "Every formula, with its source and how it was checked, is in docs/METHODOLOGY.md in the project's repository.",
+            ))
+    }
+}

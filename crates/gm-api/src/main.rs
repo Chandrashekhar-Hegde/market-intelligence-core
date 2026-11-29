@@ -35,13 +35,9 @@ struct Args {
     /// Shared private-beta token. Unset = open (local dev).
     #[arg(long, env = "GM_ACCESS_TOKEN", hide_env_values = true)]
     access_token: Option<String>,
-    /// Comma-separated origins allowed cross-origin. Defaults cover local Vite dev; set to
-    /// "none" in a same-origin deployment.
-    #[arg(
-        long,
-        env = "GM_CORS_ORIGINS",
-        default_value = "http://127.0.0.1:5173,http://localhost:5173"
-    )]
+    /// Comma-separated origins allowed cross-origin. None by default: the web app is served by
+    /// this server (same origin) and the desktop app is not a browser.
+    #[arg(long, env = "GM_CORS_ORIGINS", default_value = "none")]
     cors_origins: String,
     /// Directory for the news recorder's `news.jsonl` (a Railway volume). Unset = not recording.
     #[arg(long, env = "GM_DATA_DIR")]

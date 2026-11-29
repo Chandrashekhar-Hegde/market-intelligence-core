@@ -3,8 +3,8 @@
 # The pre-push hook (.githooks/pre-push) runs this; nothing is pushed unless it passes.
 #
 #   scripts/check.sh           full gate
-#   scripts/check.sh --fast    skip Playwright (for quick local iterations; the hook never uses it)
-#   scripts/check.sh --live    also run the real-network checks (Yahoo) before a deploy
+#   scripts/check.sh --fast    skip the web app's browser smoke (quick local iterations; the hook never uses it)
+#   scripts/check.sh --live    also run the real-network checks (Yahoo, OpenFIGI) before a deploy
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -47,23 +47,27 @@ if [ "$(uname)" = Darwin ]; then
   fi
 fi
 
-cd apps/web
-[ -d node_modules ] || { step "Install web dependencies"; npm ci; }
-step "Web lint (oxlint, warnings are errors)"
-npm run lint
-step "Web typecheck + build"
-npm run build
-step "Web unit tests"
-npm run test
-if [ "$fast" = false ]; then
-  step "Browser, accessibility and performance (Playwright, mocked market data)"
-  npx playwright test
+# The web app is the GPUI app compiled to WebAssembly: build it, serve it, and check it starts
+# in Chromium and WebKit. Needs the web toolchain and Node; skipped otherwise (Docker and CI
+# build and smoke it either way).
+if [ "$fast" = false ] && rustup toolchain list 2>/dev/null | grep -q '^nightly-2026-10-31' \
+  && command -v wasm-bindgen >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
+  step "Web app: build, serve, browser smoke (Chromium, WebKit)"
+  web=$(mktemp -d)
+  scripts/build_web.sh "$web" >/dev/null
+  cargo build --release -p gm-api --quiet
+  port=18765
+  GM_PORT=$port WEB_ASSETS_DIR="$web" ./target/release/gm-api >/dev/null 2>&1 &
+  api=$!
+  trap 'kill $api 2>/dev/null; rm -rf "$web"' EXIT
+  for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$port/health" >/dev/null 2>&1 && break; sleep 1; done
+  (cd tests/browser && { [ -d node_modules ] || npm ci --silent; } && node smoke.mjs "http://127.0.0.1:$port/")
+else
+  printf '  (skipped the web app smoke: needs nightly-2026-10-31, wasm-bindgen 0.2.130 and Node; or --fast)\n'
 fi
 if [ "$live" = true ]; then
-  step "Live: Rust provider + stream against real Yahoo"
-  (cd ../.. && cargo test --workspace -- --ignored live)
-  step "Live: browser against the real API"
-  npm run test:e2e:live
+  step "Live: Rust providers against real Yahoo and OpenFIGI"
+  cargo test --workspace -- --ignored live
 fi
 
 printf '\n\033[1;32mAll checks passed.\033[0m\n'

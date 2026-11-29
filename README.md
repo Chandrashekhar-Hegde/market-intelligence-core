@@ -64,10 +64,10 @@ Agents and new contributors: read [AGENTS.md](AGENTS.md) first.
 
 ```bash
 git config core.hooksPath .githooks          # pre-push quality gate
-(cd apps/web && npm ci && npx playwright install chromium)
 scripts/check.sh                             # full gate, same as CI minus Docker
 make run-api                                 # API on :8000
-(cd apps/web && npm run dev)                 # UI on :5173
+(cd apps/desktop && GM_API_URL=http://127.0.0.1:8000 cargo run --release)   # the app
+# The same app in the browser: make web, then WEB_ASSETS_DIR=target/web make run-api
 ```
 
 In another terminal:

@@ -246,3 +246,28 @@ The fixed seed 42 is gone: the seed now comes from the symbol, last close and pr
 API test turned out to depend on luck: its stub history had only two day moves, so the typical
 result was a coin flip that the old seed happened to win. It now uses a spread of moves.
 
+## 29 Nov: one app, React retired
+
+The owner asked to drop the React site, which had stood still while the desktop app grew, and to
+make the web look exactly like the desktop. The GPUI app is now the website at `/`; old `/app/`
+links redirect. Ported first, so nothing was lost:
+- Compare;
+- How it works, rewritten (the React guide still said the seed was fixed and nothing was
+  stored);
+- every number behind an answer;
+- how much to put in;
+- the latest price with its trade time;
+- today's close range (moved to the server, which has a clock and the exchange's session times);
+- data-quality notes;
+- search results to pick from.
+
+Dropped with reasons:
+- the TradingView widget (a canvas app can't host a web page);
+- the fixture "Event lab";
+- the minute chart and watchlist.
+
+The React test suites gave way to GPUI UI tests and a browser smoke that CI runs on the real
+Docker image. Two test-only bugs turned up: the desktop tests shared one settings file while
+running in parallel, and the Compare screen told the screenshot tool it was ready before its
+data had arrived.
+

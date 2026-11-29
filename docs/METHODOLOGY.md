@@ -133,8 +133,8 @@ honest finding (Fama 1970).
   - Price quantiles (5, 25, 50, 75, 95%) for every session up to 63.
   - At 5, 21 and 63 sessions: return quantiles, P(gain), P(loss ≥ 10%), and P(drawdown ≥ 10%
     at any point along the path).
-- **Live fan (`/api/v1/projection`).** During a session the web recomputes every projection from
-  the live price, at most every 5 s. The 10-year daily fit (returns, GARCH) is cached until the
+- **Live fan (`/api/v1/projection`).** Every projection can be recomputed from a live price (the
+  futures chart asks for one from the latest price when an instrument opens). The 10-year daily fit (returns, GARCH) is cached until the
   next daily close. The paths start at the live price. GARCH variance takes today's move so far
   as the shock of the session in progress, σ² = ω + α·e² + β·σ²<sub>next</sub> with
   e = ln(live / last close) − μ, so a sharp morning move widens the GARCH fan at once. The
@@ -240,7 +240,7 @@ fixtures.
 - **Performance.** Total and annual return, volatility, Sharpe and maximum drawdown on the common
   period, each in its own currency. When currencies differ the response says so.
 
-**Plain words on the Compare tab** (`plainLanguage.ts`).
+**Plain words on the Compare screen** (`apps/desktop/src/compare.rs`, tested there).
 - **Moving together:** a correlation is described with the Evans (1996) verbal scale on |ρ|:
   - ≥ 0.8 very closely; ≥ 0.6 closely; ≥ 0.4 somewhat; ≥ 0.2 loosely;
   - below 0.2 independently;
@@ -342,28 +342,19 @@ NIFTY 50, Reliance, TCS, HDFC Bank, Infosys, AAPL, Bitcoin and the gold ETF. One
 place on one stock: Power Grid, RSI over a week. Every other instrument got "Hold: no proven edge".
 That is the expected result for liquid markets, and it is why calls are rare.
 
-## Plain-language cards and live ranges (web app)
+## Plain-language cards and live ranges (retired with the React site, 0.13)
 
-These are computed in `apps/web/src/plainLanguage.ts`, from API numbers only.
-- **Typical day:** σ<sub>daily</sub> = annual volatility / √(sessions per year), times the amount.
-- **Compared with the market:** β = ρ·σ<sub>stock</sub>/σ<sub>market</sub>, so
-  σ<sub>stock</sub>/σ<sub>market</sub> = β/ρ exactly. Shown only when β and ρ are positive.
-- **Bad day:** historical 95% one-day VaR and ES, times the amount.
-- **How much to put in:** maximum amount = the user's bad-day loss limit / 95% ES. The average loss
-  on the worst 1 day in 20 then equals the limit.
-- **Chances as natural frequencies.** Every chance is written "64 in 100", or "1 in 12" below
-  9.5%, because people reason about frequencies far more accurately than about percentages
-  (Gigerenzer & Hoffrage 1995).
-- **Where it could be:** the 5% and 95% return quantiles of the lead projection at 5, 21 and 63
-  sessions, with the share of paths that gain. **The chances** card adds the chance of ending
-  more than 10% lower and of a 10% fall along the way, followed by the honesty check above.
-- **Likely close today / tomorrow:** the 5% and 95% one-session log-return quantiles of the same
-  projection, scaled by √(sessions left) and applied to the live price. For today, "sessions left"
-  is the share of the regular session still to trade. This square-root-of-time rule ignores
-  intraday seasonality, and the app uses it only for a day or two ahead.
-- **Relative volume:** today's volume / (20-day average daily volume × share of session elapsed).
-  This assumes volume accrues evenly. Real intraday volume is U-shaped, so the figure overstates
-  activity early and understates it midday.
+The React site computed a few cards in the browser (`plainLanguage.ts`). With it gone (29 Nov
+2026, #171):
+- **Moved into the app:** how much to put in (the bad-day limit from Settings / the 95% one-day
+  expected shortfall, in "Every number behind it"); today's close range (now `close_range.rs`,
+  below); chances as natural frequencies ("64 in 100"), which the domain's plain words already
+  used.
+- **Covered by the domain's plain answers since 0.11:** a typical day, a bad day, where it could
+  be at 1 day to 3 months (profit or loss after costs, from the instrument's own stretches).
+- **Dropped:** relative volume (it assumed volume accrues evenly through the day, which it
+  doesn't) and the time-scaled "likely close tomorrow" (the 1-day profit-or-loss row answers it
+  from tested stretches).
 
 ## News (`/api/v1/news`)
 
@@ -439,7 +430,7 @@ The app's standing advice to a holder is "hold less when it moves more than usua
     each trading day's 1-minute bars for the NIFTY 50 and NIFTY (`intraday/<date>.jsonl` on the
     volume) to test the gap-down pattern on enough days.
 
-## Today's close range (web `closeRangeToday`)
+## Today's close range (`analysis/close_range.rs`, `/quote` → `close_range`)
 
 - **Formula:** price × exp(± b(t) · σ<sub>oc</sub> · √V(t)).
   - σ<sub>oc</sub> is the standard deviation of daily open-to-close log moves over the last
