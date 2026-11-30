@@ -59,6 +59,8 @@ pub struct Prefs {
     pub recent: Vec<String>,
     pub status_bar: bool,
     pub layout: Option<DockAreaState>,
+    /// The price chart's style: candles, line, area, bars or heikin (owner, 30 Nov 2026).
+    pub chart_style: String,
 }
 
 impl Default for Prefs {
@@ -74,6 +76,7 @@ impl Default for Prefs {
             recent: Vec::new(),
             status_bar: true,
             layout: None,
+            chart_style: "candles".into(),
         }
     }
 }
