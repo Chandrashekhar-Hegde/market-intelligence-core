@@ -384,3 +384,13 @@ minutes after its last request.
 - **Close range:** computed from that live price.
 
 `GET /api/v1/intraday` accepts `range=1mo` (30-minute bars) as well as `1d` (1-minute) and `5d` (5-minute), since 0.15.
+
+`GET /api/v1/live?symbols=A,B,…` (0.15, up to 50) returns the latest streamed trade per symbol:
+`{"ticks": {"RELIANCE.NS": {"price", "change", "change_pct", "at"}, …}}`.
+- **Unticked symbols:** a symbol without a tick yet (just subscribed, or its market is closed) is
+  `null`.
+- **Subscription:** each symbol stays on Yahoo's stream for 2 minutes after it was last asked for.
+- **No per-symbol fetch:** nothing is fetched per symbol, so Explore asks for its visible page every 2 s.
+
+Explore's listings also carry `return_1d`, `return_3d`, `return_1w` and `return_1m` (the last 1, 3,
+5 and 21 sessions).
