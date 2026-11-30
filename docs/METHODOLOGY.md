@@ -1059,3 +1059,14 @@ When Yahoo fails, an NSE listing's bars for up to 3 months come from NSE's files
     own row of this table.
 - **Ties:** "at least as well" counts a tie, because the pick is often the choice it is
   compared with.
+
+## Choices by period and amount (#175)
+
+The planner's choices now depend on the period and the amount (`plan.rs`).
+- **Under 126 trading days (about 6 months):** the cash-like fund, the NIFTY 50 ETF, gold, and
+  the two at equal risk. There are no single stocks unless you name them, because no tested
+  method picks single stocks over days or weeks.
+- **From 6 months:** the momentum lean is added. Its number of stocks is set by the amount so
+  the DP charges (₹15.93 per stock sold) stay within 0.5% of it.
+- **Replay:** the replay above covers every period's choices except the momentum lean, which
+  can't be replayed until the NSE store has more than two years.

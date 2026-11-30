@@ -147,6 +147,8 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 ## Outside the domain crate
 | Number | Value | Kind | Where and basis |
 |---|---|---|---|
+| `STOCKS_FROM_DAYS` (gm-api `plan.rs`) | 126 trading days | Evidence | No tested method picks single stocks over days or weeks (0.6); the momentum lean was tested on month-long holds over years (#175) |
+| `MAX_CHARGE_SHARE` (gm-api `plan.rs`) | 0.5% of the amount | Judgement | The DP charges on selling (₹15.93 each) stay within this, which sets how many stocks an amount holds (₹10k: 3, ₹1 lakh: 10) |
 | `KEEP_DAYS`, `PACE` (`exchange.rs`) | 520 trading days, 0.7 s | Convention | Two years of NSE daily files kept on the volume; a polite pause between archive requests |
 | `REFRESH`, `RETRY` (`funds.rs`) | 6 h, 10 min | Convention | AMFI publishes NAVs late evening; retry soon after a failure |
 | `HISTORY`, `EQUITY_GROWTH` (`plan.rs`) | 500 trading days, 11.5% a year | Convention; fitted | The planner draws from the last two years of shared days; every market holding is given NIFTY 50's ten-year average growth (the app's own analysis, ±5%) instead of its own recent run, which can't be told apart from luck or selection |

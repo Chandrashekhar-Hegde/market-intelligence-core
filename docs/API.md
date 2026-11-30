@@ -347,3 +347,5 @@ gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
 `GET /api/v1/plan` also returns `track_record` (0.14, #163): the past-date replay row nearest
 the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mean_cash`,
 `beat_cash`, `beat_nifty`, `beat_third`, `breach`, `picks`, and a plain `line`.
+
+`GET /api/v1/plan` also returns `choices_why` (0.14, #175). Single stocks (the momentum lean) are offered only from 126 trading days. Their number is set by the amount, so selling charges stay within 0.5% of it (₹10k: 3 stocks, ₹1 lakh: 10).
