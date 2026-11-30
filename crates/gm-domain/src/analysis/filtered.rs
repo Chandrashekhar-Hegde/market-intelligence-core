@@ -47,6 +47,13 @@ fn z_of(held: f64, n: usize) -> f64 {
     (held - 0.9) / (0.9 * 0.1 / n.max(1) as f64).sqrt()
 }
 
+/// Whether the filtered range should lead: closer to 90%, and not too narrow unless plain replay
+/// is too narrow as well (GOLDBEES, 1 week, 30 Nov 2026: 85.8% against 81.7%, both short).
+pub fn prefer_filtered(filtered: f64, past: f64, n: usize) -> bool {
+    (filtered - 0.9).abs() < (past - 0.9).abs()
+        && (z_of(filtered, n) > -TOO_NARROW_Z || z_of(past, n) <= -TOO_NARROW_Z)
+}
+
 /// The 5th and 95th percentile of an `h`-day log return from filtered replay.
 fn filtered_range(
     z: &[f64],
@@ -148,7 +155,7 @@ pub fn check(returns: &[f64], periods_per_year: f64) -> Vec<FilteredCheck> {
                 n,
                 held_filtered: f,
                 held_past: p,
-                better: (f - 0.9).abs() < (p - 0.9).abs() && z_of(f, n) > -TOO_NARROW_Z,
+                better: prefer_filtered(f, p, n),
             })
         })
         .collect()
@@ -187,6 +194,14 @@ mod tests {
         );
         assert!((day.held_filtered - 0.9).abs() < 0.03, "{day:?}");
         assert!(day.better);
+    }
+
+    #[test]
+    fn when_both_ranges_are_too_narrow_the_closer_one_is_used() {
+        let pick = prefer_filtered;
+        assert!(pick(0.858, 0.817, 393), "both short of 90%: the closer one");
+        assert!(!pick(0.85, 0.90, 393), "plain replay holds: keep it");
+        assert!(pick(0.89, 0.86, 93));
     }
 
     #[test]

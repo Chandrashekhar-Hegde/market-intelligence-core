@@ -44,10 +44,10 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `QUANTILES` (montecarlo) | 5, 25, 50, 75, 95% | Product | The 50% and 90% bands drawn |
 | `SAMPLE_PATHS` | 30 | Product | Paths drawn faintly behind the fan |
 | `YEARS` | 1, 3, 5 | Product | Holding periods compared with a fixed deposit |
-| `REALISTIC` (`planner.rs`) | 1 in 20 | Judgement | A profit goal no choice reaches in at least 1 of 20 futures is called unrealistic for the period |
+| `REALISTIC` (`planner.rs`) | 5% | Judgement | A profit goal no choice reaches in at least 5% of futures is called unrealistic for the period |
 | `GOAL_HORIZONS` (`goal.rs`) | 1, 3, 5, 21, 63 sessions | Product | Profit goals are asked about the same periods as the profit-or-loss ranges |
-| `BAD_Q`, `GOOD_Q` (`montecarlo.rs`) | 0.1, 0.9 | Convention | The tracks the highlighted "bad" and "good" futures follow: 1 in 10 futures end below / above them |
-| `END_BAND` (`montecarlo.rs`) | 2.5 percentiles | Convention | A highlighted future must end within this of its quantile, so its label ("1 in 10 ended higher") is true of it |
+| `BAD_Q`, `GOOD_Q` (`montecarlo.rs`) | 0.1, 0.9 | Convention | The tracks the highlighted "bad" and "good" futures follow: 10% of futures end below / above them |
+| `END_BAND` (`montecarlo.rs`) | 2.5 percentiles | Convention | A highlighted future must end within this of its quantile, so its label ("10% ended higher") is true of it |
 | `Z95` (`montecarlo.rs`) | 1.959964 | Math | Two-sided 95% normal quantile, for the simulation's margin of error on a chance (`chance_error`: Z95 · √(0.25/n)) |
 
 ## Validation (`validation.rs`)
@@ -58,20 +58,20 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `HISTORICAL_WINDOW` | 500 | Convention | Two-year historical-simulation window |
 | `QUANTILES` (validation) | 1, 5, 25, 50, 75, 95, 99% | Convention | Pinball grid; 1% and 5% double as VaR levels |
 
-| `RANGE_PERCENTILES` | 5, 25, 50, 75, 95 | Convention | The usual 90% interval plus the middle half. The 5–95 band built from past stretches held 90 in 100 at 1 week, 89 at 1 month and 86 at 3 months on the NIFTY 50 (walk-forward, `scripts/research/range_check.py`) |
+| `RANGE_PERCENTILES` | 5, 25, 50, 75, 95 | Convention | The usual 90% interval plus the middle half. The 5–95 band built from past stretches held 90% at 1 week, 89 at 1 month and 86 at 3 months on the NIFTY 50 (walk-forward, `scripts/research/range_check.py`) |
 
 ## Plain words (`plain.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
 | `KEEP_ABOVE` | 95% | Judgement | Below a 5% change of size, "trim" isn't worth a trade (costs 0.25% round trip) |
-| `JUMP_DIFFUSION_FROM` | 63 sessions | Fitted (research) | From 3 months the Merton jump-diffusion gives the range: held 89 vs 85 in 100 for past stretches on the NIFTY 50, equal pinball loss (`stochastic_check.py`) |
+| `JUMP_DIFFUSION_FROM` | 63 sessions | Fitted (research) | From 3 months the Merton jump-diffusion gives the range: held 89 vs 85% for past stretches on the NIFTY 50, equal pinball loss (`stochastic_check.py`) |
 | `REFIT_EVERY` | 250 sessions | Convention | Refit the jump-diffusion yearly in its walk-forward test |
 | `DAILY_JUMPS`, `FIT_DAYS` | 5, 750 | Convention | Jump terms in a day's likelihood; fit on about 3 years, as in the research |
 | `TOO_NARROW_Z` | 2.326 | Convention | One-sided 5% binomial test of a range's hit rate, Bonferroni-corrected for the five periods |
 | `NEWS_EVIDENCE`, `STOCHASTIC_EVIDENCE` | text | Fitted (research) | Results of `news_next_day.py` and `stochastic_check.py` quoted in the scoreboard |
 | `DP_CHARGE` | ₹15.93 per stock sold | Market fact | Depository charge: ₹13.5 + 18% GST at the largest discount broker (Nov 2026); per stock per day sold |
 | `SHORT_TERM_EVIDENCE` | text | Fitted (research) | The short-term answer's evidence: `scripts/research/quant_study.py` and `news_next_day.py` on 10 years of NSE bhavcopy (28 Nov 2026) |
-| `FIRM`, `LEAN` | 80, 60 in 100 | Judgement (owner decision, 27 Nov 2026) | "Buy and hold" needs 80 in 100 of beating the FD over 3 years; 60 to 80 is a SIP |
+| `FIRM`, `LEAN` | 80, 60% | Judgement (owner decision, 27 Nov 2026) | "Buy and hold" needs 80% of beating the FD over 3 years; 60 to 80 is a SIP |
 
 ## Trading rules (`signals.rs`)
 | Constant | Value | Kind | Basis |
@@ -85,7 +85,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `ROUND_TRIP_COST` | 0.25% | Market fact | STT 0.1% each side, stamp duty 0.015%, exchange and SEBI fees, GST, spread allowance (zero-brokerage delivery, 2026). Per-stock spreads from daily ranges are a planned refinement |
 | `MIN_INDEPENDENT` | 30 | Convention | Normal approximation to the binomial needs n ≳ 30 |
 | `FAMILY_ALPHA` | 5% | Convention | Holm family-wise error rate (strict test) |
-| `CALL_PROB` | 80 in 100 | Judgement (owner decision, 27 Nov 2026) | The chance of beating costs a call needs |
+| `CALL_PROB` | 80% | Judgement (owner decision, 27 Nov 2026) | The chance of beating costs a call needs |
 
 ## News (`news_reader.rs`, `news.rs`, `macro_news.rs`)
 | Constant | Value | Kind | Basis |
@@ -117,8 +117,8 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 |---|---|---|---|
 | `MIN_TRADED_VALUE` | ₹1 crore a day (median, past year) | Judgement / market practice | Below it, selling moves the price against you; the usual liquidity floor in Indian index rules |
 | `MIN_DAYS` | 500 trading days | Convention | About two years: enough to judge swings |
-| `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63 in 100 |
-| `MAX_VOL` | 60% a year | Judgement | A 1-in-20 bad day then costs about 6% of the holding, over three times the NIFTY 50's |
+| `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63% |
+| `MAX_VOL` | 60% a year | Judgement | A bad day (the worst 5%) then costs about 6% of the holding, over three times the NIFTY 50's |
 
 ## Regime (`regime.rs`)
 | Constant | Value | Kind | Basis |
@@ -216,7 +216,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MIN_SPLIT` (`llm.rs`) | 4 headlines | Judgement | A miscounted reply is split down to this, then left to the built-in reader, so one awkward headline costs a few calls |
 | Fixed-deposit default | 7% | Market fact | `DEPOSIT_RATE` (the `/analyze` default for `fd`): a typical big-bank 1–3 year FD (Nov 2026) |
 | LRS limit, TCS | $250,000 a year; 20% above ₹10 lakh (from 1 Apr 2026) | Market fact | Today page; from secondary sources (Business Today, INDmoney), check the latest notification |
-| Long-run tiers | 80, 60, 45 in 100 | Judgement | Wording of the long-run answer: 80 is the owner's bar for a firm statement |
+| Long-run tiers | 80, 60, 45% | Judgement | Wording of the long-run answer: 80 is the owner's bar for a firm statement |
 | Single-stock growth | home index's | Fitted | Across the NIFTY 50 (2016–2026), the spread of 10-year mean returns is smaller than sampling noise (τ̂ = 0) |
 | Panel correlation ρ̄ | measured daily (0.25 on 27 Nov 2026) | Fitted | Design effect for the rule priors |
 | Model reader pacing | 5 s, batches of 25 | Engineering | Free-tier limits |
