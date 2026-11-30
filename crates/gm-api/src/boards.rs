@@ -163,6 +163,11 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
                 if board.currency.is_empty() {
                     board.currency = c.meta.currency.clone().unwrap_or_default();
                     board.inr_rate = inr_rate(state, &board.currency).await;
+                    // Without the rate the traded values (and the liquidity screen) would be
+                    // wrong, and NaN can't be saved as JSON: keep the last board, retry later.
+                    if !board.inr_rate.is_finite() {
+                        return;
+                    }
                 }
                 board.as_of = board.as_of.max(c.bars.last().map(|b| b.date));
                 board.items.push(screen_chart(symbol, &c, board.inr_rate));
@@ -213,7 +218,7 @@ fn screen_chart(symbol: &str, c: &gm_integrations::yahoo::ChartData, inr_rate: f
 }
 
 /// Rupees per unit: London quotes in pence (GBp), so a hundredth of a pound.
-async fn inr_rate(state: &AppState, currency: &str) -> f64 {
+pub(crate) async fn inr_rate(state: &AppState, currency: &str) -> f64 {
     let (code, scale) = match currency {
         "" | "INR" => return 1.0,
         "GBp" => ("GBP", 0.01),

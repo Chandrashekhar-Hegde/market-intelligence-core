@@ -171,6 +171,14 @@ at one symbol a second; `median_value` is in rupees at the day's rate, `last_clo
 (the average daily log return the futures use × 252: the home index's for a single stock, see
 `drift_from`) since 0.14 (#193).
 
+`GET /api/v1/warnings?symbol=&limit=` (0.14, #174): today's cautions from NSE's latest daily
+file. `listings[]` (most serious first) carry `symbol`, `name`, `risk` (`unusual` |
+`manipulation`), `flags[]` (`detector`, `risk`, `fact`) and today's traded `value`; `symbol=`
+(RELIANCE, RELIANCE.NS or RELIANCE.BO) returns just that listing. `study[]` has each detector's
+firings, hit rates in both halves, the base rates, the share that reversed, the binomial and Holm
+p-values and `proven`; also `as_of`, `days`, `days_with_delivery`, `split_date`, `n_flagged`,
+`note`. Computed when new daily files arrive; never a buy or sell.
+
 `GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
 with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
 factor versions), and a `note` on how to read them.
@@ -349,3 +357,12 @@ the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mea
 `beat_cash`, `beat_nifty`, `beat_third`, `breach`, `picks`, and a plain `line`.
 
 `GET /api/v1/plan` also returns `choices_why` (0.14, #175). Single stocks (the momentum lean) are offered only from 126 trading days. Their number is set by the amount, so selling charges stay within 0.5% of it (₹10k: 3 stocks, ₹1 lakh: 10).
+
+`POST /api/v1/portfolio/analyze` (0.14, #91), body `{"holdings": [{"symbol": "RELIANCE.NS", "quantity": 10}, …]}` (1–10):
+- **`portfolio`:** `value`, `n_common_days`, the dates, `vol_annual` (shrunk covariance),
+  `vol_annual_history`, `risk` (VaR/ES, worst fall, Sharpe as for one instrument),
+  `contributions[]` (`symbol`, `value`, `weight`, `risk_share`, `vol_annual`),
+  `first_factor_share` and `covariance_shrinkage`.
+- **`holdings[]`:** each holding's price, currency and `value_inr`.
+- **`stored`:** always `false`. **`note`:** says so when currencies differ.
+- **Errors:** 400 with the reason.

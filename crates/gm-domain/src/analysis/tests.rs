@@ -518,3 +518,140 @@ fn live_projection_reanchors_and_reacts_to_todays_move() {
         assert!((b / a - 1.08).abs() < 1e-9, "{m}: {a} → {b}");
     }
 }
+
+/// Apple against the S&P 500, aligned on shared days as daily log returns.
+fn aligned_aapl_gspc() -> (Vec<f64>, Vec<f64>) {
+    let (a, g) = (load(AAPL), load(GSPC));
+    let gm: std::collections::HashMap<_, _> = g.into_iter().collect();
+    let both: Vec<(f64, f64)> = a
+        .into_iter()
+        .filter_map(|(d, p)| gm.get(&d).map(|m| (p, *m)))
+        .collect();
+    let r = |f: fn(&(f64, f64)) -> f64| -> Vec<f64> {
+        both.windows(2)
+            .map(|w| (f(&w[1]) / f(&w[0])).ln())
+            .collect()
+    };
+    (r(|x| x.0), r(|x| x.1))
+}
+
+#[test]
+fn the_market_model_event_study_matches_statsmodels() {
+    use crate::event_study::{WINDOWS, cross_section, market_model_car};
+    let (s, m) = aligned_aapl_gspc();
+    let x = &reference()["event_study_aapl_gspc"];
+    assert_eq!(s.len() as u64, x["n_returns"].as_u64().unwrap());
+    let mut by_window = vec![Vec::new(); WINDOWS.len()];
+    for ev in x["per_event"].as_array().unwrap() {
+        let e = ev["event"].as_u64().unwrap() as usize;
+        let (model, cars) = market_model_car(&s, &m, e, &WINDOWS).unwrap();
+        close(model.alpha, &ev["alpha"], 1e-9, "alpha");
+        close(model.beta, &ev["beta"], 1e-9, "beta");
+        close(model.alpha_se, &ev["alpha_se"], 1e-9, "alpha se");
+        close(model.beta_se, &ev["beta_se"], 1e-9, "beta se");
+        close(model.sigma2, &ev["sigma2"], 1e-9, "sigma²");
+        for (k, (c, rc)) in cars.iter().zip(ev["cars"].as_array().unwrap()).enumerate() {
+            close(c.car, &rc["car"], 1e-9, "CAR");
+            close(c.se, &rc["se"], 1e-9, "CAR se");
+            close(c.t, &rc["t"], 1e-9, "CAR t");
+            close(c.p, &rc["p"], 1e-7, "CAR p");
+            by_window[k].push(c.car);
+        }
+    }
+    for (cars, rc) in by_window.iter().zip(x["cross_section"].as_array().unwrap()) {
+        let (mean, t, p) = cross_section(cars).unwrap();
+        close(mean, &rc["mean"], 1e-9, "mean CAR");
+        close(t, &rc["t"], 1e-9, "cross-sectional t");
+        close(p, &rc["p"], 1e-7, "cross-sectional p");
+    }
+}
+
+#[test]
+fn a_missing_market_return_is_an_error_never_a_zero() {
+    use crate::event_study::{EventError, WINDOWS, market_model_car};
+    let (s, mut m) = aligned_aapl_gspc();
+    m[402] = f64::NAN;
+    assert_eq!(
+        market_model_car(&s, &m, 400, &WINDOWS).unwrap_err(),
+        EventError::MissingMarket(402)
+    );
+    m[402] = 0.0;
+    m[200] = f64::NAN;
+    assert_eq!(
+        market_model_car(&s, &m, 400, &WINDOWS).unwrap_err(),
+        EventError::MissingMarket(200)
+    );
+    // Too early for a 250-day estimation window, or past the end of the data.
+    assert_eq!(
+        market_model_car(&s, &m, 100, &WINDOWS).unwrap_err(),
+        EventError::OutOfRange
+    );
+    assert_eq!(
+        market_model_car(&s, &m, s.len() - 5, &WINDOWS).unwrap_err(),
+        EventError::OutOfRange
+    );
+}
+
+#[test]
+fn portfolio_risk_matches_numpy_and_sklearn_and_the_shares_add_up() {
+    use super::portfolio::{PortfolioError, analyze};
+    let x = &reference()["portfolio_aapl_gspc_nsei"];
+    let holdings: Vec<(String, f64)> = ["AAPL", "^GSPC", "^NSEI"]
+        .iter()
+        .zip(x["values"].as_array().unwrap())
+        .map(|(s, v)| (s.to_string(), v.as_f64().unwrap()))
+        .collect();
+    let series = vec![load(AAPL), load(GSPC), load(NSEI)];
+    let p = analyze(&holdings, &series).unwrap();
+    assert_eq!(p.n_common_days as u64, x["n_common_days"].as_u64().unwrap());
+    for level in ["0.95", "0.99"] {
+        let v = p
+            .risk
+            .var_es
+            .iter()
+            .find(|v| v.method == "historical" && format!("{}", v.confidence) == level)
+            .unwrap();
+        close(v.var, &x["historical"][level][0], 1e-9, "historical VaR");
+        close(v.es, &x["historical"][level][1], 1e-9, "historical ES");
+    }
+    close(
+        p.vol_annual,
+        &x["vol_annual"],
+        1e-9,
+        "volatility (shrunk covariance)",
+    );
+    close(
+        p.vol_annual_history,
+        &x["vol_annual_history"],
+        1e-9,
+        "volatility (history)",
+    );
+    close(
+        p.covariance_shrinkage,
+        &x["shrinkage"],
+        1e-9,
+        "Ledoit-Wolf shrinkage",
+    );
+    for (c, e) in p
+        .contributions
+        .iter()
+        .zip(x["risk_share"].as_array().unwrap())
+    {
+        close(c.risk_share, e, 1e-9, "Euler risk share");
+    }
+    // Euler: the shares add up to the whole.
+    let total: f64 = p.contributions.iter().map(|c| c.risk_share).sum();
+    assert!((total - 1.0).abs() < 1e-12, "{total}");
+    close(
+        p.first_factor_share.unwrap(),
+        &x["first_factor_share"],
+        1e-9,
+        "first factor",
+    );
+    // Bad input says why.
+    assert_eq!(analyze(&[], &[]).unwrap_err(), PortfolioError::Count(0));
+    assert_eq!(
+        analyze(&[("X".into(), 0.0)], &[load(AAPL)]).unwrap_err(),
+        PortfolioError::NoValue("X".into())
+    );
+}

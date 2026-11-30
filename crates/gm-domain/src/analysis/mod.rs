@@ -15,6 +15,7 @@ pub mod news_reader;
 pub mod numeric;
 pub mod plain;
 pub mod planner;
+pub mod portfolio;
 pub mod predictability;
 pub mod risk;
 pub mod screen;
@@ -23,6 +24,7 @@ pub mod stochastic_models;
 pub mod track_record;
 pub mod validation;
 pub mod volatility;
+pub mod warnings;
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};

@@ -3,7 +3,8 @@
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     Context, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _,
+    Window, div,
 };
 
 use crate::{api, fmt, settings, today::Open, tokens};
@@ -24,6 +25,7 @@ const HEADLINES: usize = 5;
 pub struct HomeView {
     quotes: Vec<Option<Result<api::Quote, String>>>,
     market: Option<Result<api::Movers, String>>,
+    warnings: Option<Result<api::Warnings, String>>,
     desk: Option<Result<api::Desk, String>>,
     _task: Option<Task<()>>,
 }
@@ -35,6 +37,7 @@ impl HomeView {
         let mut v = Self {
             quotes: vec![None; CARDS.len()],
             market: None,
+            warnings: None,
             desk: None,
             _task: None,
         };
@@ -62,6 +65,14 @@ impl HomeView {
                 this.update(cx, |v, cx| {
                     if market.is_ok() || v.market.is_none() {
                         v.market = Some(market);
+                    }
+                    cx.notify();
+                })
+                .ok();
+                let warnings = api::warnings(None).await;
+                this.update(cx, |v, cx| {
+                    if warnings.is_ok() || v.warnings.is_none() {
+                        v.warnings = Some(warnings);
                     }
                     cx.notify();
                 })
@@ -200,6 +211,64 @@ impl Render for HomeView {
             ),
         };
 
+        let watch = match &self.warnings {
+            None => div()
+                .text_color(muted)
+                .child("Checking today's trading for anything unusual…"),
+            Some(Err(e)) => div()
+                .text_color(danger)
+                .child(SharedString::from(e.clone())),
+            Some(Ok(w)) if w.listings.is_empty() => div()
+                .text_sm()
+                .text_color(muted)
+                .child("Nothing unusual on NSE's latest daily file."),
+            Some(Ok(w)) => {
+                let warning = cx.theme().warning;
+                v_flex()
+                    .gap_1()
+                    .child(div().text_sm().text_color(muted).child(format!(
+                        "{} listings stood out on NSE's daily file of {}; the most serious first. {}",
+                        w.n_flagged,
+                        w.as_of.clone().unwrap_or_else(|| "—".into()),
+                        crate::instrument::study_line(&w.study)
+                    )))
+                    .children(w.listings.iter().enumerate().map(|(ix, l)| {
+                        use gm_domain::analysis::warnings::Risk;
+                        let (label, color) = match l.risk {
+                            Risk::Manipulation => ("Manipulation risk: don't chase this", danger),
+                            Risk::Unusual => ("Unusual activity", warning),
+                        };
+                        let first = l
+                            .flags
+                            .iter()
+                            .find(|f| f.risk == l.risk)
+                            .or(l.flags.first())
+                            .map(|f| f.fact.clone())
+                            .unwrap_or_default();
+                        v_flex()
+                            .id(("watch", ix))
+                            .test_support()
+                            .px_1()
+                            .py_0p5()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(hover))
+                            .on_click(open(format!("{}.NS", l.symbol), cx))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(l.name.clone().unwrap_or_else(|| l.symbol.clone())),
+                                    )
+                                    .child(div().text_sm().text_color(color).child(label)),
+                            )
+                            .child(div().text_sm().text_color(muted).child(first))
+                    }))
+            }
+        };
+
         let recent = settings::get(cx).recent.clone();
         let recent = if recent.is_empty() {
             div()
@@ -267,9 +336,63 @@ impl Render for HomeView {
             .child(cards)
             .child(heading("NSE today"))
             .child(movers)
+            .child(heading("Watch out today"))
+            .child(watch)
             .child(heading("Opened recently"))
             .child(recent)
             .child(heading("In the news"))
             .child(news)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AppContext as _, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size,
+    };
+
+    #[gpui_kit::test]
+    async fn todays_warnings_are_listed_and_open_their_instrument(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            settings::init(cx);
+        });
+        let (window, view) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1200.), px(1600.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(HomeView::new)).expect("window")
+        });
+        let opened = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let w: api::Warnings = serde_json::from_value(serde_json::json!({
+            "as_of": "2026-11-27", "n_flagged": 1, "study": [],
+            "listings": [{"symbol": "PUMP", "name": "Pump Industries Ltd", "risk": "manipulation",
+                "flags": [
+                    {"detector": "volume_spike", "risk": "unusual", "fact": "Traded ₹5.0 cr today."},
+                    {"detector": "thin_spike", "risk": "manipulation", "fact": "A thinly traded share suddenly trading heavily."}
+                ]}],
+        }))
+        .unwrap();
+        cx.update_window(window, |_, window, cx| {
+            let o = opened.clone();
+            cx.subscribe(&view, move |_, e: &Open, _| {
+                *o.borrow_mut() = Some(e.0.clone())
+            })
+            .detach();
+            view.update(cx, |v, cx| {
+                v.warnings = Some(Ok(w));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.click(("watch", 0usize), cx);
+        })
+        .unwrap();
+        assert_eq!(opened.borrow().as_deref(), Some("PUMP.NS"));
     }
 }

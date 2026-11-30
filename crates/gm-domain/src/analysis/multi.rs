@@ -250,7 +250,7 @@ fn corr(x: &[f64], y: &[f64]) -> f64 {
     sxy / (sxx * syy).sqrt()
 }
 
-fn corr_matrix(series: &[Vec<f64>]) -> Vec<Vec<f64>> {
+pub(crate) fn corr_matrix(series: &[Vec<f64>]) -> Vec<Vec<f64>> {
     let k = series.len();
     (0..k)
         .map(|i| {
@@ -357,7 +357,7 @@ pub fn ledoit_wolf(returns: &[Vec<f64>]) -> (Vec<Vec<f64>>, f64) {
 /// ponytail: Jacobi is ~30 lines and exact enough for ≤ 10×10; nalgebra if matrices grow.
 // Index loops mirror the textbook Jacobi rotation (rows and columns p, q); iterators obscure it.
 #[allow(clippy::needless_range_loop)]
-fn pca(corr: &[Vec<f64>]) -> Pca {
+pub(crate) fn pca(corr: &[Vec<f64>]) -> Pca {
     let k = corr.len();
     let mut a = corr.to_vec();
     let mut v = (0..k)
