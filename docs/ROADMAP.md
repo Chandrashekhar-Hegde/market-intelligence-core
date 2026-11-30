@@ -44,66 +44,40 @@ Item states (GitHub labels):
 | 0.12 Money in, money out | Interactive desktop charts and instant cached screens; profit or loss after costs at 1 day–3 months; "Is the maths real?" scoreboard; Merton jump-diffusion for the 3-month range; probability mountain; every NSE stock and ETF (bhavcopy) and every mutual fund (AMFI), screened, with a momentum lean; the time-bound planner | #157–#162, [plan](plans/phase-0.12.md) |
 | 0.13 One GPUI app | U1: the GPUI app also runs in the browser at `/app/`, same code. U2: Longbridge-style frame: title bar with theme switch, folding sidebar, dock panels that open, close, resize and move (layout saved), status bar, error notifications, a Settings page (theme, panels, planner defaults, server), saved on disk or in the browser. U3: the theme reaches every chart and label (contrast-tested), all sizes named in one file. U4: the possible-futures chart (1D–5Y, three highlighted futures) and a seed from the data with its simulation error stated U5–U6: Compare, How it works and every number behind an answer in the app; the app is the website at `/`; React retired, with a browser smoke on the image in CI. Search backups (NSE listings, OpenFIGI) | #178, #179, #180, #182, #183, #184, [plan](plans/phase-0.13.md) |
 | 0.13.1 Owner's round | Chart zoom without moving the page and pages that fill the panel; a markets home in Instrument; profit goals (odds, goal vs loss limit, realistic goals, goal-led plans) | #188, #189, #190 (closes #185–#187) |
-| 0.14 (in progress) | Plain wheel scrolls, Ctrl/⌘ or pinch zooms, ranges beside the chart, futures labels true of their path; every exchange in Explore; each forecast explains how it is made; warnings with a tested record ([plan](plans/phase-0.14.md)) | #194 (closes #191), #195 (closes #192), #196 (closes #193), #174 |
+| 0.14 Owner's round | Plain wheel scrolls, Ctrl/⌘ or pinch zooms; futures labels true of their path; every exchange in Explore; each forecast explains itself; the page never jumps, and the web app has addresses; news every minute in NSE hours from 18 sources, NSE filings included; chances as percentages with formulas, research and references; futures that see today's volatility (FHS) and name the bull/bear regime (jump model, used only where it beats ignoring it); warnings with a tested record; Yahoo cross-checked against NSE, with NSE as the fallback; a market-model event study; risk of pasted holdings; the planner replayed on 92 past dates, with choices by period and amount. Every owner-input issue decided ([decisions](plans/decisions-0.14.md), [plan](plans/phase-0.14.md)) | #194–#196, #198 (closes #197), #199 (closes #83), #201 (closes #200), #203 (closes #202, #67), #204 (closes #64), #205 (closes #45), #206 (closes #174), #207 (closes #91), #208 (closes #163), #175 |
 
 ## Next, in order
 
 | Order | Issue | Goal | State | Blocked by |
 |---|---|---|---|---|
-| 1 | [#164](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/164) | Watch the live parts in NSE hours (close range, 1-day P&L, brief refresh, evening bhavcopy) | `agent-ready` | a trading day |
+| 1 | [#164](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/164) | Watch the live parts in NSE hours (close range, 1-day P&L, brief refresh, evening bhavcopy) | in progress (30 Nov) | a trading day |
 | 2 | [#173](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/173) | Constants register for `gm-api` and UI tokens | `agent-ready` | — |
-| 3 | [#163](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/163) | Replay the planner's past picks | `agent-ready` | — |
-| 5 | [#175](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/175) | 0.15 diversification by amount and period | `blocked` | [#163](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/163) |
-| 6 | [#176](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/176) | 0.16 investor-formula scores (Buffett, Piotroski, Greenblatt, …) | `blocked` | [#85](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/85), [#86](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/86) |
-| 7 | [#109](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/109) | GDELT blocks Railway's IP (news works via Google News, ET, Mint); record real GDELT fixtures | `needs-owner-input` | — |
-| 8 | [#45](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/45) | NSE bhavcopy: Yahoo cross-check and `/bars` fallback (parser and Railway reachability done in 0.12) | `agent-ready` | — |
-| 9 | [#71](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/71) | Replace chrono (RUSTSEC advisory) | `agent-ready` | — |
-| 10 | [#64](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/64) | Market-model event study (α + β, CAR significance) | `agent-ready` | — |
-| 11 | [#91](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/91) | Portfolio risk from pasted holdings (stateless) | `agent-ready` | — |
-| 12 | [#9](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/9) | Operations status panel: provider health, cache, stream | `agent-ready` | — |
-| 13 | [#94](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/94) | Link each panel to its How it works section (good first issue) | `agent-ready` | — |
-| 14 | [#67](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/67) | Two-state HMM regimes, kept only if validation says so | `agent-ready` | — |
-| 15 | [#80](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/80) | Attach Postgres on Railway; event store | `needs-owner-input` (cost) | — |
-| 16 | [#83](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/83) | Decide a lawful India announcements source | `needs-owner-input` | — |
-| 17 | [#85](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/85) | Decide a free fundamentals source | `needs-owner-input` | — |
-| 18 | [#89](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/89) | Decide the authentication approach | `needs-owner-input` | — |
-| 19 | [#81](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/81), [#82](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/82) | GDELT news; SEC EDGAR filings | `blocked` | #80 |
-| 20 | [#107](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/107) | Store daily news tone and test it as a trading rule | `blocked` | #80 |
-| 21 | [#121](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/121) | Claude reads the news headlines | `needs-owner-input` (key) | — |
-| 22 | [#84](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/84) | Link events to instruments | `blocked` | #81, #82 |
-| 23 | [#13](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/13) | Event markers and CAR chart | `blocked` | #64, #84 |
-| 24 | [#86](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/86) → [#87](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/87) → [#88](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/88) | Fundamentals provider → quality metrics → Monte Carlo DCF | `blocked` | #85, #80 |
-| 25 | [#90](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/90) | Accounts and sessions; retire the shared token | `blocked` | #89, #80 |
-| 26 | [#92](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/92) | Sizing and rebalancing ranges | `blocked` | #91 |
-| 27 | [#93](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/93) | Saved portfolios | `blocked` | #90, #91 |
-| 28 | [#18](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/18) | Broker holdings sync (read-only) | `needs-owner-input` (keys) | #93 |
-| 29 | [#68](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/68) | Broker live ticks | `needs-owner-input` (keys) | — |
+| 3 | [#86](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/86) → [#87](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/87) → [#88](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/88) | Fundamentals (Yahoo time series, decided in #85) → quality metrics → Monte Carlo DCF | `agent-ready` | — |
+| 4 | [#176](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/176) | 0.16 investor-formula scores (Buffett, Piotroski, Greenblatt, …) | `blocked` | #86 |
+| 5 | [#71](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/71) | Replace chrono (RUSTSEC advisory) | `agent-ready` | — |
+| 6 | [#9](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/9) | Operations status panel: provider health, cache, stream | `agent-ready` | — |
+| 7 | [#94](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/94) | Link each panel to its How it works section (good first issue) | `agent-ready` | — |
+| 8 | [#92](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/92) | Sizing and rebalancing ranges | `agent-ready` | — |
+| 9 | [#84](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/84) | Link events (NSE filings, headlines) to instruments | `agent-ready` | — |
+| 10 | [#13](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/13) | Event markers and CAR chart (the market model is in, #64) | `blocked` | #84 |
+| 11 | [#82](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/82) | SEC EDGAR filings | `agent-ready` | — |
+| 12 | [#93](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/93) | Saved portfolios (locally, since accounts aren't planned) | `agent-ready` | — |
 
-0.13 (one GPUI app) finished on 29 Nov 2026; see [plan](plans/phase-0.13.md). Next by the owner's order: the warning system (0.14), diversification by amount and period (0.15), investor formulas (0.16).
-
-Parent issues that group the steps: [#17](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/17)
-(events), [#66](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/66) (fundamentals),
-[#69](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/69) (accounts),
-[#70](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/70) (portfolio).
+No P0, P1 or owner-input issue is open once 0.14's PRs land: every owner-input issue was decided
+on 30 Nov ([decisions](plans/decisions-0.14.md)). Not built yet, with the reason: conformal
+correction of the bands (filtered replay already fixes most short-period misses).
 
 ## Dependencies
 
 ```mermaid
 flowchart LR
     subgraph now["Ready now"]
-        I45["#45 bhavcopy"]; I71["#71 chrono"]; I64["#64 event study"]; I91["#91 portfolio risk"]
-        I9["#9 ops panel"]; I94["#94 guide links"]; I67["#67 HMM"]
+        I173["#173 constants"]; I71["#71 chrono"]; I9["#9 ops panel"]; I94["#94 guide links"]
+        I92["#92 sizing"]; I82["#82 EDGAR"]; I93["#93 saved portfolios"]
     end
-    subgraph owner["Owner decisions"]
-        I80["#80 Postgres (cost)"]; I83["#83 India source"]; I85["#85 fundamentals source"]; I89["#89 auth"]
-    end
-    I80 --> I81["#81 GDELT"] & I82["#82 EDGAR"] & I107["#107 news tone rule"]
-    I81 & I82 --> I84["#84 entity linking"]
-    I64 & I84 --> I13["#13 event views"]
-    I85 & I80 --> I86["#86 fundamentals"] --> I87["#87 metrics"] --> I88["#88 DCF"]
-    I89 & I80 --> I90["#90 accounts"]
-    I91 --> I92["#92 sizing"]
-    I90 & I91 --> I93["#93 saved portfolios"] --> I18["#18 broker sync"]
+    I86["#86 fundamentals"] --> I87["#87 metrics"] --> I88["#88 DCF"]
+    I86 --> I176["#176 investor formulas"]
+    I84["#84 entity linking"] --> I13["#13 event views"]
 ```
 
 ## Principles every item follows

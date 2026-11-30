@@ -230,7 +230,7 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
     feed "DELAYED N MIN" rather than LIVE.
 - **Yahoo is unofficial.** It can rate-limit or block. The fallbacks are NSE bhavcopy for
   end-of-day data (#45) and a broker feed for licensed live ticks (#68, which needs the owner's
-  account). The NSE website JSON API is off-limits: its terms forbid automated access.
+  account). The NSE website JSON API stays unused; NSE's archive files and RSS feeds are used by the owner's decision for this internal tool (30 Nov 2026, `docs/plans/decisions-0.14.md`).
 - **Yahoo search can come back empty from cloud IPs.** Search then falls back to NSE's
   listings and OpenFIGI (`search_with_backups`; the response's `sources` says which answered).
   Tests keep OpenFIGI off unless they point `openfigi_url` at a stub.
@@ -257,8 +257,20 @@ including its Definition of Done.
 The design behind the queue is in [docs/plans/](docs/plans/README.md). Commit a plan there
 *before* starting significant new work.
 
-Snapshot (2026-11-29):
-- **Shipped:** 0.1–0.13 (0.11: Gemini, plain actions, native desktop app, daily brief; 0.12: interactive charts, cached screens, P&L after costs, "Is the maths real?", Merton 3-month range, probability mountain, whole NSE + mutual funds with a momentum lean, the planner; 0.13: one GPUI app for desktop and web at `/`, dock and settings, one theme, the futures chart, a seed from the data, search backups; React retired).
-- **Next:** #164 NSE-hours checks (a trading day), #173 constants, #163 planner replay, then #174 warnings (0.14). Also ready: #45 (rest), #71, #64, #91, #9, #67.
-- **Later:** #175 horizon diversification (0.15, after #163), #176 investor formulas (0.16).
-- **Waiting on owner decisions:** #80 (Postgres cost), #83, #85, #89, #109 (GDELT from Railway), #121 (Claude news reader: key).
+Snapshot (2026-11-30):
+- **Shipped:** 0.1–0.14. 0.14 is the owner's round:
+  - the page never jumps, and screens have addresses;
+  - news every minute in NSE hours from 18 sources, NSE filings included;
+  - chances as percentages, with the formulas and research (`docs/RESEARCH.md`, `docs/REFERENCES.md`);
+  - futures with today's volatility (FHS) and the bull/bear regime;
+  - warnings;
+  - NSE cross-check and fallback;
+  - the market-model event study;
+  - pasted-holdings risk;
+  - the planner's replayed track record, with choices by period and amount.
+- **Decided on 30 Nov** ([decisions](docs/plans/decisions-0.14.md)):
+  - NSE archive files are used (the owner accepted the terms risk for internal use);
+  - no accounts and no Postgres;
+  - Gemini stays;
+  - Yahoo for fundamentals.
+- **Next:** #164 NSE-hours checks, #173 constants, #86→#88 fundamentals, then #176.
