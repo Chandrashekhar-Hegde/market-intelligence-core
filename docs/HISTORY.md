@@ -499,3 +499,16 @@ The owner, during the session: prices were stuck, and the predictions didn't fol
 
 The ₹ profit-or-loss ranges are built from past stretches of each period, so they scale with
 the amount, not the price, and don't change intraday.
+
+## 30 Nov (session): Explore goes live
+
+The owner: Explore's prices didn't move, nothing refreshed, and there were no 1-day, 3-day,
+1-week or 1-month figures.
+- **Before:** Explore was the end-of-day screen, about 1,100 rows rendered at once and loaded
+  once.
+- **Pages and sorting:** it now shows 50 rows a page and sorts by Today, 3 days, 1 week, 1 month,
+  1 year or swings.
+- **Live prices:** the page's live prices and today's change (green or red) come every 2 s from
+  the new `/api/v1/live`, which keeps those symbols on Yahoo's stream.
+- **Refresh:** the list itself is fetched again every 5 minutes, quietly.
+- **Checked live:** ten NSE stocks all had ticks 2–3 s old within 4 s of the first request.

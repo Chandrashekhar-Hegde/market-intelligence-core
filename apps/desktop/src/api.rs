@@ -138,6 +138,7 @@ async fn send(path: &str, json: Option<&Value>) -> Result<(Value, Option<String>
     // Kept on disk so the next launch shows it at once (market data only, no secrets; never
     // what was POSTed).
     if json.is_none()
+        && !path.starts_with("/api/v1/live?")
         && let Some(file) = cache_file(path)
     {
         let _ = std::fs::create_dir_all(file.parent().expect("cache dir"));
@@ -440,6 +441,14 @@ pub struct Listing {
     pub median_value: f64,
     pub vol_annual: f64,
     pub return_1y: f64,
+    #[serde(default)]
+    pub return_1d: f64,
+    #[serde(default)]
+    pub return_3d: f64,
+    #[serde(default)]
+    pub return_1w: f64,
+    #[serde(default)]
+    pub return_1m: f64,
     pub worst_fall_1y: f64,
     pub last_close: f64,
     pub momentum_12_1: Option<f64>,
@@ -474,6 +483,29 @@ pub struct Universe {
     #[serde(default)]
     pub note: Option<String>,
     pub items: Vec<Listing>,
+}
+
+/// One symbol's latest streamed trade.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Tick {
+    pub price: f64,
+    pub change_pct: f64,
+    pub at: String,
+}
+
+/// The latest trade for each symbol that has one (up to 50 at a time); the others are absent.
+pub async fn live(symbols: &[String]) -> Result<std::collections::HashMap<String, Tick>, String> {
+    let list = symbols.iter().map(|s| enc(s)).collect::<Vec<_>>().join(",");
+    let v = get(&format!("/api/v1/live?symbols={list}")).await?;
+    let ticks = v["ticks"].as_object().ok_or("live: no ticks")?;
+    Ok(ticks
+        .iter()
+        .filter_map(|(k, t)| {
+            serde_json::from_value(t.clone())
+                .ok()
+                .map(|t| (k.clone(), t))
+        })
+        .collect())
 }
 
 /// The screened exchange (`market` nse | bse | us | …, `view` consider | avoid, `kind` stock |
