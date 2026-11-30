@@ -101,6 +101,7 @@ mod brief;
 mod exchange;
 mod funds;
 mod plan;
+mod portfolio;
 pub mod recorder;
 mod today;
 
@@ -558,6 +559,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/projection", get(live_projection))
         .route("/api/v1/goal", get(goal_odds))
         .route("/api/v1/compare", get(compare_instruments))
+        .route("/api/v1/portfolio/analyze", post(portfolio::analyze_route))
         .route("/access", post(grant_access))
         // The app lived at /app/ while React held /; old links land on the one app now.
         .route("/app", get(|| async { Redirect::permanent("/") }))
@@ -5221,6 +5223,65 @@ mod tests {
         let (status, _) = get_json(app(true).await, "/api/v1/bars?symbol=AAPL&range=1mo").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn pasted_holdings_get_portfolio_risk_and_nothing_is_stored() {
+        let app = market_app(false, None).await;
+        let (status, body) = json_request(
+            app.clone(),
+            "POST",
+            "/api/v1/portfolio/analyze",
+            serde_json::json!({ "holdings": [
+                { "symbol": "reliance.ns", "quantity": 10 },
+                { "symbol": "^NSEI", "quantity": 1 },
+            ]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["stored"], false);
+        let holdings = body["holdings"].as_array().unwrap();
+        assert_eq!(holdings[0]["symbol"], "RELIANCE.NS");
+        let v0 = holdings[0]["price"].as_f64().unwrap() * 10.0;
+        assert!((holdings[0]["value_inr"].as_f64().unwrap() - v0).abs() < 1e-9);
+        let p = &body["portfolio"];
+        let shares: f64 = p["contributions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["risk_share"].as_f64().unwrap())
+            .sum();
+        assert!((shares - 1.0).abs() < 1e-9, "{shares}");
+        assert!(p["vol_annual"].as_f64().unwrap() > 0.0);
+        assert!(
+            p["risk"]["var_es"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["method"] == "historical")
+        );
+        // Bad input says why.
+        for (holdings, says) in [
+            (serde_json::json!([]), "1 to 10 holdings"),
+            (
+                serde_json::json!([{ "symbol": "RELIANCE.NS", "quantity": 0 }]),
+                "above 0",
+            ),
+            (
+                serde_json::json!([{ "symbol": "NOPE", "quantity": 1 }]),
+                "NOPE: no price history",
+            ),
+        ] {
+            let (status, body) = json_request(
+                app.clone(),
+                "POST",
+                "/api/v1/portfolio/analyze",
+                serde_json::json!({ "holdings": holdings }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert!(body.to_string().contains(says), "{body}");
+        }
     }
 
     #[tokio::test]

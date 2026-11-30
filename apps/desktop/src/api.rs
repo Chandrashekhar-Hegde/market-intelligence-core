@@ -92,13 +92,29 @@ pub async fn get(path: &str) -> Result<Value, String> {
 }
 
 async fn fetch(path: &str) -> Result<(Value, Option<String>), String> {
+    send(path, None).await
+}
+
+/// POST a JSON body; the answer is never cached (what is sent may be private, such as holdings).
+pub async fn post(path: &str, body: &Value) -> Result<Value, String> {
+    send(path, Some(body)).await.map(|(v, _)| v)
+}
+
+async fn send(path: &str, json: Option<&Value>) -> Result<(Value, Option<String>), String> {
     let mut req = http::Request::builder().uri(format!("{}{path}", base()));
+    if json.is_some() {
+        req = req
+            .method(http::Method::POST)
+            .header("content-type", "application/json");
+    }
     // The desktop sends the beta token from its environment (never from disk); the browser
     // sends the sign-in cookie by itself.
     if let Ok(token) = std::env::var("GM_ACCESS_TOKEN") {
         req = req.header("Authorization", format!("Bearer {token}"));
     }
-    let req = req.body(AsyncBody::default()).map_err(|e| e.to_string())?;
+    let req = req
+        .body(json.map_or_else(AsyncBody::default, |j| AsyncBody::from(j.to_string())))
+        .map_err(|e| e.to_string())?;
     let client = HTTP.get().ok_or("no HTTP client")?.clone();
     let resp = client.send(req).await.map_err(|e| e.to_string())?;
     let status = resp.status();
@@ -119,8 +135,11 @@ async fn fetch(path: &str) -> Result<(Value, Option<String>), String> {
         return Err(format!("{status}: {}", String::from_utf8_lossy(&bytes)));
     }
     let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    // Kept on disk so the next launch shows it at once (market data only, no secrets).
-    if let Some(file) = cache_file(path) {
+    // Kept on disk so the next launch shows it at once (market data only, no secrets; never
+    // what was POSTed).
+    if json.is_none()
+        && let Some(file) = cache_file(path)
+    {
         let _ = std::fs::create_dir_all(file.parent().expect("cache dir"));
         let _ = std::fs::write(&file, value.to_string());
     }
@@ -149,24 +168,39 @@ impl HttpClient for Ureq {
         let (tx, rx) = futures::channel::oneshot::channel();
         let uri = req.uri().to_string();
         let headers = req.headers().clone();
-        std::thread::spawn(move || {
-            let result = (|| -> anyhow::Result<(u16, Option<String>, Vec<u8>)> {
-                let mut r = ureq::get(&uri).config().http_status_as_error(false).build();
-                for (name, value) in &headers {
-                    r = r.header(name.as_str(), value.to_str()?);
-                }
-                let mut resp = r.call()?;
-                let status = resp.status().as_u16();
-                let date = resp
-                    .headers()
-                    .get("date")
-                    .and_then(|d| d.to_str().ok())
-                    .map(str::to_string);
-                Ok((status, date, resp.body_mut().read_to_vec()?))
-            })();
-            let _ = tx.send(result);
-        });
+        let post = req.method() == http::Method::POST;
+        let mut body = req.into_body();
         Box::pin(async move {
+            let mut sent = Vec::new();
+            futures::AsyncReadExt::read_to_end(&mut body, &mut sent).await?;
+            std::thread::spawn(move || {
+                let result = (|| -> anyhow::Result<(u16, Option<String>, Vec<u8>)> {
+                    let mut resp = if post {
+                        let mut r = ureq::post(&uri)
+                            .config()
+                            .http_status_as_error(false)
+                            .build();
+                        for (name, value) in &headers {
+                            r = r.header(name.as_str(), value.to_str()?);
+                        }
+                        r.send(&sent[..])?
+                    } else {
+                        let mut r = ureq::get(&uri).config().http_status_as_error(false).build();
+                        for (name, value) in &headers {
+                            r = r.header(name.as_str(), value.to_str()?);
+                        }
+                        r.call()?
+                    };
+                    let status = resp.status().as_u16();
+                    let date = resp
+                        .headers()
+                        .get("date")
+                        .and_then(|d| d.to_str().ok())
+                        .map(str::to_string);
+                    Ok((status, date, resp.body_mut().read_to_vec()?))
+                })();
+                let _ = tx.send(result);
+            });
             let (status, date, bytes) = rx.await??;
             let mut resp = http::Response::builder().status(status);
             if let Some(date) = date {
