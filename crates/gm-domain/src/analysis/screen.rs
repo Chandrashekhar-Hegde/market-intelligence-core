@@ -34,6 +34,15 @@ pub struct Screened {
     pub vol_annual: f64,
     /// Over the past year.
     pub return_1y: f64,
+    /// Over the last 1, 3, 5 and 21 sessions (the latest day, 3 days, a week, a month).
+    #[serde(default)]
+    pub return_1d: f64,
+    #[serde(default)]
+    pub return_3d: f64,
+    #[serde(default)]
+    pub return_1w: f64,
+    #[serde(default)]
+    pub return_1m: f64,
     pub worst_fall_1y: f64,
     pub last_close: f64,
     /// 12-1 month momentum: the return over the past year, skipping the last month. None under
@@ -79,6 +88,12 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
     };
     let vol_annual = numeric::variance(year).sqrt() * 252f64.sqrt();
     let return_1y = year.iter().sum::<f64>().exp_m1();
+    let last = |k: usize| {
+        returns[returns.len().saturating_sub(k)..]
+            .iter()
+            .sum::<f64>()
+            .exp_m1()
+    };
     let (mut peak, mut level, mut worst) = (0.0f64, 0.0f64, 0.0f64);
     for r in year {
         level += r;
@@ -128,6 +143,10 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
         median_value,
         vol_annual,
         return_1y,
+        return_1d: last(1),
+        return_3d: last(3),
+        return_1w: last(5),
+        return_1m: last(21),
         worst_fall_1y: worst.exp_m1(),
         last_close,
         verdict,
@@ -138,6 +157,18 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_period_returns_compound_the_latest_sessions() {
+        // 30 sessions: +1% each day except the last, which is −2%.
+        let mut r = vec![0.01f64.ln_1p(); 29];
+        r.push((-0.02f64).ln_1p());
+        let s = screen("X", &r, &vec![1e8; 30], 100.0);
+        assert!((s.return_1d - -0.02).abs() < 1e-12);
+        assert!((s.return_3d - (1.01f64.powi(2) * 0.98 - 1.0)).abs() < 1e-12);
+        assert!((s.return_1w - (1.01f64.powi(4) * 0.98 - 1.0)).abs() < 1e-12);
+        assert!((s.return_1m - (1.01f64.powi(20) * 0.98 - 1.0)).abs() < 1e-12);
+    }
 
     #[test]
     fn illiquid_new_or_wild_listings_are_avoided_with_their_reason() {

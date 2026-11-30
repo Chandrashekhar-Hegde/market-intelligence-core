@@ -24,7 +24,20 @@ for (const [name, engine, args] of engines) {
   const page = await context.newPage()
   const errors = []
   const api = []
-  page.on('pageerror', (e) => errors.push(e.message))
+  // WebKit reports a fetch cancelled by a reload or Back as "… due to access control checks".
+  // The app polls every few seconds, so one is in flight at each navigation below: those are
+  // cancellations, not errors, and only while navigating are they ignored.
+  let navigating = false
+  page.on('pageerror', (e) => {
+    if (navigating && /access control checks/.test(e.message)) return
+    errors.push(e.message)
+  })
+  const navigate = async (go) => {
+    navigating = true
+    await go()
+    await page.waitForTimeout(1_500)
+    navigating = false
+  }
   page.on('response', (r) => { if (r.url().includes('/api/v1/')) api.push(r.status()) })
   await page.goto(url)
   // The loader removes itself once the app runs, or turns into an error message.
@@ -55,8 +68,8 @@ for (const [name, engine, args] of engines) {
   const routes = []
   const opened = await hash()
   if (opened !== '#/guide') routes.push(`after opening How it works the address is "${opened}", not #/guide`)
-  await page.goto(new URL('#/plan', url).href)
-  await page.reload()
+  await navigate(() => page.goto(new URL('#/plan', url).href))
+  await navigate(() => page.reload())
   await page.waitForFunction(() => !document.querySelector('#loading:not(.error)'), null, { timeout: 60_000 })
   await page.waitForTimeout(4_000)
   const reloaded = await hash()
@@ -65,7 +78,7 @@ for (const [name, engine, args] of engines) {
   await page.waitForTimeout(2_500)
   const moved = await hash()
   if (moved !== '#/guide') routes.push(`the sidebar didn't move the address to #/guide ("${moved}")`)
-  await page.goBack()
+  await navigate(() => page.goBack())
   await page.waitForTimeout(3_000)
   const back = await hash()
   if (back !== '#/plan') routes.push(`Back ended on "${back}", not #/plan (the app must follow, not rewrite it)`)
