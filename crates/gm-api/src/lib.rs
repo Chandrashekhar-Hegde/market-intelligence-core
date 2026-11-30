@@ -2059,7 +2059,7 @@ fn vote_on(
 /// Recent news that mentions the instrument (GDELT), the tone of its coverage, and how the price
 /// moved after each story beyond what the market explains. Measurement only; nothing is stored.
 /// Google News topic searches behind the desk (last day), besides the publisher feeds.
-const DESK_QUERIES: [(&str, &str); 3] = [
+const DESK_QUERIES: [(&str, &str); 4] = [
     (
         "Google News: India",
         "RBI OR rupee OR FII OR FPI OR Sensex OR Nifty when:1d",
@@ -2072,6 +2072,9 @@ const DESK_QUERIES: [(&str, &str); 3] = [
         "Google News: AI",
         "Groq OR OpenAI OR Nvidia OR xAI OR Anthropic OR \"AI stocks\" when:1d",
     ),
+    // Moneycontrol's own RSS answers 403 to automated readers (30 Nov 2026) and served a 2017
+    // story before that; Google News carries its stories, minutes old.
+    ("Google News: Moneycontrol", "site:moneycontrol.com when:1d"),
 ];
 /// Stories older than this leave the desk.
 const DESK_HOURS: f64 = 36.0;
@@ -2120,7 +2123,12 @@ async fn desk_stories(
         match result {
             Ok(found) => {
                 sources.push(serde_json::json!({ "name": name, "ok": true, "count": found.len(), "error": null }));
-                stories.extend(found.iter().cloned());
+                // Each source, Google's topic searches included, takes its own turn in the
+                // fair mix (so Moneycontrol isn't one share of 'Google News').
+                stories.extend(found.iter().cloned().map(|mut st| {
+                    st.source = name.to_string();
+                    st
+                }));
             }
             Err(e) => sources.push(
                 serde_json::json!({ "name": name, "ok": false, "count": 0, "error": e.to_string() }),
@@ -4473,8 +4481,14 @@ mod tests {
         let (status, body) = get_json(news_app(false, true).await, "/api/v1/desk").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let sources = body["sources"].as_array().unwrap();
-        // Fifteen publisher and NSE feeds and three topic searches, each reported.
-        assert_eq!(sources.len(), 18, "{sources:?}");
+        // Fifteen publisher and NSE feeds and four topic searches (Moneycontrol among them),
+        // each reported.
+        assert_eq!(sources.len(), 19, "{sources:?}");
+        assert!(
+            sources
+                .iter()
+                .any(|s| s["name"] == "Google News: Moneycontrol")
+        );
         assert!(sources.iter().all(|s| s["ok"] == true), "{sources:?}");
         let stories = body["stories"].as_array().unwrap();
         assert!(
