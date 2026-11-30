@@ -127,6 +127,8 @@ struct AppState {
     brief: brief::Cache,
     /// Every NSE listing's last two years and the screen built on them.
     exchange: exchange::Shared,
+    /// Today's warnings across NSE and the study behind them (`exchange::compute_warnings`).
+    warnings: exchange::SharedWarnings,
     /// Other exchanges' index members, screened (`boards`).
     markets: boards::Shared,
     /// AMFI's mutual funds, grouped by use.
@@ -381,6 +383,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         brief: Arc::default(),
         exchange: Arc::default(),
         markets: Arc::default(),
+        warnings: Arc::default(),
         funds: Arc::default(),
         data_dir: config.data_dir.clone(),
         registry: Arc::new(RuleRegistry::builtin()),
@@ -547,6 +550,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/brief", get(brief::brief))
         .route("/api/v1/universe", get(exchange::universe))
         .route("/api/v1/market", get(exchange::market))
+        .route("/api/v1/warnings", get(exchange::warnings))
         .route("/api/v1/funds", get(funds::funds))
         .route("/api/v1/plan", get(plan::plan_route))
         .route("/api/v1/stream", get(stream))
@@ -4669,6 +4673,98 @@ mod tests {
         );
         assert!((body["gainers"][0]["change"].as_f64().unwrap() - 0.04f64.exp_m1()).abs() < 1e-6);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn warnings_flag_todays_unusual_listings_with_their_facts() {
+        let dir = std::env::temp_dir().join(format!("gm-warn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let day0 = chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let n = 120;
+        let days: Vec<chrono::NaiveDate> = (0..n).map(|i| day0 + chrono::Days::new(i)).collect();
+        // Calm listings; on the last day PUMP (thin) jumps 10% at its high on heavy volume with
+        // little delivery, and BIG (liquid) trades as usual.
+        // Each listing its own pattern (`shift`), so moves against the market vary.
+        let calm = |value: f64, shift: u64, last: (f64, f64)| -> Vec<serde_json::Value> {
+            (0..n)
+                .map(|i| {
+                    let (r, v) = if i == n - 1 {
+                        last
+                    } else {
+                        (
+                            [0.004, -0.003, 0.002, -0.005, 0.001][((i + shift) % 5) as usize],
+                            value * (1.0 + (i % 5) as f64 / 10.0),
+                        )
+                    };
+                    serde_json::json!([i, 100.0, r, v])
+                })
+                .collect()
+        };
+        // Open, high, low and delivery; the series' closes are all 100, so a high of 100 means
+        // the close was the day's high.
+        let extra = |last_delivery: f64, last_at: i8| -> Vec<serde_json::Value> {
+            (0..n)
+                .map(|i| {
+                    if i == n - 1 {
+                        let high = if last_at > 0 { 100.0 } else { 101.0 };
+                        serde_json::json!([i, 99.0, high, 98.0, last_delivery])
+                    } else {
+                        serde_json::json!([i, 100.0, 101.0, 99.0, 50.0 + (i % 7) as f64])
+                    }
+                })
+                .collect()
+        };
+        let store = serde_json::json!({
+            "days": days, "holidays": [],
+            "series": {
+                "PUMP": calm(2e5, 0, (1.10f64.ln(), 5e7)),
+                "BIG": calm(5e9, 2, (0.003, 5.5e9)),
+                // More calm listings, so the market's median move stays the market's.
+                "MID": calm(5e8, 1, (0.001, 5e8)),
+                "LOW": calm(5e8, 3, (-0.002, 5e8)),
+            },
+            "names": { "PUMP": "Pump Industries Ltd" },
+            "extra": { "PUMP": extra(6.0, 1), "BIG": extra(55.0, 0), "MID": extra(55.0, 0), "LOW": extra(55.0, 0) },
+            "full_days": days,
+        });
+        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, body) = get_json(app.clone(), "/api/v1/warnings").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["n_flagged"], 1, "{body}");
+        let pump = &body["listings"][0];
+        assert_eq!(pump["symbol"], "PUMP");
+        assert_eq!(pump["name"], "Pump Industries Ltd");
+        assert_eq!(pump["risk"], "manipulation");
+        let kinds: Vec<&str> = pump["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["detector"].as_str().unwrap())
+            .collect();
+        for k in [
+            "volume_spike",
+            "jump",
+            "low_delivery",
+            "band_hit",
+            "thin_spike",
+        ] {
+            assert!(kinds.contains(&k), "{k} missing: {kinds:?}");
+        }
+        assert_eq!(body["study"].as_array().unwrap().len(), 6);
+        assert_eq!(body["days_with_delivery"], n);
+        // One symbol, as the Instrument screen asks for it.
+        let (_, one) = get_json(app.clone(), "/api/v1/warnings?symbol=PUMP.NS").await;
+        assert_eq!(one["listings"].as_array().unwrap().len(), 1);
+        let (_, none) = get_json(app, "/api/v1/warnings?symbol=BIG.BO").await;
+        assert!(none["listings"].as_array().unwrap().is_empty(), "{none}");
     }
 
     #[tokio::test]

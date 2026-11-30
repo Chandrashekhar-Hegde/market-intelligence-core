@@ -140,6 +140,11 @@ What it does not yet do is **watch for the smoke before the fire**; that is the 
      - It is fitted on year one, tested on year two, and Holm-corrected across detectors.
      - Only a detector that beats chance out of sample may ever say "sell now" or "avoid", and it
        will always show its hit rate.
+   - **Result (30 Nov, METHODOLOGY "Warnings"):** every sign came before a big move within a
+     week 1.4–2.2 times as often as an ordinary day, in both years. The direction was a coin
+     flip (44–57% went the other way). So the app warns of turbulence with each sign's measured
+     rate, and still never says buy or sell. News bursts wait for months of recorded headlines;
+     sector divergence waits for a sector map.
 2. **Planner replay (#163).** Re-run the planner on past dates without looking ahead, and score
    its picks against what happened. This is the same standard as everything above: no claim
    without an out-of-sample check.

@@ -120,6 +120,12 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63 in 100 |
 | `MAX_VOL` | 60% a year | Judgement | A 1-in-20 bad day then costs about 6% of the holding, over three times the NIFTY 50's |
 
+## Event study (`event_study.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `ESTIMATION` | days [−250, −30] | Convention (cited) | MacKinlay (1997): about a year before, ending a month before so the run-up doesn't bias α, β |
+| `WINDOWS` | [−1, +1], [0, +5], [0, +20] | Convention (cited) | The announcement days, the next week and the next month (MacKinlay 1997) |
+
 ## NSE cross-check (`quality.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
@@ -137,6 +143,22 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
 | `ERC_ITERATIONS` | 500 | Numerical | Fixed-point equal-risk iteration (Chaves, Hsu, Li & Shakernia 2012) converges in tens; a test checks contributions equal within 1% |
+
+## Warnings (`warnings.rs`, #174)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `LOOKBACK` | 60 sessions | Convention | About three months of the listing's own days: recent enough to be its current normal |
+| `MIN_HISTORY` | 40 days | Convention | Enough points for a stable median and MAD |
+| `ALERT_Z` | 4 robust σ | Convention | Once in ~15,000 days under a normal; fat tails make it commoner, and the study measures what follows |
+| `MAD_TO_SIGMA` | 1.4826 | Convention | Consistent scale of the MAD under normality |
+| `LOW_DELIVERY_SHARE` | 0.5 | Convention | Delivery under half its own usual level on a volume spike: most volume bought and sold within the day |
+| `PRICE_BANDS` | 2%, 5%, 10%, 20% | Market fact | NSE's daily price bands for shares outside the derivatives segment |
+| `BAND_SLACK` | 0.25 percentage points | Convention | Closing on a band after tick rounding |
+| `AHEAD` | 5 sessions | Convention | "Smoke before fire": a week ahead (the #174 scope: 1–5 days) |
+| `BIG_MOVE_SIGMA` | 2 | Convention | A big move: beyond 2σ of the listing's usual (robust) swing over the week, market-adjusted |
+| `MIN_FIRINGS` | 30 | Convention | Fewer firings in the test half can't establish a rate |
+| `FAMILY_ALPHA` | 0.05 | Convention | Holm (1979) across the six detectors |
+| `ALL` (`Detector::ALL`) | the six detectors | Definition | The list the study runs over |
 
 ## Legacy and numerical
 | Constant | Value | Kind | Basis |
