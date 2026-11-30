@@ -1,0 +1,296 @@
+{
+  "amounts": [
+    10000.0,
+    100000.0
+  ],
+  "from": "2019-03-28",
+  "fund": "AMFI 118577 (Franklin India Liquid Fund, direct growth) via api.mfapi.in",
+  "month_ends": 92,
+  "rows": [
+    {
+      "beat_cash": 1.0,
+      "beat_nifty": 0.45652173913043476,
+      "beat_third": 0.44021739130434784,
+      "breach": 0.0,
+      "days": 3,
+      "limit": 0.02,
+      "mean": 0.0008313086117771618,
+      "mean_cash": 0.0008313086117771618,
+      "mean_nifty": 0.0022755688055204272,
+      "mean_third": 0.0012870962579176032,
+      "n": 184,
+      "picks": {
+        "the cash-like fund": 184
+      },
+      "same_as_cash": 1.0,
+      "worst": 0.00006250696000006428
+    },
+    {
+      "beat_cash": 1.0,
+      "beat_nifty": 0.45652173913043476,
+      "beat_third": 0.44021739130434784,
+      "breach": 0.0,
+      "days": 3,
+      "limit": 0.05,
+      "mean": 0.0008313086117771618,
+      "mean_cash": 0.0008313086117771618,
+      "mean_nifty": 0.0022755688055204272,
+      "mean_third": 0.0012870962579176032,
+      "n": 184,
+      "picks": {
+        "the cash-like fund": 184
+      },
+      "same_as_cash": 1.0,
+      "worst": 0.00006250696000006428
+    },
+    {
+      "beat_cash": 0.9945652173913043,
+      "beat_nifty": 0.483695652173913,
+      "beat_third": 0.45108695652173914,
+      "breach": 0.0,
+      "days": 3,
+      "limit": 0.15,
+      "mean": 0.0011243201084970074,
+      "mean_cash": 0.0008313086117771618,
+      "mean_nifty": 0.0022755688055204272,
+      "mean_third": 0.0012870962579176032,
+      "n": 184,
+      "picks": {
+        "the NIFTY 50 ETF": 6,
+        "the cash-like fund": 178
+      },
+      "same_as_cash": 0.967391304347826,
+      "worst": -0.033289264002227925
+    },
+    {
+      "beat_cash": 1.0,
+      "beat_nifty": 0.42934782608695654,
+      "beat_third": 0.4673913043478261,
+      "breach": 0.0,
+      "days": 5,
+      "limit": 0.02,
+      "mean": 0.0012490067593695698,
+      "mean_cash": 0.0012490067593695698,
+      "mean_nifty": 0.0037057486531547946,
+      "mean_third": 0.0022007731938554205,
+      "n": 184,
+      "picks": {
+        "the cash-like fund": 184
+      },
+      "same_as_cash": 1.0,
+      "worst": 0.0004721317599998656
+    },
+    {
+      "beat_cash": 0.9184782608695652,
+      "beat_nifty": 0.4891304347826087,
+      "beat_third": 0.45652173913043476,
+      "breach": 0.0,
+      "days": 5,
+      "limit": 0.05,
+      "mean": 0.0007272218805766791,
+      "mean_cash": 0.0012490067593695698,
+      "mean_nifty": 0.0037057486531547946,
+      "mean_third": 0.0022007731938554205,
+      "n": 184,
+      "picks": {
+        "the NIFTY 50 ETF": 26,
+        "the cash-like fund": 158
+      },
+      "same_as_cash": 0.8586956521739131,
+      "worst": -0.03405388725357056
+    },
+    {
+      "beat_cash": 0.8695652173913043,
+      "beat_nifty": 0.6358695652173914,
+      "beat_third": 0.5217391304347826,
+      "breach": 0.0,
+      "days": 5,
+      "limit": 0.15,
+      "mean": 0.0028142402134063355,
+      "mean_cash": 0.0012490067593695698,
+      "mean_nifty": 0.0037057486531547946,
+      "mean_third": 0.0022007731938554205,
+      "n": 184,
+      "picks": {
+        "the NIFTY 50 ETF": 62,
+        "the cash-like fund": 122
+      },
+      "same_as_cash": 0.6630434782608695,
+      "worst": -0.06077239209423051
+    },
+    {
+      "beat_cash": 1.0,
+      "beat_nifty": 0.41208791208791207,
+      "beat_third": 0.46703296703296704,
+      "breach": 0.0,
+      "days": 21,
+      "limit": 0.02,
+      "mean": 0.004963388967395604,
+      "mean_cash": 0.004963388967395604,
+      "mean_nifty": 0.0073963740421924,
+      "mean_third": 0.007408037869793817,
+      "n": 182,
+      "picks": {
+        "the cash-like fund": 182
+      },
+      "same_as_cash": 1.0,
+      "worst": 0.0023366491199998565
+    },
+    {
+      "beat_cash": 0.8956043956043956,
+      "beat_nifty": 0.43956043956043955,
+      "beat_third": 0.4945054945054945,
+      "breach": 0.005494505494505495,
+      "days": 21,
+      "limit": 0.05,
+      "mean": 0.0065452961408292995,
+      "mean_cash": 0.004963388967395604,
+      "mean_nifty": 0.0073963740421924,
+      "mean_third": 0.007408037869793817,
+      "n": 182,
+      "picks": {
+        "NIFTY and gold at equal risk": 43,
+        "the cash-like fund": 139
+      },
+      "same_as_cash": 0.7637362637362637,
+      "worst": -0.0998840800078392
+    },
+    {
+      "beat_cash": 0.5934065934065934,
+      "beat_nifty": 0.8021978021978022,
+      "beat_third": 0.5274725274725275,
+      "breach": 0.01098901098901099,
+      "days": 21,
+      "limit": 0.15,
+      "mean": 0.0074200938349719405,
+      "mean_cash": 0.004963388967395604,
+      "mean_nifty": 0.0073963740421924,
+      "mean_third": 0.007408037869793817,
+      "n": 182,
+      "picks": {
+        "NIFTY and gold at equal risk": 33,
+        "the NIFTY 50 ETF": 116,
+        "the cash-like fund": 9,
+        "the gold ETF": 24
+      },
+      "same_as_cash": 0.04945054945054945,
+      "worst": -0.23185141273231522
+    },
+    {
+      "beat_cash": 1.0,
+      "beat_nifty": 0.39325842696629215,
+      "beat_third": 0.28651685393258425,
+      "breach": 0.0,
+      "days": 63,
+      "limit": 0.02,
+      "mean": 0.014651645503219103,
+      "mean_cash": 0.014651645503219103,
+      "mean_nifty": 0.02975023550558197,
+      "mean_third": 0.030673858822950876,
+      "n": 178,
+      "picks": {
+        "the cash-like fund": 178
+      },
+      "same_as_cash": 1.0,
+      "worst": 0.0075296332799998705
+    },
+    {
+      "beat_cash": 0.9719101123595506,
+      "beat_nifty": 0.42134831460674155,
+      "beat_third": 0.34831460674157305,
+      "breach": 0.011235955056179775,
+      "days": 63,
+      "limit": 0.05,
+      "mean": 0.016053048199817586,
+      "mean_cash": 0.014651645503219103,
+      "mean_nifty": 0.02975023550558197,
+      "mean_third": 0.030673858822950876,
+      "n": 178,
+      "picks": {
+        "NIFTY and gold at equal risk": 22,
+        "the cash-like fund": 156
+      },
+      "same_as_cash": 0.8764044943820225,
+      "worst": -0.07650383408927917
+    },
+    {
+      "beat_cash": 0.6629213483146067,
+      "beat_nifty": 0.7191011235955056,
+      "beat_third": 0.5393258426966292,
+      "breach": 0.0056179775280898875,
+      "days": 63,
+      "limit": 0.15,
+      "mean": 0.03478044867090322,
+      "mean_cash": 0.014651645503219103,
+      "mean_nifty": 0.02975023550558197,
+      "mean_third": 0.030673858822950876,
+      "n": 178,
+      "picks": {
+        "NIFTY and gold at equal risk": 80,
+        "the NIFTY 50 ETF": 82,
+        "the gold ETF": 16
+      },
+      "same_as_cash": 0.0,
+      "worst": -0.290596071586609
+    },
+    {
+      "beat_cash": 1.0,
+      "beat_nifty": 0.375,
+      "beat_third": 0.03125,
+      "breach": 0.0,
+      "days": 250,
+      "limit": 0.02,
+      "mean": 0.05818249367983126,
+      "mean_cash": 0.05818249367983126,
+      "mean_nifty": 0.14492506057676802,
+      "mean_third": 0.14573509300168702,
+      "n": 160,
+      "picks": {
+        "the cash-like fund": 160
+      },
+      "same_as_cash": 1.0,
+      "worst": 0.03221685071999982
+    },
+    {
+      "beat_cash": 1.0,
+      "beat_nifty": 0.4,
+      "beat_third": 0.18125,
+      "breach": 0.0,
+      "days": 250,
+      "limit": 0.05,
+      "mean": 0.07958973074950089,
+      "mean_cash": 0.05818249367983126,
+      "mean_nifty": 0.14492506057676802,
+      "mean_third": 0.14573509300168702,
+      "n": 160,
+      "picks": {
+        "NIFTY and gold at equal risk": 24,
+        "the cash-like fund": 136
+      },
+      "same_as_cash": 0.85,
+      "worst": 0.03221685071999982
+    },
+    {
+      "beat_cash": 0.9125,
+      "beat_nifty": 0.575,
+      "beat_third": 0.61875,
+      "breach": 0.01875,
+      "days": 250,
+      "limit": 0.15,
+      "mean": 0.1407610218017241,
+      "mean_cash": 0.05818249367983126,
+      "mean_nifty": 0.14492506057676802,
+      "mean_third": 0.14573509300168702,
+      "n": 160,
+      "picks": {
+        "NIFTY and gold at equal risk": 96,
+        "the NIFTY 50 ETF": 15,
+        "the cash-like fund": 46,
+        "the gold ETF": 3
+      },
+      "same_as_cash": 0.2875,
+      "worst": -0.2120003844032287
+    }
+  ],
+  "to": "2026-10-30"
+}

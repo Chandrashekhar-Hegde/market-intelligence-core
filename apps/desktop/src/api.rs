@@ -523,6 +523,12 @@ pub async fn funds(use_for: &str, q: &str) -> Result<Funds, String> {
 pub struct PlanAnswer {
     pub plan: gm_domain::analysis::planner::Plan,
     pub method: String,
+    /// How the planner's pick did when replayed on past dates (#163), in one line.
+    #[serde(default)]
+    pub track_record: Option<serde_json::Value>,
+    /// Why these choices for this period and amount.
+    #[serde(default)]
+    pub choices_why: Option<String>,
 }
 
 /// The time-bound planner for an amount, a period in trading days and a loss limit.

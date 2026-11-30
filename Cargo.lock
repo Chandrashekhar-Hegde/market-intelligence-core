@@ -746,6 +746,7 @@ dependencies = [
  "gm-domain",
  "gm-integrations",
  "gm-persistence",
+ "reqwest",
  "rustls",
  "serde",
  "serde_json",

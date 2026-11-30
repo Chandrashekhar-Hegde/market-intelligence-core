@@ -17,16 +17,46 @@ use serde::Deserialize;
 use crate::{ApiError, AppState};
 
 /// Trading days of shared history the simulation draws from (about two years).
-const HISTORY: usize = 500;
+pub const HISTORY: usize = 500;
 /// The growth every market holding is given: NIFTY 50's average over ten years to Nov 2026
 /// (11.5% a year, ± about 5%, the app's own analysis). Each holding keeps its own swings and
 /// co-movements, but not its recent average: one company's or one asset's past growth can't be
 /// told apart from the market's (Phase 0.9), and the momentum stocks were chosen *because* their
 /// past year was large, so replaying it would promise what selection put there.
-const EQUITY_GROWTH: f64 = 0.115;
+pub const EQUITY_GROWTH: f64 = 0.115;
+/// Single stocks are offered only for periods at least this long (about 6 months). No tested
+/// method picks single stocks over days or weeks: every timing rule failed on the NIFTY 50
+/// (0.6), and the momentum lean was tested on stocks held a month at a time for years.
+pub const STOCKS_FROM_DAYS: usize = 126;
+/// The per-stock DP charge on selling may take at most this share of the amount, which sets how
+/// many stocks an amount can hold.
+pub const MAX_CHARGE_SHARE: f64 = 0.005;
+
+/// How many stocks the amount carries: each one sold costs a DP charge (₹15.93), kept within
+/// `MAX_CHARGE_SHARE` of the amount, between 2 and 10.
+pub fn stocks_for(amount: f64) -> usize {
+    ((amount * MAX_CHARGE_SHARE / gm_domain::analysis::plain::DP_CHARGE).floor() as usize)
+        .clamp(2, 10)
+}
+
+/// Why these choices for this period and amount, in one line.
+pub fn choices_why(days: usize, amount: f64) -> String {
+    if days < STOCKS_FROM_DAYS {
+        format!(
+            "For {days} trading days the choices are the cash-like fund, the NIFTY 50 ETF, gold, and the two at equal risk: no tested method picks single stocks over days or weeks, so none are offered unless you name them."
+        )
+    } else {
+        format!(
+            "For {days} trading days the choices add the momentum lean ({} stocks: each costs ₹15.93 to sell, so ₹{:.0} carries {} within 0.5% in charges). Over long periods index funds and ETFs stay the evidence-based default.",
+            stocks_for(amount),
+            amount,
+            stocks_for(amount)
+        )
+    }
+}
 
 #[derive(Debug, Deserialize)]
-pub struct PlanQuery {
+pub(crate) struct PlanQuery {
     amount: f64,
     /// Trading days to hold (1 … 750).
     days: usize,
@@ -38,7 +68,7 @@ pub struct PlanQuery {
     goal: Option<f64>,
 }
 
-pub async fn plan_route(
+pub(crate) async fn plan_route(
     State(state): State<AppState>,
     Query(q): Query<PlanQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
@@ -108,8 +138,12 @@ pub async fn plan_route(
                 .unwrap_or(0.0)
                 .total_cmp(&a.momentum_12_1.unwrap_or(0.0))
         });
-        // As many as the amount carries: each stock costs a ₹15.93 DP charge to sell.
-        let k = ((q.amount / 10_000.0) as usize).clamp(2, MOMENTUM_TOP.min(10));
+        // Only for long enough periods, and as many as the amount carries.
+        let k = if q.days >= STOCKS_FROM_DAYS {
+            stocks_for(q.amount).min(MOMENTUM_TOP)
+        } else {
+            0
+        };
         let momentum: Vec<String> = mom
             .iter()
             .take(k)
@@ -246,11 +280,13 @@ pub async fn plan_route(
     Ok(Json(serde_json::json!({
         "plan": result,
         "history_days": common.len(),
+        "track_record": track_record(q.days, max_loss / q.amount),
+        "choices_why": choices_why(q.days, q.amount),
         "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. The pick, among choices whose average loss in the worst 5% of futures stays within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
     })))
 }
 
-fn covariance(a: &[f64], b: &[f64]) -> f64 {
+pub fn covariance(a: &[f64], b: &[f64]) -> f64 {
     let n = a.len().min(b.len()).max(2) as f64;
     let (ma, mb) = (a.iter().sum::<f64>() / n, b.iter().sum::<f64>() / n);
     a.iter()
@@ -258,4 +294,82 @@ fn covariance(a: &[f64], b: &[f64]) -> f64 {
         .map(|(x, y)| (x - ma) * (y - mb))
         .sum::<f64>()
         / (n - 1.0)
+}
+
+/// The planner replayed at past month-ends without looking ahead (`bin/replay_plan`, #163).
+const TRACK_RECORD: &str = include_str!("track_record.json");
+
+/// The replay row nearest this request (period first, then loss limit as a share of the
+/// amount), and one plain line about it.
+pub fn track_record(days: usize, limit_share: f64) -> Option<serde_json::Value> {
+    let all: serde_json::Value = serde_json::from_str(TRACK_RECORD).ok()?;
+    let rows = all["rows"].as_array()?;
+    let f = |r: &serde_json::Value, k: &str| r[k].as_f64().unwrap_or(f64::NAN);
+    let row = rows.iter().min_by(|a, b| {
+        let key = |r: &serde_json::Value| {
+            (
+                (f(r, "days") / days as f64).ln().abs(),
+                (f(r, "limit") - limit_share).abs(),
+            )
+        };
+        key(a)
+            .partial_cmp(&key(b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })?;
+    let pct = |x: f64| format!("{:+.1}%", x * 100.0);
+    let share = |x: f64| format!("{:.0}%", x * 100.0);
+    let beat = f(row, "mean") > f(row, "mean_third");
+    let line = format!(
+        "Track record: replayed at {} past month-ends since {} without looking ahead, for {} trading days with a {:.0}% loss limit, the pick made {} on average after costs, against {} for a third each in the cash fund, NIFTY and gold, and {} for the cash fund alone. It did at least as well as the third-each mix {} of the time and lost more than the limit {} of the time. {}",
+        all["month_ends"],
+        all["from"].as_str().unwrap_or(""),
+        f(row, "days"),
+        f(row, "limit") * 100.0,
+        pct(f(row, "mean")),
+        pct(f(row, "mean_third")),
+        pct(f(row, "mean_cash")),
+        share(f(row, "beat_third")),
+        share(f(row, "breach")),
+        if beat {
+            "Here it has beaten the simple mix on average."
+        } else {
+            "Here it has not beaten the simple mix on average: keeping within the limit is what it does, not beating the market."
+        }
+    );
+    let mut out = row.clone();
+    out["line"] = serde_json::Value::String(line);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn choices_follow_the_period_and_the_amount() {
+        use super::{STOCKS_FROM_DAYS, choices_why, stocks_for};
+        // ₹10,000 × 0.5% / ₹15.93 = 3 stocks; ₹1 lakh would carry 31, capped at 10; tiny amounts 2.
+        assert_eq!(stocks_for(10_000.0), 3);
+        assert_eq!(stocks_for(100_000.0), 10);
+        assert_eq!(stocks_for(1_000.0), 2);
+        assert!(choices_why(21, 10_000.0).contains("no tested method picks single stocks"));
+        assert!(choices_why(STOCKS_FROM_DAYS, 10_000.0).contains("momentum lean (3 stocks"));
+    }
+
+    #[test]
+    fn the_track_record_nearest_the_request_is_quoted_in_plain_words() {
+        let r = super::track_record(63, 0.15).unwrap();
+        assert_eq!(r["days"], 63);
+        assert_eq!(r["limit"], 0.15);
+        let line = r["line"].as_str().unwrap();
+        assert!(line.starts_with("Track record: replayed at "), "{line}");
+        assert!(
+            line.contains("a third each in the cash fund, NIFTY and gold"),
+            "{line}"
+        );
+        // A week with a 4% limit is nearest to 5 days and 5%.
+        let w = super::track_record(6, 0.04).unwrap();
+        assert_eq!(
+            (w["days"].as_u64(), w["limit"].as_f64()),
+            (Some(5), Some(0.05))
+        );
+    }
 }
