@@ -31,7 +31,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     (
         "Where the data comes from",
         &[
-            "Prices and history: Yahoo Finance (free, unofficial). Closing prices are adjusted for splits and dividends, so a payout doesn't look like a crash. The price on the Instrument screen is checked every 10 seconds while the market is open, with the time of the last trade.",
+            "Prices and history: Yahoo Finance (free, unofficial). Closing prices are adjusted for splits and dividends, so a payout doesn't look like a crash. While the market is open the Instrument screen shows the live price (Yahoo's stream, about 2 seconds behind on NSE), checked every 2 seconds with the time of the last trade; the possible futures and today's close range are recomputed from it as it moves.",
             "NSE's own daily files (bhavcopy) for every listed share and ETF, and AMFI for every mutual fund's daily value.",
             "When Yahoo's search finds nothing, the search falls back to NSE's listings and OpenFIGI, Bloomberg's free symbol service, and says so.",
             "News: Google News, Economic Times, Mint, Business Standard, BusinessLine, CNBC and Bloomberg feeds, read by Gemini when its key is set, otherwise by the built-in reader.",

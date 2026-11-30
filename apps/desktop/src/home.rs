@@ -32,6 +32,11 @@ pub struct HomeView {
 
 impl EventEmitter<Open> for HomeView {}
 
+/// The home's price cards are refreshed this often (the server answers with live ticks).
+const QUOTE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+/// Price refreshes between full refreshes: 12 × 5 s, a minute.
+const QUOTE_ROUNDS: usize = 12;
+
 impl HomeView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let mut v = Self {
@@ -45,7 +50,8 @@ impl HomeView {
         v
     }
 
-    /// Fetches everything again (on opening, and each time the home is shown).
+    /// Fetches everything again (on opening, and each time the home is shown): the price cards
+    /// every `QUOTE_EVERY`, everything else every minute.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self._task = Some(cx.spawn(async move |this, cx| {
             loop {
@@ -87,8 +93,24 @@ impl HomeView {
                 if alive.is_err() {
                     break;
                 }
-                // Again every minute, so the open's moves and headlines show as they happen.
-                cx.background_executor().timer(crate::news::REFRESH).await;
+                // The price cards every few seconds for a minute (live ticks from the server),
+                // then the movers, warnings and headlines again.
+                for _ in 0..QUOTE_ROUNDS {
+                    cx.background_executor().timer(QUOTE_EVERY).await;
+                    let quotes =
+                        futures::future::join_all(CARDS.iter().map(|(s, _)| api::quote(s))).await;
+                    let alive = this.update(cx, |v, cx| {
+                        for (slot, q) in v.quotes.iter_mut().zip(quotes) {
+                            if q.is_ok() || slot.is_none() {
+                                *slot = Some(q);
+                            }
+                        }
+                        cx.notify();
+                    });
+                    if alive.is_err() {
+                        return;
+                    }
+                }
             }
         }));
     }

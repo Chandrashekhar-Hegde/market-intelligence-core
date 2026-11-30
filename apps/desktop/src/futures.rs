@@ -147,6 +147,11 @@ impl FuturesView {
         }
     }
 
+    /// The price the futures start from (0 before any instrument).
+    pub(crate) fn anchored_at(&self) -> f64 {
+        self.price
+    }
+
     pub(crate) fn shown(&self) -> Option<&api::Futures> {
         self.cache.get(&self.days)?.as_ref().ok()
     }
