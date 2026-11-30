@@ -37,7 +37,19 @@ pub struct Store {
     /// Company names from the daily file (newer format only), for searching by name.
     #[serde(default)]
     pub names: HashMap<String, String>,
+    /// From NSE's full daily file, for the warnings: per listing, its days' overnight gap,
+    /// delivery share and where it closed in the day's range.
+    #[serde(default)]
+    pub extra: HashMap<String, Vec<Extra>>,
+    /// Days whose full file has been read (or found missing).
+    #[serde(default)]
+    pub full_days: BTreeSet<NaiveDate>,
 }
+
+/// Index into `Store::days`, the day's open, high and low, and its delivery % (None when not
+/// reported: an Option, not NaN, because JSON writes NaN as null and can't read it back).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Extra(pub u32, pub f32, pub f32, pub f32, pub Option<f32>);
 
 impl Store {
     fn add(&mut self, day: NaiveDate, rows: &[gm_integrations::bhavcopy::Row]) {
@@ -57,6 +69,27 @@ impl Store {
                 r.close as f32,
                 ret as f32,
                 (r.close * r.volume) as f32,
+            ));
+        }
+    }
+
+    fn add_full(&mut self, day: NaiveDate, rows: &[gm_integrations::bhavcopy::FullRow]) {
+        self.full_days.insert(day);
+        let Some(idx) = self.days.iter().position(|d| *d == day) else {
+            return;
+        };
+        for r in rows {
+            if !self.series.contains_key(&r.symbol) {
+                continue;
+            }
+            let points = self.extra.entry(r.symbol.clone()).or_default();
+            points.retain(|e| e.0 != idx as u32);
+            points.push(Extra(
+                idx as u32,
+                r.open as f32,
+                r.high as f32,
+                r.low as f32,
+                r.delivery_pct.map(|d| d as f32),
             ));
         }
     }
@@ -83,6 +116,19 @@ impl Store {
             points.sort_by_key(|p| p.0);
         }
         self.series.retain(|_, p| !p.is_empty());
+        for points in self.extra.values_mut() {
+            points.retain_mut(|p| match remap.get(&p.0) {
+                Some(&n) => {
+                    p.0 = n;
+                    true
+                }
+                None => false,
+            });
+            points.sort_by_key(|p| p.0);
+        }
+        self.extra.retain(|_, p| !p.is_empty());
+        let kept: BTreeSet<NaiveDate> = self.days.iter().copied().collect();
+        self.full_days.retain(|d| kept.contains(d));
         let series = &self.series;
         self.names.retain(|s, _| series.contains_key(s));
     }
@@ -142,18 +188,40 @@ fn save(state: &AppState, store: &Store) {
 /// Loads the store, then keeps it filled: missing days (newest first), then each evening.
 /// The saved store from the data volume, so answers don't wait for the archive after a restart.
 pub fn load_snapshot(state: &AppState) {
-    if let Some(dir) = &state.data_dir
-        && let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT))
-        && let Ok(store) = serde_json::from_slice::<Store>(&bytes)
-    {
-        let screened = store.screen();
-        *state.exchange.write().expect("exchange lock") = (store, screened);
+    let Some(dir) = &state.data_dir else { return };
+    let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT)) else {
+        return;
+    };
+    match serde_json::from_slice::<Store>(&bytes) {
+        Ok(store) => {
+            let screened = store.screen();
+            *state.exchange.write().expect("exchange lock") = (store, screened);
+        }
+        // A file that can't be read is kept aside, never overwritten by a fresh fetch, so two
+        // years of history can be recovered.
+        Err(error) => {
+            let aside = dir.join(format!("{SNAPSHOT}.unreadable"));
+            tracing::error!(%error, ?aside, "exchange store unreadable; kept aside, refetching");
+            let _ = std::fs::rename(dir.join(SNAPSHOT), aside);
+        }
     }
 }
 
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         let http = gm_integrations::bhavcopy::client();
+        // Warnings from the saved store at once, before any new file arrives.
+        if !state
+            .exchange
+            .read()
+            .expect("exchange lock")
+            .0
+            .days
+            .is_empty()
+        {
+            let s = state.clone();
+            tokio::task::spawn_blocking(move || compute_warnings(&s));
+        }
         loop {
             let now = chrono::Utc::now() + chrono::Duration::minutes(330);
             let after_close =
@@ -198,6 +266,49 @@ pub fn spawn(state: AppState) {
                 refresh(&state);
                 tracing::info!(fetched, "exchange store topped up");
             }
+            // The full files (delivery, open, high, low) for every day held, newest first.
+            let todo: Vec<NaiveDate> = {
+                let guard = state.exchange.read().expect("exchange lock");
+                let mut d: Vec<NaiveDate> = guard
+                    .0
+                    .days
+                    .iter()
+                    .filter(|d| !guard.0.full_days.contains(d))
+                    .copied()
+                    .collect();
+                d.sort_unstable_by(|a, b| b.cmp(a));
+                d
+            };
+            let mut full = 0;
+            for day in todo {
+                match gm_integrations::bhavcopy::fetch_full(&http, NSE_ARCHIVES, day).await {
+                    Ok(rows) => {
+                        state
+                            .exchange
+                            .write()
+                            .expect("exchange lock")
+                            .0
+                            .add_full(day, &rows);
+                        full += 1;
+                        if full % 50 == 0 {
+                            save(&state, &state.exchange.read().expect("exchange lock").0);
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, %day, "exchange: full daily file not fetched; retrying later");
+                        break;
+                    }
+                }
+                tokio::time::sleep(PACE).await;
+            }
+            if full > 0 {
+                save(&state, &state.exchange.read().expect("exchange lock").0);
+                tracing::info!(full, "exchange full files read");
+            }
+            if fetched > 0 || full > 0 || state.warnings.read().expect("warnings lock").is_none() {
+                let s = state.clone();
+                let _ = tokio::task::spawn_blocking(move || compute_warnings(&s)).await;
+            }
             tokio::time::sleep(Duration::from_secs(30 * 60)).await;
         }
     });
@@ -208,6 +319,212 @@ fn refresh(state: &AppState) {
     guard.0.tidy();
     guard.1 = guard.0.screen();
     save(state, &guard.0);
+}
+
+/// Today's warnings across the exchange and the study of what followed past firings.
+#[derive(Debug, Clone, Serialize)]
+pub struct WarningsReport {
+    pub as_of: Option<NaiveDate>,
+    /// Trading days in the store, and how many have NSE's delivery figures.
+    pub days: usize,
+    pub days_with_delivery: usize,
+    /// The study's first half ends here; the test half follows it.
+    pub split_date: Option<NaiveDate>,
+    pub listings: Vec<Warned>,
+    pub study: Vec<gm_domain::analysis::warnings::StudyRow>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Warned {
+    pub symbol: String,
+    pub name: Option<String>,
+    /// The most serious kind among its flags.
+    pub risk: gm_domain::analysis::warnings::Risk,
+    pub flags: Vec<gm_domain::analysis::warnings::Flag>,
+    /// Today's traded value, rupees (to order the list).
+    pub value: f64,
+}
+
+pub type SharedWarnings = std::sync::Arc<std::sync::RwLock<Option<WarningsReport>>>;
+
+/// Every listing's days as the detectors need them, with the exchange's median move each day.
+fn detector_days(store: &Store) -> HashMap<String, Vec<gm_domain::analysis::warnings::Day>> {
+    use gm_domain::analysis::warnings::Day;
+    let mut by_day: Vec<Vec<f64>> = vec![Vec::new(); store.days.len()];
+    for points in store.series.values() {
+        for p in points {
+            if let Some(v) = by_day.get_mut(p.0 as usize)
+                && (p.2 as f64).abs() < std::f64::consts::LN_2
+            {
+                v.push(p.2 as f64);
+            }
+        }
+    }
+    let market: Vec<f64> = by_day
+        .iter()
+        .map(|v| {
+            if v.is_empty() {
+                0.0
+            } else {
+                gm_domain::analysis::numeric::quantile_sorted(
+                    &gm_domain::analysis::numeric::sorted(v),
+                    0.5,
+                )
+            }
+        })
+        .collect();
+    store
+        .series
+        .iter()
+        .map(|(sym, points)| {
+            let extra: HashMap<u32, &Extra> = store
+                .extra
+                .get(sym)
+                .map(|e| e.iter().map(|x| (x.0, x)).collect())
+                .unwrap_or_default();
+            let days = points
+                .iter()
+                // Moves beyond a halving or doubling are bad prints or unadjusted actions.
+                .filter(|p| (p.2 as f64).abs() < std::f64::consts::LN_2)
+                .map(|p| {
+                    let e = extra.get(&p.0);
+                    let close = p.1 as f64;
+                    // The exchange's previous close, from today's close and return.
+                    let prev = close / (p.2 as f64).exp();
+                    Day {
+                        t: p.0,
+                        ret: p.2 as f64,
+                        market: market.get(p.0 as usize).copied().unwrap_or(0.0),
+                        value: p.3 as f64,
+                        gap: e
+                            .filter(|e| e.1 > 0.0 && prev > 0.0)
+                            .map(|e| (e.1 as f64 / prev).ln()),
+                        delivery: e.and_then(|e| e.4).map(f64::from),
+                        close_at: e.map_or(0, |e| {
+                            if p.1 >= e.2 {
+                                1
+                            } else if p.1 <= e.3 {
+                                -1
+                            } else {
+                                0
+                            }
+                        }),
+                    }
+                })
+                .collect();
+            (sym.clone(), days)
+        })
+        .collect()
+}
+
+/// Flags for the latest day, and the study over the store (first half against second).
+pub fn compute_warnings(state: &AppState) {
+    use gm_domain::analysis::warnings::{Risk, detect, study};
+    let (days, as_of, n_days, n_full, names, split, split_date) = {
+        let guard = state.exchange.read().expect("exchange lock");
+        let store = &guard.0;
+        let split = (store.days.len() / 2) as u32;
+        (
+            detector_days(store),
+            store.days.last().copied(),
+            store.days.len(),
+            store.full_days.len(),
+            store.names.clone(),
+            split,
+            store.days.get(split as usize).copied(),
+        )
+    };
+    let last = n_days.saturating_sub(1) as u32;
+    let mut listings: Vec<Warned> = days
+        .iter()
+        .filter(|(_, d)| d.last().is_some_and(|x| x.t == last))
+        .filter_map(|(sym, d)| {
+            let flags = detect(d);
+            let risk = if flags.iter().any(|f| f.risk == Risk::Manipulation) {
+                Risk::Manipulation
+            } else {
+                Risk::Unusual
+            };
+            (!flags.is_empty()).then(|| Warned {
+                symbol: sym.clone(),
+                name: names.get(sym).cloned(),
+                risk,
+                flags,
+                value: d.last().map_or(0.0, |x| x.value),
+            })
+        })
+        .collect();
+    listings.sort_by(|a, b| {
+        (b.risk == Risk::Manipulation)
+            .cmp(&(a.risk == Risk::Manipulation))
+            .then(b.value.total_cmp(&a.value))
+    });
+    let all: Vec<Vec<gm_domain::analysis::warnings::Day>> = days.into_values().collect();
+    let rows = study(&all, split);
+    tracing::info!(flagged = listings.len(), "warnings computed");
+    *state.warnings.write().expect("warnings lock") = Some(WarningsReport {
+        as_of,
+        days: n_days,
+        days_with_delivery: n_full,
+        split_date,
+        listings,
+        study: rows,
+    });
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WarningsQuery {
+    /// An NSE or BSE symbol (RELIANCE, RELIANCE.NS or RELIANCE.BO): only its flags.
+    symbol: Option<String>,
+    limit: Option<usize>,
+}
+
+/// Today's cautions: unusual activity and manipulation risk, each with its facts, and what
+/// followed such firings in the past.
+pub async fn warnings(
+    State(state): State<AppState>,
+    Query(q): Query<WarningsQuery>,
+) -> Json<serde_json::Value> {
+    let empty = state.warnings.read().expect("warnings lock").is_none();
+    let loaded = !state
+        .exchange
+        .read()
+        .expect("exchange lock")
+        .0
+        .days
+        .is_empty();
+    if empty && loaded {
+        let s = state.clone();
+        let _ = tokio::task::spawn_blocking(move || compute_warnings(&s)).await;
+    }
+    let guard = state.warnings.read().expect("warnings lock");
+    let Some(r) = guard.as_ref() else {
+        return Json(serde_json::json!({
+            "note": "Warnings are being computed from NSE's daily files; they appear once the store has loaded.",
+            "listings": [], "study": [],
+        }));
+    };
+    let wanted = q.symbol.as_deref().map(|s| {
+        s.trim_end_matches(".NS")
+            .trim_end_matches(".BO")
+            .to_ascii_uppercase()
+    });
+    let listings: Vec<&Warned> = r
+        .listings
+        .iter()
+        .filter(|w| wanted.as_ref().is_none_or(|s| &w.symbol == s))
+        .take(q.limit.unwrap_or(50).min(500))
+        .collect();
+    Json(serde_json::json!({
+        "as_of": r.as_of,
+        "days": r.days,
+        "days_with_delivery": r.days_with_delivery,
+        "split_date": r.split_date,
+        "n_flagged": r.listings.len(),
+        "listings": listings,
+        "study": r.study,
+        "note": "Cautions, never buy or sell: each says what is unusual today against the share's own last 60 sessions. The study shows how often a firing was followed by a big move within a week, against an ordinary day; only a detector proven there may ever raise a stronger alert.",
+    }))
 }
 
 /// How many listings each list on the home page shows.
@@ -459,6 +776,29 @@ mod tests {
             volume: vol,
             name: None,
         }
+    }
+
+    #[test]
+    fn a_saved_store_reads_back_including_days_without_delivery() {
+        use gm_integrations::bhavcopy::FullRow;
+        let mut s = Store::default();
+        let day = NaiveDate::from_ymd_opt(2026, 11, 27).unwrap();
+        s.add(day, &[row("AAA", 101.0, 100.0, 1e6)]);
+        let full = |d: Option<f64>| FullRow {
+            symbol: "AAA".into(),
+            open: 100.5,
+            high: 101.0,
+            low: 100.0,
+            close: 101.0,
+            prev_close: 100.0,
+            delivery_pct: d,
+        };
+        s.add_full(day, &[full(None)]);
+        let back: Store = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.days, [day]);
+        let e = back.extra["AAA"][0];
+        assert_eq!((e.1, e.2, e.3, e.4), (100.5, 101.0, 100.0, None));
+        assert!(back.full_days.contains(&day));
     }
 
     #[test]
