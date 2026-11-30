@@ -126,6 +126,13 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `CROSS_CHECK_SESSIONS` | 20 sessions | Convention | The last trading month (#45) |
 | `CROSS_CHECK_TICK`, `CROSS_CHECK_REL` | ₹0.05 or 0.1%, whichever is larger | Market rule / judgement | One NSE tick; 0.1% allows the vendor's rounding |
 
+## Portfolio risk (`portfolio.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `PERIODS_PER_YEAR` | 252 | Convention | Trading days a year, as elsewhere |
+| `MAX_HOLDINGS` | 10 | Judgement | As Compare and Your mix |
+| `MIN_COMMON_DAYS` | 60 shared days | Judgement | About three months: the least for a volatility worth quoting |
+
 ## Planner (`planner.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

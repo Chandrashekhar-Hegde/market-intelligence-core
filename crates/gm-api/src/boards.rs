@@ -213,7 +213,7 @@ fn screen_chart(symbol: &str, c: &gm_integrations::yahoo::ChartData, inr_rate: f
 }
 
 /// Rupees per unit: London quotes in pence (GBp), so a hundredth of a pound.
-async fn inr_rate(state: &AppState, currency: &str) -> f64 {
+pub(crate) async fn inr_rate(state: &AppState, currency: &str) -> f64 {
     let (code, scale) = match currency {
         "" | "INR" => return 1.0,
         "GBp" => ("GBP", 0.01),

@@ -409,3 +409,12 @@ Yahoo was the only source of an NSE listing's closes. `/bars` now checks its las
 against NSE's own daily files, which were already in memory for Explore, and names any that
 differ. When Yahoo fails, it serves up to 3 months from those files. Reachability from Railway
 has been shown every day since 0.12: production's exchange store is filled from nsearchives.
+
+## 30 Nov: the risk of what you hold (#91)
+
+Your mix has a "Your own holdings" box. Paste symbols and quantities to get the portfolio's
+swing, its worst 5% of days, its worst fall, how much of it is one common factor, and each
+holding's share of the risk next to its share of the money. Nothing is stored.
+
+It matches numpy and scikit-learn to 1e-9. The app's client can now POST, so holdings never go
+into a URL or the disk cache.

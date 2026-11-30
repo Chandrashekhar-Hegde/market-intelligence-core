@@ -518,3 +518,67 @@ fn live_projection_reanchors_and_reacts_to_todays_move() {
         assert!((b / a - 1.08).abs() < 1e-9, "{m}: {a} → {b}");
     }
 }
+
+#[test]
+fn portfolio_risk_matches_numpy_and_sklearn_and_the_shares_add_up() {
+    use super::portfolio::{PortfolioError, analyze};
+    let x = &reference()["portfolio_aapl_gspc_nsei"];
+    let holdings: Vec<(String, f64)> = ["AAPL", "^GSPC", "^NSEI"]
+        .iter()
+        .zip(x["values"].as_array().unwrap())
+        .map(|(s, v)| (s.to_string(), v.as_f64().unwrap()))
+        .collect();
+    let series = vec![load(AAPL), load(GSPC), load(NSEI)];
+    let p = analyze(&holdings, &series).unwrap();
+    assert_eq!(p.n_common_days as u64, x["n_common_days"].as_u64().unwrap());
+    for level in ["0.95", "0.99"] {
+        let v = p
+            .risk
+            .var_es
+            .iter()
+            .find(|v| v.method == "historical" && format!("{}", v.confidence) == level)
+            .unwrap();
+        close(v.var, &x["historical"][level][0], 1e-9, "historical VaR");
+        close(v.es, &x["historical"][level][1], 1e-9, "historical ES");
+    }
+    close(
+        p.vol_annual,
+        &x["vol_annual"],
+        1e-9,
+        "volatility (shrunk covariance)",
+    );
+    close(
+        p.vol_annual_history,
+        &x["vol_annual_history"],
+        1e-9,
+        "volatility (history)",
+    );
+    close(
+        p.covariance_shrinkage,
+        &x["shrinkage"],
+        1e-9,
+        "Ledoit-Wolf shrinkage",
+    );
+    for (c, e) in p
+        .contributions
+        .iter()
+        .zip(x["risk_share"].as_array().unwrap())
+    {
+        close(c.risk_share, e, 1e-9, "Euler risk share");
+    }
+    // Euler: the shares add up to the whole.
+    let total: f64 = p.contributions.iter().map(|c| c.risk_share).sum();
+    assert!((total - 1.0).abs() < 1e-12, "{total}");
+    close(
+        p.first_factor_share.unwrap(),
+        &x["first_factor_share"],
+        1e-9,
+        "first factor",
+    );
+    // Bad input says why.
+    assert_eq!(analyze(&[], &[]).unwrap_err(), PortfolioError::Count(0));
+    assert_eq!(
+        analyze(&[("X".into(), 0.0)], &[load(AAPL)]).unwrap_err(),
+        PortfolioError::NoValue("X".into())
+    );
+}

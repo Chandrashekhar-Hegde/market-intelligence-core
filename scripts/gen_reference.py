@@ -258,11 +258,37 @@ def signals_reference():
             "positions_today": {k: float(v[-1]) for k, v in pos.items()}, "tests": tests}
 
 
+def portfolio_reference():
+    """Portfolio risk of 500 in Apple, 300 in the S&P 500 and 200 in NIFTY on their shared days:
+    fixed weights, daily simple returns; historical VaR/ES; Ledoit-Wolf volatility and Euler
+    shares; first principal component of the sample correlation."""
+    from sklearn.covariance import ledoit_wolf
+    names, values = ["aapl", "gspc", "nsei"], np.array([500.0, 300.0, 200.0])
+    px = pd.concat([load(n) for n in names], axis=1, join="inner").dropna()
+    r = np.log(px).diff().dropna().to_numpy()
+    w = values / values.sum()
+    port_log = np.log1p(np.expm1(r) @ w)
+    losses = 1 - np.exp(port_log)
+    var_es = {}
+    for level in (0.95, 0.99):
+        v = np.quantile(losses, level)
+        var_es[str(level)] = [v, losses[losses >= v].mean()]
+    cov, shrinkage = ledoit_wolf(r)
+    sw = cov @ w
+    var_p = w @ sw
+    eig = np.sort(np.linalg.eigvalsh(np.corrcoef(r.T)))[::-1]
+    return {"values": values.tolist(), "n_common_days": len(px), "historical": var_es,
+            "vol_annual": float(np.sqrt(var_p * 252)), "vol_annual_history": float(port_log.std(ddof=1) * np.sqrt(252)),
+            "risk_share": (w * sw / var_p).tolist(), "shrinkage": float(shrinkage),
+            "first_factor_share": float(eig[0] / eig.sum())}
+
+
 def main():
     ref = {name: reference(name) for name in ("aapl", "gspc", "nsei")}
     ref["beta_aapl_gspc"] = beta("aapl", "gspc")
     ref["compare_aapl_gspc_nsei"] = compare_reference(["aapl", "gspc", "nsei"])
     ref["signals_aapl"] = signals_reference()
+    ref["portfolio_aapl_gspc_nsei"] = portfolio_reference()
     xs = np.array([1.0, 2, 3, 4, 5])
     y = 2 + 3 * xs + np.array([0.1, -0.1, 0, 0.1, -0.1])
     small = OLS(y, np.column_stack([np.ones(5), xs])).fit()
