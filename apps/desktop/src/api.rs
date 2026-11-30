@@ -621,6 +621,32 @@ pub struct Quote {
     pub close_range: Option<[f64; 2]>,
 }
 
+/// Intraday bars (start, open, high, low, close) for "1d" (1-minute), "5d" (5-minute) or
+/// "1mo" (30-minute); "3d" asks for "5d" and the chart keeps the last three sessions.
+pub async fn intraday(symbol: &str, range: &str) -> Result<Vec<(i64, f64, f64, f64, f64)>, String> {
+    let range = if range == "3d" { "5d" } else { range };
+    let v = get(&format!(
+        "/api/v1/intraday?symbol={}&range={range}",
+        enc(symbol)
+    ))
+    .await?;
+    let points = v["chart"]["points"]
+        .as_array()
+        .ok_or("intraday: no points")?;
+    Ok(points
+        .iter()
+        .filter_map(|p| {
+            Some((
+                p["t"].as_i64()?,
+                p["open"].as_f64()?,
+                p["high"].as_f64()?,
+                p["low"].as_f64()?,
+                p["close"].as_f64()?,
+            ))
+        })
+        .collect())
+}
+
 pub async fn quote(symbol: &str) -> Result<Quote, String> {
     let v = get(&format!("/api/v1/quote?symbol={}", enc(symbol))).await?;
     let mut q: Quote =

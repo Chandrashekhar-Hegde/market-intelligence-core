@@ -382,3 +382,5 @@ minutes after its last request.
   change, volume and last-trade time. The answer then has `source: "yahoo stream"` and
   `delayed: false`.
 - **Close range:** computed from that live price.
+
+`GET /api/v1/intraday` accepts `range=1mo` (30-minute bars) as well as `1d` (1-minute) and `5d` (5-minute), since 0.15.

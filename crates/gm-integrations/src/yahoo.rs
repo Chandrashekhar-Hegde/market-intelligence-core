@@ -115,7 +115,7 @@ pub struct IntradayData {
 }
 
 /// Intraday ranges and the bar size used for each.
-pub const INTRADAY_RANGES: [(&str, &str); 2] = [("1d", "1m"), ("5d", "5m")];
+pub const INTRADAY_RANGES: [(&str, &str); 3] = [("1d", "1m"), ("5d", "5m"), ("1mo", "30m")];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchHit {
@@ -631,7 +631,7 @@ impl YahooClient {
             .copied()
             .ok_or_else(|| {
                 ProviderError::InvalidRequest(format!(
-                    "invalid intraday range {range:?}; expected 1d or 5d"
+                    "invalid intraday range {range:?}; expected 1d, 5d or 1mo"
                 ))
             })?;
         let key = (symbol.clone(), range);

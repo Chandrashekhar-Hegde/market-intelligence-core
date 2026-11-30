@@ -33,6 +33,8 @@ const REANCHOR_MOVE: f64 = 0.001;
 /// ...and at most every this many polls (about 15 s), so a busy tape doesn't restart the
 /// simulation every poll. Polls are counted, not timed: the browser has no `Instant`.
 const REANCHOR_EVERY_POLLS: usize = 8;
+/// The chart's intraday bars and today's bar are fetched again every this many polls (a minute).
+const REFETCH_POLLS: usize = 30;
 
 enum Load {
     /// Nothing open: the markets home.
@@ -67,6 +69,10 @@ pub struct InstrumentView {
     live: Option<(String, api::Quote)>,
     /// Live polls since the futures were last re-anchored to a live price.
     polls_since_reanchor: usize,
+    /// Live polls since the intraday and today's bars were last fetched.
+    polls_since_refetch: usize,
+    _chart_task: Option<Task<()>>,
+    _today_task: Option<Task<()>>,
     /// Search results to pick from, and the exchange they are filtered to.
     found: Option<Result<api::Found, String>>,
     filter: Option<String>,
@@ -116,10 +122,16 @@ impl InstrumentView {
             this.load(open.0.clone(), cx)
         })
         .detach();
+        let chart = cx.new(|_| PriceChart::new());
+        // A short range (1D, 3D, 1W, 1M) asks for intraday bars.
+        cx.subscribe(&chart, |this, _, want: &crate::chart::WantIntraday, cx| {
+            this.fetch_intraday(want.0, cx)
+        })
+        .detach();
         let mut view = Self {
             search,
             range: "1y",
-            chart: cx.new(|_| PriceChart::new()),
+            chart: chart.clone(),
             futures: cx.new(|_| crate::futures::FuturesView::new()),
             amount,
             goal_in,
@@ -135,6 +147,9 @@ impl InstrumentView {
             show_maths: std::env::var("GM_DESKTOP_MATHS").is_ok(),
             live: None,
             polls_since_reanchor: REANCHOR_EVERY_POLLS,
+            polls_since_refetch: REFETCH_POLLS,
+            _chart_task: None,
+            _today_task: None,
             found: None,
             filter: None,
             _task: None,
@@ -148,6 +163,7 @@ impl InstrumentView {
                         && let Ok(q) = api::quote(&symbol).await
                     {
                         let _ = this.update(cx, |v, cx| {
+                            v.live_chart(&q, cx);
                             v.live = Some((symbol, q));
                             v.reanchor(cx);
                             cx.notify();
@@ -334,6 +350,59 @@ impl InstrumentView {
 }
 
 impl InstrumentView {
+    /// Every live quote moves the chart: the last intraday bar, or today's daily bar. Once a
+    /// minute (`REFETCH_POLLS`) the intraday bars and today's bar are fetched again, so ticks
+    /// missed between polls are filled in.
+    fn live_chart(&mut self, q: &api::Quote, cx: &mut Context<Self>) {
+        let Load::Ready(i) = &self.state else { return };
+        let symbol = i.symbol.clone();
+        if !q.market_open {
+            return;
+        }
+        let at = q
+            .last_trade_at
+            .as_deref()
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .map(|t| t.timestamp());
+        self.polls_since_refetch += 1;
+        if self.polls_since_refetch >= REFETCH_POLLS {
+            self.polls_since_refetch = 0;
+            if let Some(range) = self.chart.read(cx).intraday_range() {
+                self.fetch_intraday(range, cx);
+            }
+            self.fetch_today(symbol, cx);
+        }
+        if let Some(at) = at {
+            let price = q.last_price;
+            self.chart.update(cx, |c, cx| c.live(price, at, cx));
+        }
+    }
+
+    /// Intraday bars for a short range of the instrument shown.
+    fn fetch_intraday(&mut self, range: &'static str, cx: &mut Context<Self>) {
+        let Load::Ready(i) = &self.state else { return };
+        let symbol = i.symbol.clone();
+        let chart = self.chart.clone();
+        self._chart_task = Some(cx.spawn(async move |_, cx| {
+            if let Ok(points) = api::intraday(&symbol, range).await {
+                chart.update(cx, |c, cx| c.set_intraday(range, &points, cx));
+            }
+        }));
+    }
+
+    /// Today's session so far as the last daily bar (from today's 1-minute bars).
+    fn fetch_today(&mut self, symbol: String, cx: &mut Context<Self>) {
+        let chart = self.chart.clone();
+        self._today_task = Some(cx.spawn(async move |_, cx| {
+            let Ok(points) = api::intraday(&symbol, "1d").await else {
+                return;
+            };
+            if let Some(bar) = crate::chart::today_bar(&points) {
+                chart.update(cx, |c, cx| c.set_today(bar, cx));
+            }
+        }));
+    }
+
     /// Recomputes the futures from the live price once it has moved `REANCHOR_MOVE` from the
     /// price they start at, at most every `REANCHOR_EVERY`: the fan, the chance of ending higher
     /// and the most likely area then follow the market during the session.

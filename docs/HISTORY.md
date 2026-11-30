@@ -499,3 +499,14 @@ The owner, during the session: prices were stuck, and the predictions didn't fol
 
 The ₹ profit-or-loss ranges are built from past stretches of each period, so they scale with
 the amount, not the price, and don't change intraday.
+
+## 30 Nov (session): short ranges, live charts and chart styles
+
+The owner: no 1-day, 3-day, 1-week or 1-month chart; the charts didn't move during the
+session; only candles were offered.
+- **Ranges:** the Instrument price chart has 1D (1-minute bars), 3D and 1W (5-minute bars), 1M
+  (30-minute bars), and 3M, 1Y, 5Y and 10Y (daily).
+- **Live:** every live quote moves the last bar; on the daily ranges, today's session is a bar of
+  its own. Intraday bars are fetched again every minute.
+- **Styles:** candles, line, area, bars and Heikin-Ashi, remembered in Settings. Heikin-Ashi is
+  labelled as smoothed prices, not trades. "Bars" are thin candles, not true OHLC ticks.
