@@ -25,6 +25,7 @@ pub mod stochastic_models;
 pub mod track_record;
 pub mod validation;
 pub mod volatility;
+pub mod warnings;
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};

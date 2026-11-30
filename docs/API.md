@@ -180,6 +180,14 @@ Since 0.14 `/projection` also returns:
   - `check` for the period: `ends_higher_in_state`, `ends_higher_all`, `n_test`, the two Brier scores, `p_value`, `p_holm`, `better_first_half` and `used`.
   - When `used` is true, `drift_from` reads "past uptrends like today's" (or downtrends) and `drift_annual` is that regime's growth.
 
+`GET /api/v1/warnings?symbol=&limit=` (0.14, #174): today's cautions from NSE's latest daily
+file. `listings[]` (most serious first) carry `symbol`, `name`, `risk` (`unusual` |
+`manipulation`), `flags[]` (`detector`, `risk`, `fact`) and today's traded `value`; `symbol=`
+(RELIANCE, RELIANCE.NS or RELIANCE.BO) returns just that listing. `study[]` has each detector's
+firings, hit rates in both halves, the base rates, the share that reversed, the binomial and Holm
+p-values and `proven`; also `as_of`, `days`, `days_with_delivery`, `split_date`, `n_flagged`,
+`note`. Computed when new daily files arrive; never a buy or sell.
+
 `GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
 with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
 factor versions), and a `note` on how to read them.

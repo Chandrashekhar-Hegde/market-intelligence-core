@@ -3,6 +3,7 @@
 use gm_domain::analysis::{
     DEPOSIT_RATE,
     plain::{Bin, Pnl, RangeRow, Verdict, mountain, pct_of, pnl},
+    warnings::StudyRow,
 };
 use gpui_kit::component::{
     ActiveTheme, Selectable as _,
@@ -46,6 +47,9 @@ pub struct InstrumentView {
     limit_in: Entity<InputState>,
     goals: Option<Result<Vec<gm_domain::analysis::goal::GoalRow>, String>>,
     _goal_task: Option<Task<()>>,
+    /// Today's cautions for the listing shown (NSE and BSE only): (symbol, flags, the study).
+    warned: Option<(String, api::Warned, Vec<StudyRow>)>,
+    _warn_task: Option<Task<()>>,
     /// The holding period whose mountain is shown (click a row to change it).
     selected: usize,
     state: Load,
@@ -112,6 +116,8 @@ impl InstrumentView {
             goal_in,
             limit_in,
             goals: None,
+            warned: None,
+            _warn_task: None,
             _goal_task: None,
             selected: 3,
             state: Load::Home,
@@ -199,6 +205,27 @@ impl InstrumentView {
     }
 
     /// Asks for the goal odds of the instrument shown, after a pause when typing.
+    /// Today's cautions for an NSE or BSE listing, from NSE's daily file.
+    fn ask_warnings(&mut self, cx: &mut Context<Self>) {
+        let Load::Ready(i) = &self.state else { return };
+        let symbol = i.symbol.clone();
+        self.warned = None;
+        if !(symbol.ends_with(".NS") || symbol.ends_with(".BO")) {
+            return;
+        }
+        self._warn_task = Some(cx.spawn(async move |this, cx| {
+            let found = api::warnings(Some(&symbol))
+                .await
+                .ok()
+                .and_then(|w| w.listings.into_iter().next().map(|l| (l, w.study)));
+            this.update(cx, |v, cx| {
+                v.warned = found.map(|(w, study)| (symbol, w, study));
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     fn ask_goal(&mut self, after_typing: bool, cx: &mut Context<Self>) {
         let Load::Ready(i) = &self.state else { return };
         let symbol = i.symbol.clone();
@@ -248,6 +275,7 @@ impl InstrumentView {
             self.state = Load::Ready(Box::new(i));
             self.stale = Some(at);
             self.ask_goal(false, cx);
+            self.ask_warnings(cx);
         }
         self._task = Some(cx.spawn(async move |this, cx| {
             // Ten years once; the range tabs only move the chart's window.
@@ -280,6 +308,7 @@ impl InstrumentView {
                         view.goals = None;
                         view.state = Load::Ready(Box::new(i));
                         view.ask_goal(false, cx);
+                        view.ask_warnings(cx);
                         return cx.notify();
                     }
                     Err(e) => Load::Failed(e),
@@ -480,6 +509,63 @@ fn period_label(days: usize) -> &'static str {
 }
 
 /// What the data checks found on the price history, in a line or a short list.
+/// Today's cautions for this listing: what stood out, with its facts. Never buy or sell.
+/// What the study found, in one sentence for the warnings: how much more often a big move
+/// followed, and that its direction was a coin flip.
+pub(crate) fn study_line(study: &[StudyRow]) -> String {
+    let lifts: Vec<f64> = study
+        .iter()
+        .filter(|r| r.proven && r.base_test > 0.0)
+        .map(|r| r.hit_test / r.base_test)
+        .collect();
+    if lifts.is_empty() {
+        return "Cautions, never buy or sell: no sign has yet been shown to come before big moves more often than an ordinary day.".into();
+    }
+    let (lo, hi) = lifts
+        .iter()
+        .fold((f64::MAX, 0.0f64), |(a, b), &x| (a.min(x), b.max(x)));
+    format!(
+        "Tested on a year the signs weren't tuned on: after {} of these {} signs a big move within a week came {lo:.1} to {hi:.1} times as often as on an ordinary day. Which way it went was close to a coin flip, so they warn of turbulence and never say buy or sell.",
+        lifts.len(),
+        study.len()
+    )
+}
+
+fn warning_banner(w: &api::Warned, study: &[StudyRow], cx: &App) -> gpui_kit::Div {
+    use gm_domain::analysis::warnings::Risk;
+    let t = cx.theme();
+    let (title, color) = match w.risk {
+        Risk::Manipulation => ("Manipulation risk today: don't chase this", t.danger),
+        Risk::Unusual => ("Unusual activity today", t.warning),
+    };
+    v_flex()
+        .mt_3()
+        .p_3()
+        .gap_1()
+        .rounded_md()
+        .border_1()
+        .border_color(color)
+        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(color).child(title))
+        .children(w.flags.iter().map(|f| {
+            // Each sign with what followed it in the test year.
+            let record = study
+                .iter()
+                .find(|r| r.detector == f.detector && r.proven)
+                .map(|r| {
+                    format!(
+                        " After this sign last year, a big move followed within a week {:.0}% of the time, against {:.0}% after an ordinary day.",
+                        r.hit_test * 100.0,
+                        r.base_test * 100.0
+                    )
+                })
+                .unwrap_or_default();
+            div().text_sm().child(format!("• {}{record}", f.fact))
+        }))
+        .child(div().text_xs().text_color(t.muted_foreground).child(
+            "From NSE's daily file, against this share's own last 60 sessions. A caution, not a call: it says something unusual happened, not which way the price goes next.",
+        ))
+}
+
 fn quality_note(q: &serde_json::Value, cx: &App) -> gpui_kit::Div {
     let t = cx.theme();
     let warnings: Vec<String> = q["warnings"]
@@ -769,6 +855,12 @@ impl Render for InstrumentView {
                             .child(div().text_color(muted).child(change)),
                     )
                     .children(when.map(|w| div().text_xs().text_color(muted).child(w)))
+                    .children(
+                        self.warned
+                            .as_ref()
+                            .filter(|(s, _, _)| *s == i.symbol)
+                            .map(|(_, w, study)| warning_banner(w, study, cx)),
+                    )
                     .child(
                         h_flex()
                             .mt_4()
@@ -1006,6 +1098,30 @@ use gpui_kit::prelude::FluentBuilder as _;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_warnings_say_what_the_study_found_and_no_more() {
+        let row = |d: &str, hit: f64, proven: bool| -> StudyRow {
+            serde_json::from_value(serde_json::json!({
+                "detector": d, "fired_train": 100, "fired_test": 100, "hit_train": hit,
+                "hit_test": hit, "base_train": 0.13, "base_test": 0.13, "reversed_test": 0.5,
+                "p_test": 0.0, "p_holm": 0.0, "proven": proven,
+            }))
+            .unwrap()
+        };
+        let line = super::study_line(&[
+            row("jump", 0.26, true),
+            row("gap", 0.175, true),
+            row("band_hit", 0.13, false),
+        ]);
+        assert!(line.contains("after 2 of these 3 signs"), "{line}");
+        assert!(line.contains("1.3 to 2.0 times"), "{line}");
+        assert!(
+            line.contains("coin flip") && line.contains("never say buy or sell"),
+            "{line}"
+        );
+        assert!(super::study_line(&[row("gap", 0.13, false)]).contains("no sign has yet"));
+    }
+
     use super::*;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
