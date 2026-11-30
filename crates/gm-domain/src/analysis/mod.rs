@@ -342,7 +342,7 @@ fn findings(r: &AnalysisReport) -> Vec<String> {
         .find(|v| v.method == "historical" && v.confidence == 0.99)
     {
         out.push(format!(
-            "On 1 day in 100 the loss has historically exceeded {}; the average of those days was {}. Worst drawdown {} ({} → {}){}.",
+            "On the worst 1% of days the loss has historically exceeded {}; the average of those days was {}. Worst drawdown {} ({} → {}){}.",
             pct(v.var),
             pct(v.es),
             pct(r.risk.max_drawdown.max),

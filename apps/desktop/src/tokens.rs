@@ -225,6 +225,48 @@ mod tests {
         });
     }
 
+    /// Chances are said as percentages with what they count ("58% of futures"), never as natural
+    /// frequencies ("58 in 100"): the owner found those unclear (30 Nov 2026).
+    #[test]
+    fn chances_are_percentages_not_frequencies() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let banned = [
+            " in 100",
+            "9 in 10",
+            "1 in 10",
+            "1 in 20",
+            "2 in 3",
+            " of 100 ",
+            "of 100 possible",
+        ];
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code = text.split("#[cfg(test)]").next().unwrap();
+            for (i, line) in code.lines().enumerate() {
+                let t = line.trim_start();
+                if t.starts_with("//") {
+                    continue;
+                }
+                // Only what is inside string literals reaches the reader.
+                let quoted: String = line
+                    .split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if banned.iter().any(|b| quoted.contains(b)) {
+                    found.push(format!("{}:{}: {}", path.display(), i + 1, t));
+                }
+            }
+        }
+        assert!(found.is_empty(), "frequency wording:\n{}", found.join("\n"));
+    }
+
     /// Screens take sizes and colours from here and the theme, never as bare values.
     #[test]
     fn screens_use_no_bare_sizes_or_colours() {

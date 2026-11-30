@@ -197,13 +197,13 @@ pub(crate) fn made_from(f: &api::Futures, tested: &[(usize, f64, usize)]) -> Vec
         )
     });
     out.push(format!(
-        "{} futures, so each \"in 100\" figure is good to about ±{:.0} from the simulation itself (95% confidence).",
+        "{} futures, so each percentage is good to about ±{:.0} points from the simulation itself (95% confidence).",
         fmt::count(p.n_paths),
         p.chance_error * 100.0
     ));
     if let Some((_, held, n)) = tested.iter().find(|(d, _, n)| *d == f.days && *n > 0) {
         out.push(format!(
-            "Checked: 9-in-10 ranges taken from this instrument's own earlier {} periods held {:.0} in 100 times on {n} later periods they hadn't seen (90 is the aim). This fan replays the same history{}.",
+            "Checked: 90% ranges taken from this instrument's own earlier {} periods held {:.0}% of the time on {n} later periods they hadn't seen (the aim is 90%). This fan replays the same history{}.",
             unit(f.days),
             held * 100.0,
             if f.drift_from == "own history" { "" } else { ", with the index's growth" }
@@ -397,10 +397,10 @@ impl Render for FuturesView {
                 .find(|h| h.name == name)
                 .and_then(|h| h.path.last().map(|v| (*v, h.ends_above)))
         };
-        let in_100 = |share: f64| format!("{:.0} in 100", share * 100.0);
+        let pct = |share: f64| format!("{:.0}%", share * 100.0);
         let err = p.chance_error * 100.0;
         let mut head = head.child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-            "In {when}: {} simulated futures from today's {} · chances ±{err:.0} in 100 from the simulation itself",
+            "In {when}: {} simulated futures from today's {} · each percentage ±{err:.0} points from the simulation itself",
             fmt::count(p.n_paths),
             fmt::price(self.price)
         )));
@@ -440,17 +440,17 @@ impl Render for FuturesView {
                         "good" => format!(
                             "Good case: ends at {}. Only {} of the {n} futures ended higher.",
                             fmt::price(v),
-                            in_100(above)
+                            pct(above)
                         ),
                         "typical" => format!(
                             "Middle case: ends at {}. About half the futures ended higher and half lower ({} higher).",
                             fmt::price(v),
-                            in_100(above)
+                            pct(above)
                         ),
                         _ => format!(
                             "Bad case: ends at {}. Only {} ended lower; the rest higher.",
                             fmt::price(v),
-                            in_100(1.0 - above)
+                            pct(1.0 - above)
                         ),
                     };
                     Some(
@@ -474,7 +474,7 @@ impl Render for FuturesView {
                 let pt = p.fan.iter().min_by_key(|x| x.day.abs_diff(d.max(1)));
                 pt.map(|x| {
                     format!(
-                        "{} trading day{} ahead: 9 in 10 futures between {} and {}; half between {} and {}; middle {}",
+                        "{} trading day{} ahead: 90% of futures between {} and {}; half between {} and {}; middle {}",
                         x.day,
                         if x.day == 1 { "" } else { "s" },
                         fmt::price(x.price[0]),
@@ -635,7 +635,7 @@ impl Render for FuturesView {
                     })),
             )
             .child(div().text_sm().text_color(muted).child(
-                "Each faint line is one simulated future. The shaded bands hold 9 in 10 and half of all futures on each day.",
+                "Each faint line is one simulated future. The shaded bands hold 90% and 50% of all futures on each day.",
             ))
             .child(
                 v_flex()
@@ -703,7 +703,7 @@ mod tests {
         assert!(all.contains("its own past rate, +8.33% a year"), "{all}");
         assert!(all.contains("200 futures") && all.contains("±7"), "{all}");
         assert!(
-            all.contains("earlier 1-month periods held 84 in 100 times on 93"),
+            all.contains("earlier 1-month periods held 84% of the time on 93"),
             "{all}"
         );
         assert!(all.contains("can't see"), "{all}");

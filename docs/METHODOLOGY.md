@@ -962,3 +962,36 @@ Granville (1963) New Key to Stock Market Profits; Hansen & Hodrick (1980) JPE 88
 J. Statistics 6; Jegadeesh (1990) J. Finance 45; Jegadeesh & Titman (1993) J. Finance 48; Lehmann
 (1990) QJE 105; Moskowitz, Ooi & Pedersen (2012) JFE 104; Newey & West (1987) Econometrica 55;
 Wilder (1978) New Concepts in Technical Trading Systems; Wilson (1927) JASA 22. MacKinlay (1997) J. Economic Literature 35. Evans (1996) Straightforward Statistics for the Behavioral Sciences. Brier (1950) Monthly Weather Review 78; Moreira & Muir (2017) J. Finance 72; Liu, Tang & Zhou (2019) J. Financial Economics 133; Gao, Han, Li & Zhou (2018) J. Financial Economics 129; Wood, McInish & Ord (1985) J. Finance 40; Politis & Romano (1994) JASA 89; Maillard, Roncalli & Teïletche (2010) J. Portfolio Management 36(4); DerSimonian & Laird (1986) Controlled Clinical Trials 7; Kish (1965) Survey Sampling; Gelman, Hill & Yajima (2012) J. Research on Educational Effectiveness 5; Gigerenzer & Hoffrage (1995) Psychological Review 102.
+
+## The formulas in one place (with sources)
+
+Sources in square brackets are numbered in [REFERENCES.md](REFERENCES.md). What recent research
+says about each method, and why we adopt or reject it, is in [RESEARCH.md](RESEARCH.md).
+
+- **Returns:** $r_t = \ln(S_t / S_{t-1})$.
+- **Geometric Brownian motion:** $dS_t = \mu S_t\,dt + \sigma S_t\,dW_t$. Itô's lemma gives
+  $S_T = S_0 \exp\big((\mu - \tfrac{\sigma^2}{2})T + \sigma W_T\big)$. The $-\sigma^2/2$ term is
+  the volatility drag.
+- **GARCH(1,1) with Student-t innovations** [R16]: $\sigma_t^2 = \omega + \alpha\varepsilon_{t-1}^2 + \beta\sigma_{t-1}^2$.
+- **Merton jump-diffusion:** $dS_t/S_{t-} = (\mu - \lambda\kappa)\,dt + \sigma\,dW_t + (J-1)\,dN_t$,
+  where $N$ is Poisson($\lambda$) and $\kappa = E[J-1]$.
+- **Stationary bootstrap** (Politis & Romano 1994): blocks of past returns of length
+  $L \sim \text{Geom}(1/b)$, with $b$ chosen by Politis & White (2004).
+- **Filtered historical simulation** [R17], being added in 0.14: $z_t = r_t/\hat\sigma_t$, resampled
+  as $z^*$, and $r^*_{T+h} = \hat\sigma_{T+h}\, z^*$.
+- **Statistical jump model** [R2, R3], being added in 0.14:
+  $\min_{\theta,s}\sum_t \lVert x_t-\theta_{s_t}\rVert^2 + \lambda\sum_t \mathbf 1[s_t\ne s_{t-1}]$.
+- **Adaptive conformal inference** [R12, R13], being added in 0.14:
+  $\alpha_{t+1} = \alpha_t + \gamma(\alpha - \mathrm{err}_t)$.
+- **Risk:**
+  - VaR: $\text{VaR}_\beta = -\inf\{x : P(r \le x) > 1-\beta\}$, and
+    $\text{ES}_\beta = -E[r \mid r \le -\text{VaR}_\beta]$.
+  - CVaR (Rockafellar & Uryasev 2000): $\min_\zeta\ \zeta + \frac{1}{1-\beta}E[(L-\zeta)^+]$.
+  - Euler contributions (Tasche 1999): $RC_i = w_i(\Sigma w)_i / \sqrt{w^\top\Sigma w}$.
+- **Error of a chance** estimated from $n$ separate periods: $\pm 1.96\sqrt{p(1-p)/n}$. For the
+  simulation's own error, $n$ is the number of futures.
+
+**How chances are worded:** a chance is a percentage with what it counts, for example "58% of
+2,000 simulated futures ended above today's price". The owner found natural frequencies ("58 in
+100") unclear on 30 Nov 2026, so tests in `gm-domain` and the app now reject them in any
+user-facing string.

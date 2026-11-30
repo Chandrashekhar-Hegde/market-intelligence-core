@@ -48,7 +48,7 @@ pub struct Screened {
 /// buying every eligible stock equally by 0.67% a month after costs (t 2.1), ahead in every
 /// year; allowing for the four ideas tried, the chance it is real is 63 in 100, below the 80 a
 /// call needs. So it is shown as a lean, with these numbers.
-pub const MOMENTUM_EVIDENCE: &str = "Across the whole NSE (2018–2026, delisted stocks included, after costs), the 30 liquid stocks that rose most over the past year (skipping the last month) beat buying every stock equally by 0.67% a month, and were ahead in every year. Allowing for the four ideas tried, the chance this is real is 63 in 100, below the 80 a call needs: a lean, not a call. Holding 30 stocks needs at least about ₹1.5 lakh for the per-stock charges to stay small, and it is rebalanced monthly.";
+pub const MOMENTUM_EVIDENCE: &str = "Across the whole NSE (2018–2026, delisted stocks included, after costs), the 30 liquid stocks that rose most over the past year (skipping the last month) beat buying every stock equally by 0.67% a month, and were ahead in every year. Allowing for the four ideas tried, the chance this is real is 63%, below the 80% a call needs: a lean, not a call. Holding 30 stocks needs at least about ₹1.5 lakh for the per-stock charges to stay small, and it is rebalanced monthly.";
 /// How many top-momentum stocks the lean lists (as tested).
 pub const MOMENTUM_TOP: usize = 30;
 
@@ -100,7 +100,7 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
     }
     if vol_annual > MAX_VOL {
         reasons.push(format!(
-            "Very jumpy: {:.0}% a year, so a bad day (1 in 20) typically costs about {:.0}% of what you hold.",
+            "Very jumpy: {:.0}% a year, so a bad day (the worst 5% of days) typically costs about {:.0}% of what you hold.",
             vol_annual * 100.0,
             vol_annual / 252f64.sqrt() * 1.645 * 100.0
         ));
