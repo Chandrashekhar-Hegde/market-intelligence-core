@@ -849,18 +849,137 @@ async fn bars(
     Query(query): Query<BarsQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let range = query.range.as_deref().unwrap_or("1y");
-    let chart = state
-        .yahoo
-        .chart(&query.symbol, range)
-        .await
-        .map_err(ApiError::provider)?;
+    let chart = match state.yahoo.chart(&query.symbol, range).await {
+        Ok(chart) => chart,
+        Err(error) => {
+            // An NSE listing up to 3 months back can be served from NSE's own daily files.
+            let Some(fallback) = nse_bars(&state, &query.symbol, range) else {
+                return Err(ApiError::provider(error));
+            };
+            tracing::warn!(symbol = %query.symbol, %error, "bars: Yahoo failed, serving NSE's daily files");
+            let quality = quality_report(&fallback, None);
+            return Ok(Json(serde_json::json!({
+                "chart": fallback,
+                "quality": quality,
+                "calendar_reference": null,
+                "source": "nse_bhavcopy",
+                "note": format!("Yahoo didn't answer ({error}), so these are NSE's own daily closes (unadjusted, close only; no intraday high or low)."),
+            })));
+        }
+    };
     let calendar = home_calendar(&state, &chart, range).await;
-    let quality = quality_report(&chart, calendar.as_ref().map(|(_, days)| days.as_slice()));
+    let mut quality = quality_report(&chart, calendar.as_ref().map(|(_, days)| days.as_slice()));
+    let cross_check = nse_closes(&state, &chart.meta.symbol).map(|exchange| {
+        let actions: Vec<_> = chart.corporate_actions.iter().map(|a| a.date()).collect();
+        let c = gm_domain::quality::cross_check(&chart.bars, &exchange, &actions);
+        if !c.mismatches.is_empty() {
+            quality.warnings.push(format!(
+                "{} of the last {} closes differ from NSE's own daily file by more than a tick and 0.1%: {}",
+                c.mismatches.len(),
+                c.compared,
+                c.mismatches
+                    .iter()
+                    .map(|m| format!("{} (₹{:.2} vs NSE ₹{:.2})", m.date, m.vendor, m.exchange))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        c
+    });
     Ok(Json(serde_json::json!({
         "chart": &*chart,
         "quality": quality,
         "calendar_reference": calendar.map(|(symbol, _)| symbol),
+        "nse_cross_check": cross_check,
     })))
+}
+
+/// NSE's own closes for an NSE listing (RELIANCE.NS → RELIANCE), oldest first, from the
+/// exchange store; None for other symbols or before the store has loaded.
+fn nse_closes(state: &AppState, symbol: &str) -> Option<Vec<(chrono::NaiveDate, f64)>> {
+    let code = symbol.strip_suffix(".NS")?;
+    let guard = state.exchange.read().expect("exchange lock");
+    let store = &guard.0;
+    let points = store.series.get(code)?;
+    Some(
+        points
+            .iter()
+            .filter_map(|p| store.days.get(p.0 as usize).map(|d| (*d, f64::from(p.1))))
+            .collect(),
+    )
+}
+
+/// Sessions served from NSE's files when Yahoo fails: ranges up to 3 months only (longer
+/// histories need the vendor's split adjustments, which NSE's files don't carry).
+fn nse_fallback_sessions(range: &str) -> Option<usize> {
+    match range {
+        "1d" => Some(1),
+        "5d" => Some(5),
+        "1mo" => Some(21),
+        "3mo" => Some(63),
+        _ => None,
+    }
+}
+
+/// Daily bars for an NSE listing built from NSE's own files (close only: open, high and low
+/// are set to the close), marked with their source.
+fn nse_bars(state: &AppState, symbol: &str, range: &str) -> Option<ChartData> {
+    let sessions = nse_fallback_sessions(range)?;
+    let closes = nse_closes(state, symbol)?;
+    let volumes: Vec<i64> = {
+        let code = symbol.strip_suffix(".NS")?;
+        let guard = state.exchange.read().expect("exchange lock");
+        guard
+            .0
+            .series
+            .get(code)?
+            .iter()
+            .map(|p| (f64::from(p.3) / f64::from(p.1).max(1e-9)) as i64)
+            .collect()
+    };
+    let start = closes.len().saturating_sub(sessions);
+    let bars: Vec<gm_domain::types::PriceBar> = closes[start..]
+        .iter()
+        .zip(&volumes[start..])
+        .map(|(&(date, close), &volume)| gm_domain::types::PriceBar {
+            symbol: symbol.to_string(),
+            date,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            adj_close: None,
+            volume,
+            source: "nse_bhavcopy".into(),
+        })
+        .collect();
+    if bars.is_empty() {
+        return None;
+    }
+    Some(ChartData {
+        meta: gm_integrations::yahoo::InstrumentMeta {
+            symbol: symbol.to_string(),
+            name: None,
+            currency: Some("INR".into()),
+            exchange: Some("NSE".into()),
+            instrument_type: None,
+            timezone: Some("Asia/Kolkata".into()),
+            last_price: bars.last().map(|b| b.close),
+            last_trade_at: None,
+            change: None,
+            change_pct: None,
+            day_volume: None,
+            market_open: false,
+            tradingview_symbol: None,
+        },
+        bars,
+        corporate_actions: Vec::new(),
+        dropped_partial_bar: false,
+        bad_prints_removed: Vec::new(),
+        splits_inferred: Vec::new(),
+        source: "nse_bhavcopy".into(),
+        fetched_at: chrono::Utc::now(),
+    })
 }
 
 /// Trading days of the instrument's home-market index, as the exchange calendar for gap
@@ -4979,6 +5098,96 @@ mod tests {
         })
         .await
         .unwrap()
+    }
+
+    /// NSE's daily files for RELIANCE in the data folder: the stub's last 25 closes, one of them
+    /// ₹10 off; then /bars cross-checks against them, and serves them when Yahoo fails.
+    #[tokio::test]
+    async fn bars_cross_check_nse_closes_and_fall_back_to_them_when_yahoo_fails() {
+        let (_, body) = get_json(
+            market_app(false, None).await,
+            "/api/v1/bars?symbol=RELIANCE.NS&range=1y",
+        )
+        .await;
+        let bars = body["chart"]["bars"].as_array().unwrap();
+        let last: Vec<&Value> = bars[bars.len() - 25..].iter().collect();
+        let days: Vec<&str> = last.iter().map(|b| b["date"].as_str().unwrap()).collect();
+        let off = 20;
+        let series: Vec<Value> = last
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let close = b["close"].as_f64().unwrap() + if i == off { 10.0 } else { 0.0 };
+                serde_json::json!([i, close, 0.0, close * 1e6])
+            })
+            .collect();
+        let dir = std::env::temp_dir().join(format!("gm-nse-bars-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("exchange.json"),
+            serde_json::json!({ "days": days, "holidays": [], "series": { "RELIANCE": series }, "names": {} }).to_string(),
+        )
+        .unwrap();
+        let app = |fail: bool| {
+            let dir = dir.clone();
+            async move {
+                build_app(ApiConfig {
+                    yahoo_base_url: Some(yahoo_stub(fail).await),
+                    yahoo_stream_url: Some(stream_stub().await),
+                    gdelt_base_url: Some(gdelt_stub(true).await),
+                    news_base_url: Some("http://127.0.0.1:9".to_string()),
+                    data_dir: Some(dir),
+                    ..ApiConfig::default()
+                })
+                .await
+                .unwrap()
+            }
+        };
+
+        let (status, body) =
+            get_json(app(false).await, "/api/v1/bars?symbol=RELIANCE.NS&range=1y").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let check = &body["nse_cross_check"];
+        assert_eq!(
+            check["compared"].as_u64().unwrap() + check["skipped"].as_u64().unwrap(),
+            20,
+            "{check}"
+        );
+        let mismatches = check["mismatches"].as_array().unwrap();
+        assert_eq!(mismatches.len(), 1, "{check}");
+        assert_eq!(mismatches[0]["date"], days[off]);
+        assert!(
+            body["quality"]["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|w| w
+                    .as_str()
+                    .unwrap()
+                    .contains("differ from NSE's own daily file")),
+            "{}",
+            body["quality"]
+        );
+
+        // Yahoo down: a month is served from NSE's files, marked as such; a year is not.
+        let (status, body) =
+            get_json(app(true).await, "/api/v1/bars?symbol=RELIANCE.NS&range=1mo").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["source"], "nse_bhavcopy");
+        assert_eq!(body["chart"]["bars"].as_array().unwrap().len(), 21);
+        assert_eq!(body["chart"]["bars"][20]["date"], days[24]);
+        assert!(
+            body["note"]
+                .as_str()
+                .unwrap()
+                .contains("NSE's own daily closes")
+        );
+        let (status, _) =
+            get_json(app(true).await, "/api/v1/bars?symbol=RELIANCE.NS&range=1y").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        let (status, _) = get_json(app(true).await, "/api/v1/bars?symbol=AAPL&range=1mo").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

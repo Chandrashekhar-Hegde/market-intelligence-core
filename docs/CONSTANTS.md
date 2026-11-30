@@ -142,6 +142,12 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `SEED` | fixed | Determinism | The walk-forward gives the same result on the same data (Principle 5) |
 | `LIKELY_SHARE` | 0.2 | Judgement | The "most likely area" is the narrowest price range holding a fifth of the endings (a highest-density interval) |
 
+## NSE cross-check (`quality.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `CROSS_CHECK_SESSIONS` | 20 sessions | Convention | The last trading month (#45) |
+| `CROSS_CHECK_TICK`, `CROSS_CHECK_REL` | ₹0.05 or 0.1%, whichever is larger | Market rule / judgement | One NSE tick; 0.1% allows the vendor's rounding |
+
 ## Planner (`planner.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
