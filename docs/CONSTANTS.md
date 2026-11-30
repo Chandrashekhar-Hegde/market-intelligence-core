@@ -120,6 +120,12 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63 in 100 |
 | `MAX_VOL` | 60% a year | Judgement | A 1-in-20 bad day then costs about 6% of the holding, over three times the NIFTY 50's |
 
+## Event study (`event_study.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `ESTIMATION` | days [−250, −30] | Convention (cited) | MacKinlay (1997): about a year before, ending a month before so the run-up doesn't bias α, β |
+| `WINDOWS` | [−1, +1], [0, +5], [0, +20] | Convention (cited) | The announcement days, the next week and the next month (MacKinlay 1997) |
+
 ## Planner (`planner.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

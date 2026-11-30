@@ -75,8 +75,19 @@ Cumulative abnormal return:
 CAR[t1,t2] = sum(abnormal_return[t]) for t in event window
 ```
 
-The release model can begin with deterministic CAR fixtures and expand toward
-calibrated estimates as ingestion improves.
+Implemented (0.14, #64) in `gm-domain/src/event_study.rs`, `market_model_car`:
+- **Model:** α and β are fitted by OLS on the estimation window [−250, −30] before the event, and
+  AR = r − (α + β·r_m).
+- **Windows:** CARs over [−1, +1], [0, +5] and [0, +20], each with a t-statistic whose variance
+  includes the estimation error of α and β (MacKinlay 1997).
+- **Across events:** `cross_section` gives the mean CAR and a Student-t test.
+- **Missing data:** a missing market return is an error, never 0. Before 0.14,
+  `abnormal_return` treated a missing index as 0 and used the raw difference
+  (stock − index); it now returns nothing when the index is missing.
+- **Checked:** against statsmodels on Apple/S&P 500 to 1e-9.
+
+The older decision path still aggregates fixture CARs (`aggregate_car`); real-event studies use
+the market model.
 
 ## Confidence
 
