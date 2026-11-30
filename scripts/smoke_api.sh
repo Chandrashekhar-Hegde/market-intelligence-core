@@ -205,7 +205,11 @@ import sys
 
 chart = json.loads(sys.argv[1])["chart"]
 assert chart["interval"] == "1m", chart["interval"]
-assert len(chart["points"]) > 100, len(chart["points"])
+# Crypto's day starts at 00:00 UTC: just after midnight there are only minutes of bars.
+from datetime import datetime, timezone
+now = datetime.now(timezone.utc)
+minutes = now.hour * 60 + now.minute
+assert len(chart["points"]) > min(100, minutes - 10), (len(chart["points"]), minutes)
 assert [p["t"] for p in chart["points"]] == sorted(p["t"] for p in chart["points"]), "points out of order"
 assert chart["previous_close"] > 0, chart["previous_close"]
 PY
@@ -325,7 +329,7 @@ body, live, took = json.load(open(sys.argv[1])), float(sys.argv[2]), float(sys.a
 # The compute is milliseconds; from India a round trip to Railway is ~0.5 s and the body is
 # ~130 KB, so 2 s leaves room for the network.
 assert took < 2.0, f"live projection took {took}s"
-assert [p["model"] for p in body["projections"]] == ["gbm", "garch_t", "bootstrap"]
+assert [p["model"] for p in body["projections"]] == ["gbm", "garch_t", "bootstrap", "filtered"]
 median = body["projections"][2]["fan"][0]["price"][2]
 assert abs(median / live - 1) < 0.02, (median, live)
 PY
@@ -344,7 +348,7 @@ assert report["symbol"] == symbol, report["symbol"]
 assert report["n_returns"] > 1000, report["n_returns"]
 assert report["volatility"]["garch"] is not None, "GARCH not fitted"
 models = [p["model"] for p in report["projections"]]
-assert models == ["gbm", "garch_t", "bootstrap"], models
+assert models == ["gbm", "garch_t", "bootstrap", "filtered"], models
 assert all(len(p["fan"]) == 63 and len(p["sample_paths"]) == 30 for p in report["projections"])
 assert report["findings"], "no findings"
 v = report["validation"]
