@@ -4542,6 +4542,71 @@ mod tests {
         format!("http://{addr}/v1")
     }
 
+    /// A reply with the wrong number of readings (Gemini did this every minute of the 30 Nov
+    /// session) is retried in halves until it fits, so every headline still gets the model's
+    /// reading instead of the whole batch falling back.
+    #[tokio::test]
+    async fn a_miscounted_reply_is_read_again_in_halves() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&calls);
+        let chat = move |Json(request): Json<serde_json::Value>| {
+            let counter = Arc::clone(&counter);
+            async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                let lines = request["messages"][1]["content"]
+                    .as_str()
+                    .unwrap_or("")
+                    .lines()
+                    .count();
+                // Batches of more than two headlines come back one reading short.
+                let n = if lines > 2 { lines - 1 } else { lines };
+                let readings: Vec<_> = (0..n)
+                    .map(|_| serde_json::json!({ "kind": "results", "direction": 1, "materiality": 2, "reason": "stub" }))
+                    .collect();
+                Json(
+                    serde_json::json!({ "choices": [{ "message": { "content": serde_json::to_string(&readings).unwrap() } }] }),
+                )
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route("/v1/chat/completions", post(chat)),
+            )
+            .await
+            .unwrap()
+        });
+        let reader = gm_integrations::llm::LlmReader::new(gm_integrations::llm::LlmConfig {
+            base_url: format!("http://{addr}/v1"),
+            model: "stub".into(),
+            api_key: None,
+            pace: std::time::Duration::from_millis(1),
+        });
+        // Seven headlines, one with a line break in it.
+        let titles: Vec<String> = (0..7)
+            .map(|i| {
+                if i == 3 {
+                    "Results\nbeat estimates".to_string()
+                } else {
+                    format!("Headline {i}")
+                }
+            })
+            .collect();
+        // The stub drops a reading from any batch over two, so halves of 3 and 4 still miss:
+        // the read reports it (the built-in reader covers those), having spent 3 calls.
+        assert!(reader.read(&titles).await.is_err());
+        // 7 → miss → 3 + 4 (no smaller than MIN_SPLIT): 3 calls; the halves that still miss
+        // fall back to the built-in reader rather than spending a call per headline.
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        // Two headlines at a time fit, so a short batch is read in full, in one call.
+        let readings = reader.read(&titles[..2]).await.unwrap();
+        assert!(readings.iter().all(|r| r.kind == "results"));
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+    }
+
     /// Many small background requests share full batches: a daily request quota is spent per
     /// call, not per headline (Gemini's free tier: 500 a day).
     #[tokio::test]
