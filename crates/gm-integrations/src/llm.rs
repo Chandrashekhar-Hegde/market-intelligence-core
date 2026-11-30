@@ -244,7 +244,14 @@ impl LlmReader {
         let numbered = titles
             .iter()
             .enumerate()
-            .map(|(i, t)| format!("{}. {t}", i + 1))
+            // One line per headline: a line break inside one would read as two.
+            .map(|(i, t)| {
+                format!(
+                    "{}. {}",
+                    i + 1,
+                    t.split_whitespace().collect::<Vec<_>>().join(" ")
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n");
         self.complete(system, &numbered).await
@@ -328,12 +335,18 @@ impl LlmReader {
     /// Company readings for `titles`, in order. Cached titles are not sent again.
     pub async fn read(&self, titles: &[String]) -> Result<Vec<Reading>, ProviderError> {
         let missing = missing(titles, &self.cache);
-        for chunk in missing.chunks(BATCH) {
+        let mut work: Vec<&[String]> = missing.chunks(BATCH).rev().collect();
+        while let Some(chunk) = work.pop() {
             let content = self.chat(PROMPT, chunk).await?;
-            let readings = parse_reply(&content, chunk.len(), &self.config.model)?;
-            let mut cache = self.cache.lock().expect("cache lock");
-            for (title, reading) in chunk.iter().cloned().zip(readings) {
-                cache.insert(title, reading);
+            match parse_reply(&content, chunk.len(), &self.config.model) {
+                Ok(readings) => {
+                    let mut cache = self.cache.lock().expect("cache lock");
+                    for (title, reading) in chunk.iter().cloned().zip(readings) {
+                        cache.insert(title, reading);
+                    }
+                }
+                Err(e) if chunk.len() > 1 && miscounted(&e) => split(chunk, &mut work),
+                Err(e) => return Err(e),
             }
         }
         collect(titles, &self.cache)
@@ -345,16 +358,35 @@ impl LlmReader {
         titles: &[String],
     ) -> Result<Vec<MarketReading>, ProviderError> {
         let missing = missing(titles, &self.market_cache);
-        for chunk in missing.chunks(BATCH) {
+        let mut work: Vec<&[String]> = missing.chunks(BATCH).rev().collect();
+        while let Some(chunk) = work.pop() {
             let content = self.chat(MARKET_PROMPT, chunk).await?;
-            let readings = parse_market_reply(&content, chunk.len())?;
-            let mut cache = self.market_cache.lock().expect("cache lock");
-            for (title, reading) in chunk.iter().cloned().zip(readings) {
-                cache.insert(title, reading);
+            match parse_market_reply(&content, chunk.len()) {
+                Ok(readings) => {
+                    let mut cache = self.market_cache.lock().expect("cache lock");
+                    for (title, reading) in chunk.iter().cloned().zip(readings) {
+                        cache.insert(title, reading);
+                    }
+                }
+                Err(e) if chunk.len() > 1 && miscounted(&e) => split(chunk, &mut work),
+                Err(e) => return Err(e),
             }
         }
         collect(titles, &self.market_cache)
     }
+}
+
+/// A reply that skipped or merged headlines (seen in production on 30 Nov 2026, every minute
+/// of the session) is read again in two halves, down to one headline, so one awkward headline
+/// costs a few retries instead of the whole batch falling back to the built-in reader.
+fn miscounted(e: &ProviderError) -> bool {
+    e.to_string().contains("wrong number of readings")
+}
+
+fn split<'a>(chunk: &'a [String], work: &mut Vec<&'a [String]>) {
+    let (a, b) = chunk.split_at(chunk.len() / 2);
+    work.push(b);
+    work.push(a);
 }
 
 /// Background requests go out at most this often by default: free tiers allow ~15 a minute.
