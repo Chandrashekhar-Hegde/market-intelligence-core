@@ -890,7 +890,16 @@ mod tests {
         use chrono::NaiveDate;
         let day = |i: i64| NaiveDate::from_ymd_opt(2025, 1, 1).unwrap() + chrono::Duration::days(i);
         let series = |drift: f64| -> Vec<(NaiveDate, f64)> {
-            (0..300).map(|i| (day(i), 100.0 * (1.0 + drift).powi(i as i32) * (1.0 + 0.01 * ((i * 7 % 5) as f64 - 2.0)))).collect()
+            (0..300)
+                .map(|i| {
+                    (
+                        day(i),
+                        100.0
+                            * (1.0 + drift).powi(i as i32)
+                            * (1.0 + 0.01 * ((i * 7 % 5) as f64 - 2.0)),
+                    )
+                })
+                .collect()
         };
         api::Compared {
             comparison: gm_domain::analysis::multi::compare(&[
@@ -906,16 +915,24 @@ mod tests {
     /// The browser delivered one Enter twice: the second, finding the box cleared, cancelled the
     /// first's lookup and put "Type a name or symbol." in place of the whole comparison (30 Nov).
     #[gpui_kit::test]
-    async fn a_doubled_enter_still_adds_and_never_wipes_the_comparison(cx: &mut gpui_kit::TestAppContext) {
+    async fn a_doubled_enter_still_adds_and_never_wipes_the_comparison(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         use gpui_kit::component::input::InputEvent;
         use gpui_kit::{AppContext as _, Bounds, Point, WindowBounds, WindowOptions, px, size};
         cx.update(gpui_kit::init);
         let (window, view) = cx.update(|cx| {
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds { origin: Point::default(), size: size(px(1200.), px(800.)) })),
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1200.), px(800.)),
+                })),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| CompareView::new(window, cx))).expect("window")
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| CompareView::new(window, cx))
+            })
+            .expect("window")
         });
         cx.update_window(window, |_, window, cx| {
             view.update(cx, |v, cx| {
@@ -927,16 +944,28 @@ mod tests {
             let add = view.read(cx).add.clone();
             add.update(cx, |s, cx| s.set_value("INFY.NS", window, cx));
             for _ in 0..2 {
-                add.update(cx, |_, cx| cx.emit(InputEvent::PressEnter { secondary: false, shift: false }));
+                add.update(cx, |_, cx| {
+                    cx.emit(InputEvent::PressEnter {
+                        secondary: false,
+                        shift: false,
+                    })
+                });
             }
         })
         .unwrap();
         cx.run_until_parked();
         cx.update(|cx| {
             let v = view.read(cx);
-            assert_eq!(v.symbols, ["A.NS", "B.NS", "INFY.NS"], "the first Enter's add went through");
+            assert_eq!(
+                v.symbols,
+                ["A.NS", "B.NS", "INFY.NS"],
+                "the first Enter's add went through"
+            );
             // The reload fails here (no server): the comparison stays and the line says why.
-            assert!(matches!(v.data, Some(Ok(_))), "the comparison on screen is kept");
+            assert!(
+                matches!(v.data, Some(Ok(_))),
+                "the comparison on screen is kept"
+            );
             assert!(v.note.as_ref().is_some_and(|(_, bad)| *bad), "{:?}", v.note);
         });
     }
