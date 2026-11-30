@@ -4665,6 +4665,74 @@ mod tests {
         assert!((2..=3).contains(&n), "{n} requests");
     }
 
+    /// Market and company batches take turns: the desk's market headlines never wait behind a
+    /// long run of company headlines (30 Nov 2026: after a restart the desk stayed unread while
+    /// company batches went out one every 3 minutes).
+    #[tokio::test]
+    async fn market_and_company_batches_take_turns() {
+        let kinds = Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
+        let seen = Arc::clone(&kinds);
+        let chat = move |Json(request): Json<serde_json::Value>| {
+            let seen = Arc::clone(&seen);
+            async move {
+                let system = request["messages"][0]["content"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                let market = system.contains("market headlines");
+                seen.lock().unwrap().push(market);
+                let n = request["messages"][1]["content"]
+                    .as_str()
+                    .unwrap_or("")
+                    .lines()
+                    .count();
+                let one = if market {
+                    serde_json::json!({ "theme": "Other", "impacts": [] })
+                } else {
+                    serde_json::json!({ "kind": "general", "direction": 0, "materiality": 1, "reason": "stub" })
+                };
+                let content = serde_json::to_string(&vec![one; n]).unwrap();
+                Json(serde_json::json!({ "choices": [{ "message": { "content": content } }] }))
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route("/v1/chat/completions", post(chat)),
+            )
+            .await
+            .unwrap()
+        });
+        let reader = gm_integrations::llm::LlmReader::new(gm_integrations::llm::LlmConfig {
+            base_url: format!("http://{addr}/v1"),
+            model: "stub-model".into(),
+            api_key: Some("k".into()),
+            pace: std::time::Duration::from_millis(30),
+        });
+        // 100 company headlines queued first (four batches), then 10 market headlines.
+        let company: Vec<String> = (0..100)
+            .map(|i| format!("Company {i} wins an order"))
+            .collect();
+        let market: Vec<String> = (0..10).map(|i| format!("RBI holds rates {i}")).collect();
+        reader.read_in_background(&company, false);
+        reader.read_in_background(&market, true);
+        for _ in 0..200 {
+            if reader.cached_market(&market).iter().all(Option::is_some) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(reader.cached_market(&market).iter().all(Option::is_some));
+        let order = kinds.lock().unwrap().clone();
+        // The market batch went within the first two requests, not after four company ones.
+        assert!(
+            order.iter().position(|m| *m).is_some_and(|i| i <= 1),
+            "{order:?}"
+        );
+    }
+
     /// Two keys: when the first is refused for its daily limit, the reader moves to the second
     /// and stays there.
     #[tokio::test]

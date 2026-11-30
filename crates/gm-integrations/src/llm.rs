@@ -299,12 +299,12 @@ impl LlmReader {
             let response = request
                 .send()
                 .await
-                .map_err(|e| ProviderError::Unavailable(format!("llm: {e}")))?;
+                .map_err(|e| ProviderError::Unavailable(format!("llm: {}", with_causes(&e))))?;
             let status = response.status();
             let text = response
                 .text()
                 .await
-                .map_err(|e| ProviderError::Unavailable(format!("llm: {e}")))?;
+                .map_err(|e| ProviderError::Unavailable(format!("llm: {}", with_causes(&e))))?;
             if status.is_success() {
                 let parsed: ChatResponse = serde_json::from_str(&text)
                     .map_err(|e| ProviderError::Unavailable(format!("llm reply: {e}")))?;
@@ -398,6 +398,19 @@ impl LlmReader {
     }
 }
 
+/// An error with its causes ("error sending request" alone doesn't say whether it was a
+/// timeout, DNS or a reset connection).
+fn with_causes(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    let mut source = e.source();
+    while let Some(s) = source {
+        out.push_str(": ");
+        out.push_str(&s.to_string());
+        source = s.source();
+    }
+    out
+}
+
 /// A reply that skipped or merged headlines (seen in production on 30 Nov 2026, every minute
 /// of the session) is read again in two halves, down to one headline, so one awkward headline
 /// costs a few retries instead of the whole batch falling back to the built-in reader.
@@ -461,11 +474,21 @@ impl LlmReader {
         }
         let reader = self.clone();
         tokio::spawn(async move {
+            // The kinds take turns, so the desk's market headlines never wait behind a long run
+            // of company headlines (one batch every PACE).
+            let mut last_market = false;
             loop {
-                // Up to BATCH titles of one kind (market or company) from the front of the queue.
+                // Up to BATCH titles of one kind (market or company): the other kind than last
+                // time if any is waiting, else whatever is at the front.
                 let next: Option<(bool, Vec<String>)> = {
                     let mut queue = reader.queue.lock().expect("queue lock");
-                    queue.front().map(|(m, _)| *m).map(|market| {
+                    let other = queue.iter().any(|(m, _)| *m != last_market);
+                    let pick = if other {
+                        Some(!last_market)
+                    } else {
+                        queue.front().map(|(m, _)| *m)
+                    };
+                    pick.map(|market| {
                         let mut chunk = Vec::new();
                         queue.retain(|(m, t)| {
                             let take = *m == market && chunk.len() < BATCH;
@@ -502,8 +525,14 @@ impl LlmReader {
                         "unavailable just now".to_string()
                     }
                 });
-                if let Err(error) = &result {
-                    tracing::warn!(%error, market, "llm reader: batch failed; built-in reader covers it");
+                last_market = market;
+                match &result {
+                    Err(error) => {
+                        tracing::warn!(%error, market, "llm reader: batch failed; built-in reader covers it")
+                    }
+                    Ok(()) => {
+                        tracing::info!(market, headlines = chunk.len(), "llm reader: batch read")
+                    }
                 }
                 let wait = match trouble.as_deref() {
                     Some(DAILY_LIMIT) => DAILY_LIMIT_BACKOFF,
