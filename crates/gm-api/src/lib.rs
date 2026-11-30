@@ -100,7 +100,7 @@ mod boards;
 mod brief;
 mod exchange;
 mod funds;
-mod plan;
+pub mod plan;
 pub mod recorder;
 mod today;
 

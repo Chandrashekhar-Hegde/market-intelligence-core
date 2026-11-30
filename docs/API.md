@@ -343,3 +343,7 @@ gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
   `date`, `vendor` and `exchange`); see METHODOLOGY.
 - **Fallback:** when Yahoo fails for an NSE listing with `range` up to `3mo`, the answer comes
   from NSE's daily files with `source: "nse_bhavcopy"` and a `note`.
+
+`GET /api/v1/plan` also returns `track_record` (0.14, #163): the past-date replay row nearest
+the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mean_cash`,
+`beat_cash`, `beat_nifty`, `beat_third`, `breach`, `picks`, and a plain `line`.
