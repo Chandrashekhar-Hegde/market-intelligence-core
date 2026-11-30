@@ -45,24 +45,40 @@ impl HomeView {
     /// Fetches everything again (on opening, and each time the home is shown).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self._task = Some(cx.spawn(async move |this, cx| {
-            let quotes = futures::future::join_all(CARDS.iter().map(|(s, _)| api::quote(s))).await;
-            this.update(cx, |v, cx| {
-                v.quotes = quotes.into_iter().map(Some).collect();
-                cx.notify();
-            })
-            .ok();
-            let market = api::market().await;
-            this.update(cx, |v, cx| {
-                v.market = Some(market);
-                cx.notify();
-            })
-            .ok();
-            let desk = api::desk().await;
-            this.update(cx, |v, cx| {
-                v.desk = Some(desk);
-                cx.notify();
-            })
-            .ok();
+            loop {
+                let quotes =
+                    futures::future::join_all(CARDS.iter().map(|(s, _)| api::quote(s))).await;
+                // A failed refresh keeps what was on screen.
+                this.update(cx, |v, cx| {
+                    for (slot, q) in v.quotes.iter_mut().zip(quotes) {
+                        if q.is_ok() || slot.is_none() {
+                            *slot = Some(q);
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+                let market = api::market().await;
+                this.update(cx, |v, cx| {
+                    if market.is_ok() || v.market.is_none() {
+                        v.market = Some(market);
+                    }
+                    cx.notify();
+                })
+                .ok();
+                let desk = api::desk().await;
+                let alive = this.update(cx, |v, cx| {
+                    if desk.is_ok() || v.desk.is_none() {
+                        v.desk = Some(desk);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+                // Again every minute, so the open's moves and headlines show as they happen.
+                cx.background_executor().timer(crate::news::REFRESH).await;
+            }
         }));
     }
 }

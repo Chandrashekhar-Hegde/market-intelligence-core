@@ -19,7 +19,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::ProviderError;
 
-const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+/// Publisher feeds are read again after this long: in market hours the server polls every
+/// minute, so a headline reaches the desk within about a minute of the feed publishing it.
+const FEED_TTL: Duration = Duration::from_secs(55);
+/// Google News searches are read again after this long (heavier, and quicker to rate-limit).
+const GOOGLE_TTL: Duration = Duration::from_secs(170);
 pub const GOOGLE_NEWS: &str = "Google News";
 pub const ET_MARKETS: &str = "Economic Times";
 pub const MINT_MARKETS: &str = "Mint";
@@ -27,10 +31,26 @@ pub const BUSINESS_STANDARD: &str = "Business Standard";
 pub const BUSINESSLINE: &str = "BusinessLine";
 pub const CNBC: &str = "CNBC";
 pub const BLOOMBERG: &str = "Bloomberg";
+pub const NDTV_PROFIT: &str = "NDTV Profit";
+pub const CNBC_TV18: &str = "CNBC-TV18";
+pub const ET_STOCKS: &str = "Economic Times: stocks";
+pub const MINT_COMPANIES: &str = "Mint: companies";
+pub const BS_COMPANIES: &str = "Business Standard: companies";
+pub const BUSINESSLINE_COMPANIES: &str = "BusinessLine: companies";
+/// NSE's own feeds: company announcements, board meetings and corporate actions.
+pub const NSE_ANNOUNCEMENTS: &str = "NSE announcements";
+pub const NSE_BOARD_MEETINGS: &str = "NSE board meetings";
+pub const NSE_CORPORATE_ACTIONS: &str = "NSE corporate actions";
+/// Whether a source is one of NSE's own filings feeds.
+pub fn is_nse(source: &str) -> bool {
+    source.starts_with("NSE ")
+}
 const GOOGLE_BASE: &str = "https://news.google.com";
 /// Publisher feeds: (name, stub path, live URL). Headlines and links only.
-/// Moneycontrol's RSS was dropped on 27 Nov 2026: it served one item from 2017.
-const FEEDS: [(&str, &str, &str); 6] = [
+/// Moneycontrol's RSS was dropped on 27 Nov 2026 (one item from 2017), and on 30 Nov it and Zee
+/// Business answered 403 to automated clients; Financial Express has no market feed. Checked live
+/// on 30 Nov 2026: every feed below answered with items dated that day or the day before.
+const FEEDS: [(&str, &str, &str); 15] = [
     (
         ET_MARKETS,
         "et.xml",
@@ -61,7 +81,91 @@ const FEEDS: [(&str, &str, &str); 6] = [
         "bloomberg.xml",
         "https://feeds.bloomberg.com/markets/news.rss",
     ),
+    (
+        NDTV_PROFIT,
+        "ndtvprofit.xml",
+        "https://feeds.feedburner.com/ndtvprofit-latest",
+    ),
+    (
+        CNBC_TV18,
+        "cnbctv18.xml",
+        "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml",
+    ),
+    (
+        ET_STOCKS,
+        "et_stocks.xml",
+        "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms",
+    ),
+    (
+        MINT_COMPANIES,
+        "mint_companies.xml",
+        "https://www.livemint.com/rss/companies",
+    ),
+    (
+        BS_COMPANIES,
+        "bs_companies.xml",
+        "https://www.business-standard.com/rss/companies-101.rss",
+    ),
+    (
+        BUSINESSLINE_COMPANIES,
+        "businessline_companies.xml",
+        "https://www.thehindubusinessline.com/companies/feeder/default.rss",
+    ),
+    (
+        NSE_ANNOUNCEMENTS,
+        "nse_announcements.xml",
+        "https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml",
+    ),
+    (
+        NSE_BOARD_MEETINGS,
+        "nse_board_meetings.xml",
+        "https://nsearchives.nseindia.com/content/RSS/Board_Meetings.xml",
+    ),
+    (
+        NSE_CORPORATE_ACTIONS,
+        "nse_corporate_action.xml",
+        "https://nsearchives.nseindia.com/content/RSS/Corporate_action.xml",
+    ),
 ];
+
+/// A feed's date: RFC 2822 (every publisher), or NSE's "27-Nov-2026 06:11:55" in IST.
+fn feed_date(raw: &str) -> Option<DateTime<Utc>> {
+    if let Ok(t) = DateTime::parse_from_rfc2822(raw) {
+        return Some(t.with_timezone(&Utc));
+    }
+    let ist = chrono::FixedOffset::east_opt(330 * 60)?;
+    chrono::NaiveDateTime::parse_from_str(raw, "%d-%b-%Y %H:%M:%S")
+        .ok()?
+        .and_local_timezone(ist)
+        .single()
+        .map(|t| t.with_timezone(&Utc))
+}
+
+/// Up to `max` stories, newest first, taken in turn from each source (its newest first), so a
+/// source with many stories (Google News) can't crowd the publishers out of the cut.
+pub fn fair_mix(stories: Vec<Story>, max: usize) -> Vec<Story> {
+    let mut by_source: Vec<(String, std::collections::VecDeque<Story>)> = Vec::new();
+    let mut sorted = stories;
+    sorted.sort_by_key(|s| std::cmp::Reverse(s.seen_at));
+    for s in sorted {
+        match by_source.iter_mut().find(|(k, _)| *k == s.source) {
+            Some((_, q)) => q.push_back(s),
+            None => by_source.push((s.source.clone(), std::collections::VecDeque::from([s]))),
+        }
+    }
+    let mut out = Vec::new();
+    while out.len() < max && by_source.iter().any(|(_, q)| !q.is_empty()) {
+        for (_, q) in &mut by_source {
+            if out.len() < max
+                && let Some(s) = q.pop_front()
+            {
+                out.push(s);
+            }
+        }
+    }
+    out.sort_by_key(|s| std::cmp::Reverse(s.seen_at));
+    out
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Story {
@@ -139,7 +243,7 @@ pub fn parse_rss(body: &str, source: &str) -> Result<Vec<Story>, ProviderError> 
         else {
             continue;
         };
-        let Ok(seen) = DateTime::parse_from_rfc2822(&text(date)) else {
+        let Some(seen) = feed_date(&text(date)) else {
             continue;
         };
         let outlet = tag(item, "source").map(text);
@@ -158,7 +262,7 @@ pub fn parse_rss(body: &str, source: &str) -> Result<Vec<Story>, ProviderError> 
             url: text(link),
             publisher: outlet.unwrap_or_else(|| source.to_string()),
             source: source.to_string(),
-            seen_at: seen.with_timezone(&Utc),
+            seen_at: seen,
             summary,
         });
     }
@@ -248,15 +352,24 @@ impl NewsClient {
             .append_pair("hl", "en-IN")
             .append_pair("gl", "IN")
             .append_pair("ceid", "IN:en");
-        self.cached(format!("google:{query}"), url.as_str(), GOOGLE_NEWS)
-            .await
+        self.cached(
+            format!("google:{query}"),
+            url.as_str(),
+            GOOGLE_NEWS,
+            GOOGLE_TTL,
+        )
+        .await
     }
 
     /// Every publisher feed, each fetched once per cache period, each result
     /// reported on its own so one failure doesn't hide the others.
     pub async fn feeds(&self) -> Vec<(&'static str, Result<Arc<Vec<Story>>, ProviderError>)> {
         let calls = self.feeds.iter().map(|(name, url)| async move {
-            (*name, self.cached(format!("feed:{name}"), url, name).await)
+            (
+                *name,
+                self.cached(format!("feed:{name}"), url, name, FEED_TTL)
+                    .await,
+            )
         });
         futures_util::future::join_all(calls).await
     }
@@ -266,9 +379,10 @@ impl NewsClient {
         key: String,
         url: &str,
         source: &str,
+        ttl: Duration,
     ) -> Result<Arc<Vec<Story>>, ProviderError> {
         if let Some((at, stories)) = self.cache.lock().expect("cache lock").get(&key)
-            && at.elapsed() < CACHE_TTL
+            && at.elapsed() < ttl
         {
             return Ok(Arc::clone(stories));
         }
@@ -302,6 +416,63 @@ mod tests {
     use chrono::Datelike;
 
     use super::*;
+
+    #[test]
+    fn new_feeds_parse_including_nses_own_date_format() {
+        // Recorded 2026-11-30.
+        let ndtv = parse_rss(
+            include_str!("../tests/fixtures/ndtvprofit.xml"),
+            NDTV_PROFIT,
+        )
+        .unwrap();
+        assert!(ndtv.len() >= 10, "{}", ndtv.len());
+        let tv18 = parse_rss(include_str!("../tests/fixtures/cnbctv18.xml"), CNBC_TV18).unwrap();
+        assert_eq!(tv18.len(), 20);
+        assert!(tv18.iter().all(|s| s.seen_at.year() == 2026));
+        let nse = parse_rss(
+            include_str!("../tests/fixtures/nse_corporate_action.xml"),
+            NSE_CORPORATE_ACTIONS,
+        )
+        .unwrap();
+        assert_eq!(nse.len(), 5);
+        let techm = nse
+            .iter()
+            .find(|s| s.title.starts_with("Tech Mahindra"))
+            .unwrap();
+        assert!(techm.summary.as_deref().unwrap().contains("BONUS 1:1"));
+        // 27-Nov-2026 06:11:55 IST is 00:41:55 UTC.
+        assert_eq!(techm.seen_at.to_rfc3339(), "2026-11-27T00:41:55+00:00");
+        assert!(is_nse(&techm.source) && !is_nse(CNBC_TV18));
+        // A company's own news picks up its NSE filings by name.
+        assert!(mentions(techm, "Tech Mahindra"));
+    }
+
+    #[test]
+    fn a_busy_source_cannot_crowd_the_others_out() {
+        let at = |m: i64| DateTime::<Utc>::from_timestamp(1_800_000_000 + m * 60, 0).unwrap();
+        let story = |source: &str, m: i64| Story {
+            title: format!("{source} {m}"),
+            url: String::new(),
+            publisher: source.into(),
+            source: source.into(),
+            seen_at: at(m),
+            summary: None,
+        };
+        // Google has 100 newer stories; three publishers have 5 each, all older.
+        let mut all: Vec<Story> = (100..200).map(|m| story("Google", m)).collect();
+        for p in ["ET", "Mint", "NSE announcements"] {
+            all.extend((0..5).map(|m| story(p, m)));
+        }
+        let cut = fair_mix(all, 20);
+        assert_eq!(cut.len(), 20);
+        for p in ["ET", "Mint", "NSE announcements"] {
+            assert_eq!(cut.iter().filter(|s| s.source == p).count(), 5, "{p}");
+        }
+        assert_eq!(cut.iter().filter(|s| s.source == "Google").count(), 5);
+        // Newest first, and Google's are its newest.
+        assert!(cut.windows(2).all(|w| w[0].seen_at >= w[1].seen_at));
+        assert_eq!(cut[0].title, "Google 199");
+    }
 
     // Recorded 2026-11-27.
     const GOOGLE: &str = include_str!("../tests/fixtures/googlenews_reliance.xml");
