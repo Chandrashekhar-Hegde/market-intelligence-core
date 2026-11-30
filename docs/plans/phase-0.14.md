@@ -35,14 +35,14 @@ instrument's own past days, where could the price be?*
    picture and a new price or day gives a fresh one. Chance never changes a number between two
    reloads.
 6. **The three highlighted futures (fixed in 0.14, #191).** They are three of the 2,000 paths:
-   - the good case ends where only 1 in 10 futures end higher;
+   - the good case ends where only 10% futures end higher;
    - the middle case ends where half do;
-   - the bad case ends where 9 in 10 do (each within 2.5 percentiles, the exact share shown).
+   - the bad case ends where 90% do (each within 2.5 percentiles, the exact share shown).
 
    They are examples, not predictions; the shaded bands are the forecast.
 
    Before 0.14 a path was picked only for hugging its track, so where it ended was luck (the
-   "typical 41 in 100" the owner found). Production now shows 9–10 / 50–52 / 89–92 across
+   "typical 41%" the owner found). Production now shows 9–10 / 50–52 / 89–92 across
    symbols and periods.
 
 ## 2. How much data stands behind each period
@@ -53,7 +53,7 @@ period. The error of any chance estimated from *n* separate periods is about ±1
 
 | Period | Separate periods in 10 years | Error from the data | Error from the simulation (2,000) | Checked out of sample? |
 |---|---|---|---|---|
-| 1 day | 2,467 | ±2 in 100 | ±2 | yes |
+| 1 day | 2,467 | ±2% | ±2 | yes |
 | 1 week | 493 | ±4 | ±2 | yes |
 | 1 month | 117 | ±9 | ±2 | yes |
 | 3 months | 39 | ±16 | ±2 | yes |
@@ -70,7 +70,7 @@ The app says this on every chart:
 ## 3. Has it held up on data it never saw?
 
 **Ranges.** Walk-forward on NSE's own daily files for the NIFTY 50 (2016–2026), refitting on
-earlier data only. Shown is the share of outcomes inside the 9-in-10 band (aim 0.90):
+earlier data only. Shown is the share of outcomes inside the 90% band (aim 0.90):
 
 | Model | 1 day | 3 days | 1 week | 1 month | 3 months |
 |---|---|---|---|---|---|
@@ -164,7 +164,7 @@ What it does not yet do is **watch for the smoke before the fire**; that is the 
 - **Day trading (0.11):** the opening-gap reversal is real (t −15.6) but too small after costs
   (deflated Sharpe), so the app doesn't sell it.
 - **Long run (0.10):** chance to beat a deposit with single stocks given their market's growth
-  (τ̂ = 0); 3-year "88 in 100" from overlapping windows rests on 3 separate periods, resampled
+  (τ̂ = 0); 3-year "88%" from overlapping windows rests on 3 separate periods, resampled
   it is 65–70.
 - **Goals (0.13.1):** odds of making ₹X counted over every past stretch after real costs, matched
   by hand to four decimals on Reliance.

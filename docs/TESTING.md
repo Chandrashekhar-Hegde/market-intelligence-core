@@ -117,7 +117,7 @@ Rule: a screen never removes content while it loads. The old content stays dimme
 | Instrument: wheel down from the top of NIFTY 50 to the bottom, pointer still, passing over the price and futures charts | works (fixed: the charts used to swallow the wheel) |
 | Ctrl + wheel over the price chart | zooms 250 → 20 sessions; page and browser zoom stay put |
 | 1Y / 5Y / 10Y | now beside the price chart; 1Y returns to the last 250 sessions (fixed: they sat in the search row) |
-| Futures legend | good / middle / bad end at 10, 48 and 88 in 100 higher on NIFTY 50, 1 month (fixed: 10 / 41 / 92 by chance before) |
+| Futures legend | good / middle / bad end at 10, 48 and 88% higher on NIFTY 50, 1 month (fixed: 10 / 41 / 92 by chance before) |
 | Compare 1y and 10y | change the table (246 vs 2,467 shared days, different growth and falls) |
 | News desk dock scrolls under a plain wheel | works |
 

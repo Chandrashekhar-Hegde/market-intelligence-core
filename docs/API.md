@@ -56,7 +56,7 @@ endpoints). Responses are cached in-process for 60 s (`5d`/`1mo`) or 15 min.
   return outliers above a robust z of 8.
 - `GET /api/v1/quote?symbol=` returns `{quote, source, fetched_at, delayed: true, close_range}`.
   `close_range` is `[low, high]` while the session runs: where today's close is likely to land
-  (9 in 10), from the price now, a year of open-to-close moves and the share of the session gone
+  (90%), from the price now, a year of open-to-close moves and the share of the session gone
   (`analysis/close_range.rs`); `null` otherwise.
   `quote.market_open` is true only during the regular session; it uses Yahoo's trading
   period, so it is also false on exchange holidays.
@@ -195,7 +195,7 @@ factor versions), and a `note` on how to read them.
 `GET /api/v1/plan?amount=10000&days=3&max_loss=500&picks=RELIANCE,ITC` (Phase 0.12): the
 time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading days, `max_loss` ₹
 (default 5% of the amount), `picks` up to 10 NSE symbols. Returns `plan.options[]` (each with
-`bought` units, `cash_left`, `costs`, `median`, `low`/`high` (9 in 10), `worst_5_avg`,
+`bought` units, `cash_left`, `costs`, `median`, `low`/`high` (90%), `worst_5_avg`,
 `profit_chance`, `percentiles`, `within_limit`), `plan.pick`, `plan.why`, `history_days` and
 `method`. 400 while the fund list or exchange store is still loading.
 

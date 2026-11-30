@@ -89,7 +89,7 @@ honest finding (Fama 1970).
     simulation error alone, with no gain in accuracy.
 - **Simulation error (`chance_error`).** Every projection and plan states the 95% margin that
   simulation alone adds to any chance it shows: Z₉₅·√(0.25/n), largest at a chance of one half.
-  2,000 paths: ±2.2 in 100; the planner's 10,000: ±1.0. Checked by re-running one projection with
+  2,000 paths: ±2.2%; the planner's 10,000: ±1.0. Checked by re-running one projection with
   60 seeds (`the_stated_simulation_error_holds`).
 - **Which model leads (`lead_model`, `lead_reason`).** Chosen by validation, not fixed:
   GARCH-t leads when it *earns its place* (below); otherwise the own-history bootstrap, which is
@@ -116,10 +116,10 @@ honest finding (Fama 1970).
   where they end: only simulated paths whose end lies within `END_BAND` (2.5 percentiles) of the
   90th, 50th or 10th percentile of all end values qualify. Then, among those, the one closest to
   that percentile's day-by-day track (the same distance as the typical path), so the path is also
-  ordinary for its ending. The label is therefore true of the path drawn: about 1 in 10 of all
-  futures ended above the good case, about half above the middle case, about 9 in 10 above the
+  ordinary for its ending. The label is therefore true of the path drawn: about 10% of all
+  futures ended above the good case, about half above the middle case, about 90% above the
   bad case, and the exact share is shown. Before 0.14 only the track counted, and where the path
-  ended was left to chance (a "typical" future with only 41 in 100 above it, the owner's
+  ended was left to chance (a "typical" future with only 41% above it, the owner's
   complaint). They are three examples of 2,000, not predictions; the bands are the forecast.
   Tested: each ends within its band (±0.03), they are simulated paths, in order.
 - **How much data stands behind each period (0.14, #193).** The simulation's own error (±2.2 in
@@ -129,7 +129,7 @@ honest finding (Fama 1970).
   tested out of sample up to 3 months; longer fans are labelled sketches. Under every futures chart,
   "How this forecast is made" lists that forecast's own numbers: days used and their dates, the
   bootstrap's mean run length, where the growth comes from and its yearly rate (`drift_annual`,
-  `first_date` on `/projection`), paths and simulation error, and how 9-in-10 ranges from the same
+  `first_date` on `/projection`), paths and simulation error, and how 90% ranges from the same
   history held on unseen periods of that length (`plain.ranges[].held`). The full reasoning, with
   the evidence for each choice, is in [plans/phase-0.14.md](plans/phase-0.14.md).
 - **The futures chart (desktop and web, U4).** Tabs 1D, 1W, 1M, 3M, 1Y and 5Y ask
@@ -190,8 +190,8 @@ earn their place. Validation runs when there are at least 600 daily returns.
   all earlier windows of that length that gained (what replaying the stock's own history says,
   which is mostly its past average growth). The outcome is whether this window gained. Scored by
   the Brier (1950) score against a coin flip's 0.25, with skill = 1 − Brier/0.25 and a DM test on
-  the per-window difference. The UI says "its history said about X in 100, it actually rose Y in
-  100", and whether that beats a coin flip. On simulated data with real drift the check finds
+  the per-window difference. The UI says "its history said about X%, it actually rose Y%",
+  and whether that beats a coin flip. On simulated data with real drift the check finds
   skill; with none, it does not (`chance_check_rewards_real_drift_only`).
 
 Verification: Kupiec, Christoffersen, DM and the binomial p-values match numpy/scipy computations
@@ -345,11 +345,11 @@ For NIFTY 50 stocks, each rule-and-horizon's effect is pulled toward the panel.
   returns over the last 500 common days: 0.25 on 27 Nov 2026, so 50 stocks count as about 3.7.
   Without this, one rule looked certain on a 0.4% ± 1.5% estimate.
 - **Chance:** P(true effect > the round-trip cost) under the normal posterior. A rule counts when
-  that is at least 80 in 100 (owner, 27 Nov 2026) with 30+ separate calls. The hierarchical
+  that is at least 80% (owner, 27 Nov 2026) with 30+ separate calls. The hierarchical
   model takes the place of the Holm correction (Gelman, Hill & Yajima 2012).
 - **Other instruments** have no panel and keep the strict test.
 - **Result (27 Nov 2026):** 1 of 50 stocks has a rule that counts, Power Grid's RSI over a week
-  at 85 in 100. That is the same stock the strict test found, so grading didn't loosen the bar,
+  at 85%. That is the same stock the strict test found, so grading didn't loosen the bar,
   in line with the panel evidence that timing rules don't work on these large caps.
 
 **Measured on real data (26 Nov 2026):** 37 instruments were tested. They were 30 large NSE stocks,
@@ -363,8 +363,8 @@ The React site computed a few cards in the browser (`plainLanguage.ts`). With it
 2026, #171):
 - **Moved into the app:** how much to put in (the bad-day limit from Settings / the 95% one-day
   expected shortfall, in "Every number behind it"); today's close range (now `close_range.rs`,
-  below); chances as natural frequencies ("64 in 100"), which the domain's plain words already
-  used.
+  below); chances in the domain's plain words (natural frequencies until 30 Nov 2026, percentages
+  since).
 - **Covered by the domain's plain answers since 0.11:** a typical day, a bad day, where it could
   be at 1 day to 3 months (profit or loss after costs, from the instrument's own stretches).
 - **Dropped:** relative volume (it assumed volume accrues evenly through the day, which it
@@ -471,8 +471,8 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
     Politis & White 2004 on the returns), 2,000 paths. Each path adds a growth rate drawn from
     N(drift, se²), because ten years pin an average down only to about ±σ/√10.
   - *As it happened:* every overlapping past window, with how many separate periods there are.
-    NIFTY's "88 in 100" 3-year windows rest on only 3 separate periods; resampled, it's
-    about 65–70 in 100.
+    NIFTY's "88%" 3-year windows rest on only 3 separate periods; resampled, it's
+    about 65–70%.
 - **Growth for single stocks is their market's.** Fitted on the NIFTY 50, 2016–2026: the
   spread of the stocks' 10-year average returns (8% a year) is smaller than sampling noise alone
   (10% a year), so the data can't tell their true growth apart (method-of-moments τ̂ = 0). The
@@ -482,14 +482,14 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
   Yahoo labels Indian ETFs "EQUITY", so names with ETF, BeES, fund or index aren't single stocks.
 - **Chance to beat a deposit at rate r** = the share of percentiles above years × ln(1 + r).
   The FD rate is editable on the page; the default is 7%, a typical big-bank 1–3 year rate.
-- **Wording tiers.** At 80 in 100 or more (the owner's bar, 27 Nov 2026), "clearly beaten".
+- **Wording tiers.** At 80% or more (the owner's bar, 27 Nov 2026), "clearly beaten".
   From 60, "usually, but not reliably: invest gradually". Under 45, "an FD has done better".
   In between, "about a coin flip".
-- **Holder size today.** The most to hold so the average bad day (worst 1 in 20, historical
+- **Holder size today.** The most to hold so the average bad day (worst 5%, historical
   ES) costs the chosen limit, divided by today's GARCH volatility over its long-run level.
 - **Best moves today** (Today page):
   - timing calls, where any pass;
-  - up to six instruments, plus NIFTY, with a 3-year chance of at least 60 in 100;
+  - up to six instruments, plus NIFTY, with a 3-year chance of at least 60%;
   - how many single NIFTY 50 stocks fall below the index fund's chance;
   - the three most unusually jumpy instruments, with today's size;
   - the weakest long-term cases.
@@ -598,7 +598,7 @@ now, calibrate later, compare with a model reader once one is configured).
     even if none has one.
 - **Result on three years** (27 Nov 2026; built-in reader; 68,149 headlines, 4,207 company events).
   - *On the day:* news moves prices. Bad results average −1.44% beyond NIFTY that day, going the
-    way they were read 72 times in 100. Good results average +0.47%, and broker ratings +0.38%.
+    way they were read 72% of the time. Good results average +0.47%, and broker ratings +0.38%.
   - *After that day's close:* no kind of news keeps moving prices over the next 5 sessions.
     Results +0.09% (t = 0.9), legal −0.17%, ratings −0.03%.
   - *So:* published headlines are priced the same day, no kind of news gets a vote, and news
@@ -702,9 +702,9 @@ the simplest, best-calibrated range (past stretches) with each instrument's own 
 sessions. For each period the report keeps every percentile (0–100) of the instrument's past
 stretches of that length, and of the lowest point reached within each stretch. For an amount A the
 app shows A·r − costs, with costs = A × 0.25% (delivery round trip) + ₹15.93 (the DP charge per
-stock sold): the 9-in-10 range, the share of stretches that ended in profit after costs, the
-worst 1 in 20, and the 1-in-20 dip on the way. On Reliance (Nov 2026, ₹10,000) the chance of a
-profit after costs was 39 in 100 over 1 day, 46 over 3 days, 50 over a week, 51 over a month and
+stock sold): the 90% range, the share of stretches that ended in profit after costs, the
+worst 5%, and the dip on the way on the worst 5% of stretches. On Reliance (Nov 2026, ₹10,000) the chance of a
+profit after costs was 39% over 1 day, 46 over 3 days, 50 over a week, 51 over a month and
 57 over 3 months: costs weigh most on the shortest holds.
 
 **Actions.** One per instrument, from the first that applies: a tested call (a rule that earned its
@@ -712,7 +712,7 @@ place, active today); "trim to N% of your usual amount" when today's swing is ab
 exactly the rule the track record replays (hold min(1, usual ÷ today's volatility), never above
 100%; "keep" above 95%); otherwise the long-term answer: a single stock → its market's index fund
 (its own long-run growth can't be told apart from the index's, τ̂ = 0, so it only adds risk); other
-instruments → "buy and hold" at 80+ in 100 of beating the FD over 3 years, a SIP at 60–80, "an FD
+instruments → "buy and hold" at 80% of beating the FD over 3 years, a SIP at 60–80, "an FD
 has done as well" below; currencies are not investments.
 
 **Unrecorded splits** (`quality::unrecorded_splits`). A one-day jump that lands within 3% (log) on
@@ -804,7 +804,7 @@ stretches (positive = worse).
 | Merton jump-diffusion, dS/S = μdt + σdW + (J−1)dN, by maximum likelihood | 0.896, +14 | 0.905, +13 | 0.908, +12 | 0.912, +8 | **0.889, −0.8** |
 
 Nothing beats past stretches up to a month. At 3 months the jump-diffusion matches their loss and
-is calibrated (89 against 85 in 100), so the app uses it there (`validation::JUMP_DIFFUSION_FROM`),
+is calibrated (89 against 85%), so the app uses it there (`validation::JUMP_DIFFUSION_FROM`),
 refitted and tested walk-forward on each instrument; the scoreboard reports its own record. The
 Itô drag (a typical path grows σ²/2 a year slower than the average) is stated per instrument.
 Heston itself was not fitted (it needs filtering on daily closes); GARCH stands for that family.
@@ -830,7 +830,7 @@ the last 520 trading days on the data volume and adds each evening's file. The s
 winners (no tested method can; see the NIFTY 50 and whole-exchange research), so it protects money:
 **avoid** when the median traded value over the past year is under ₹1 crore a day (selling moves the
 price against you), when there are fewer than 500 trading days (too little to judge), or when
-swings exceed 60% a year (a 1-in-20 day then costs about 6%). Everything else is **fit to
+swings exceed 60% a year (a bad day, the worst 5%, then costs about 6%). Everything else is **fit to
 consider**, with its numbers. Daily moves beyond a halving or doubling are dropped as bad prints.
 
 **Funds.** AMFI's daily NAV file gives every scheme and its category; AMFI's history report gives the
@@ -850,14 +850,14 @@ the DP charge on a ₹1 lakh portfolio. Feb 2018 – Nov 2026, 106 months:
 
 | Idea | Net a month | Beyond the market | t | Worst month | Chance it's real (deflated Sharpe, 4 ideas) |
 |---|---|---|---|---|---|
-| Momentum (past year, skip last month) | +1.74% | +0.67% | +2.1 | −26.3% | 63 in 100 |
-| Low volatility | +0.75% | −0.32% | −0.7 | −13.5% | 1 in 100 |
+| Momentum (past year, skip last month) | +1.74% | +0.67% | +2.1 | −26.3% | 63% |
+| Low volatility | +0.75% | −0.32% | −0.7 | −13.5% | 1% |
 | Small (least traded) | +0.72% | −0.34% | −1.2 | −35.9% | 0 |
 | Last month's losers | −0.01% | −1.08% | −2.4 | −34.1% | 0 |
 | Every eligible stock | +1.07% | | | −28.8% | |
 
 Momentum was ahead in every year (+0.1% to +1.3% a month) but, allowing for the ideas tried, short
-of the 80 in 100 a call needs. Explore shows it as a labelled **lean** (`view=momentum`), with the
+of the 80% a call needs. Explore shows it as a labelled **lean** (`view=momentum`), with the
 evidence and the practical catch: 30 stocks rebalanced monthly need about ₹1.5 lakh before the
 per-stock charges stay small. Within the NIFTY 50 alone momentum did nothing (Phase 0.9), which
 fits the literature: the effect lives in the broader market.
@@ -941,11 +941,11 @@ for every holding**, so their co-movement and fat tails are kept. Each holding's
 return is replaced by the NIFTY 50's ten-year average (11.5% a year): its swings are its own,
 its growth is not, because one holding's recent run can't be told apart from luck (and the
 momentum stocks were chosen for theirs). The pick is the choice with the best median result after
-costs among those whose average loss in the worst 5 futures in 100 (CVaR, Rockafellar & Uryasev
+costs among those whose average loss in the worst 5% of futures (CVaR, Rockafellar & Uryasev
 2000) is within the limit; if none is, the overnight fund.
 
 Diversification shows up in the numbers: over 3 years, NIFTY and gold at equal risk had a
-narrower 9-in-10 range (−₹130 to +₹9,945 on ₹10,000) and a smaller worst 5 in 100 (−₹903) than
+narrower 90% range (−₹130 to +₹9,945 on ₹10,000) and a smaller worst 5% (−₹903) than
 either alone (−₹1,413 and −₹3,884), for about the same typical result, because they rarely fall
 together. Over 3 days every market choice loses on average after costs.
 
@@ -969,11 +969,11 @@ The owner asked for the other side of the loss limit: "I want to make ₹X".
 - **The planner** (`planner.rs`): with a goal, each choice gets the share of its 10,000 futures
   that end at or above it (ending only: the planner simulates results, not paths), and the pick
   is the choice most likely to reach it among those within the loss limit (ties: the better
-  typical result). If none reaches it in 1 of 20 futures (`REALISTIC`), the answer says the goal
+  typical result). If none reaches it in 5% of futures (`REALISTIC`), the answer says the goal
   isn't realistic within the limit and names the choice that would reach it with a bigger loss,
   with that loss.
 - **The ranges** also report how high each stretch rose on the way (`peak_percentiles`, the
-  mirror of the dips), shown as "rose ₹X on the way (1 in 20)".
+  mirror of the dips), shown as "rose ₹X on the way (5%)".
 
 ## Your mix (`analysis/mix.rs`, desktop "Your mix")
 
