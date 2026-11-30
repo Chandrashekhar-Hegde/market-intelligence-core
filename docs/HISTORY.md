@@ -499,3 +499,11 @@ The owner, during the session: prices were stuck, and the predictions didn't fol
 
 The ₹ profit-or-loss ranges are built from past stretches of each period, so they scale with
 the amount, not the price, and don't change intraday.
+
+## 30 Nov (evening): Moneycontrol back; Gemini paced by its keys
+
+- **Moneycontrol:** its own feed blocks automated readers, so its stories now come through a
+  Google News search, "Google News: Moneycontrol". Each Google topic gets its own turn in the
+  desk's mix.
+- **Gemini's pace** follows the number of keys in `GM_LLM_API_KEY`: 240 background batches a
+  day per key, so 3 minutes apart with two keys and 2 minutes with the owner's third.

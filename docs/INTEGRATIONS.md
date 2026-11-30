@@ -108,7 +108,8 @@ Refresh: feeds are read again after 55 s and Google after 170 s. In NSE hours (w
 IST) the server reads them every minute; otherwise every 30 minutes.
 
 Not used:
-- **Moneycontrol and Zee Business:** answered 403 to automated clients on 30 Nov 2026.
+- **Moneycontrol:** its own RSS answered 403 to automated clients on 30 Nov 2026 (and earlier served a 2017 story). Its stories now come through a Google News search, `site:moneycontrol.com when:1d`, shown as "Google News: Moneycontrol".
+- **Zee Business:** answered 403 to automated clients on 30 Nov 2026.
 - **Financial Express:** offers no market feed.
 
 ## Error Handling

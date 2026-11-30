@@ -50,8 +50,8 @@ impl LlmConfig {
         Some(Self {
             base_url: get("GM_LLM_BASE_URL")?,
             model: get("GM_LLM_MODEL")?,
+            pace: pace_for(get("GM_LLM_API_KEY").map_or(1, |k| keys_in(&k))),
             api_key: get("GM_LLM_API_KEY"),
-            pace: PACE,
         })
     }
 }
@@ -430,6 +430,23 @@ fn split<'a>(chunk: &'a [String], work: &mut Vec<&'a [String]>) {
 /// reader. New headlines show at once with the built-in reading and get the model's within a
 /// few minutes.
 pub const PACE: Duration = Duration::from_secs(180);
+/// Background batches each key may spend a day: about half of a free key's ~500 requests,
+/// leaving room for the brief and for retries.
+pub const BATCHES_PER_KEY: u64 = 240;
+
+/// How many keys a comma-separated `GM_LLM_API_KEY` holds.
+pub fn keys_in(list: &str) -> usize {
+    list.split(',')
+        .filter(|k| !k.trim().is_empty())
+        .count()
+        .max(1)
+}
+
+/// The background pace that spends at most `BATCHES_PER_KEY` a day per key: 6 minutes with one
+/// key, 3 with two (`PACE`), 2 with three.
+pub fn pace_for(keys: usize) -> Duration {
+    Duration::from_secs(86_400 / (BATCHES_PER_KEY * keys.max(1) as u64))
+}
 /// A miscounted reply is split no further than this many headlines, so one awkward headline
 /// costs a few calls, not a call per headline.
 const MIN_SPLIT: usize = 4;
@@ -599,6 +616,16 @@ fn error_message(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pace_spends_each_keys_share_of_the_day() {
+        assert_eq!(pace_for(1), Duration::from_secs(360));
+        assert_eq!(pace_for(2), PACE);
+        assert_eq!(pace_for(3), Duration::from_secs(120));
+        assert_eq!(keys_in("a, b,c"), 3);
+        assert_eq!(keys_in("a"), 1);
+        assert_eq!(keys_in(" , "), 1);
+    }
 
     #[test]
     fn market_replies_and_error_bodies() {
