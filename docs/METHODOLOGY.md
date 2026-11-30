@@ -1026,6 +1026,22 @@ J. Statistics 6; Jegadeesh (1990) J. Finance 45; Jegadeesh & Titman (1993) J. Fi
 (1990) QJE 105; Moskowitz, Ooi & Pedersen (2012) JFE 104; Newey & West (1987) Econometrica 55;
 Wilder (1978) New Concepts in Technical Trading Systems; Wilson (1927) JASA 22. MacKinlay (1997) J. Economic Literature 35. Evans (1996) Straightforward Statistics for the Behavioral Sciences. Brier (1950) Monthly Weather Review 78; Moreira & Muir (2017) J. Finance 72; Liu, Tang & Zhou (2019) J. Financial Economics 133; Gao, Han, Li & Zhou (2018) J. Financial Economics 129; Wood, McInish & Ord (1985) J. Finance 40; Politis & Romano (1994) JASA 89; Maillard, Roncalli & Teïletche (2010) J. Portfolio Management 36(4); DerSimonian & Laird (1986) Controlled Clinical Trials 7; Kish (1965) Survey Sampling; Gelman, Hill & Yajima (2012) J. Research on Educational Effectiveness 5; Gigerenzer & Hoffrage (1995) Psychological Review 102.
 
+## Event studies: the market model (0.14, #64)
+
+`event_study::market_model_car` follows MacKinlay (1997).
+- **Estimation window:** [−250, −30] trading days before the event (`ESTIMATION`). OLS of the
+  stock's daily log return on the market's gives α and β, with $\hat\sigma^2 = \text{RSS}/(n-2)$.
+- **Abnormal returns:** $AR_t = r_t - \hat\alpha - \hat\beta\, r_{m,t}$, and
+  $CAR = \sum_{t \in [\tau_1, \tau_2]} AR_t$ for the windows [−1, +1], [0, +5] and [0, +20]
+  (`WINDOWS`).
+- **Variance,** including the estimation error:
+  $\operatorname{Var}(CAR) = \mathbf 1^\top \hat\sigma^2\,(I + X^*(X^\top X)^{-1}X^{*\top})\,\mathbf 1$.
+  The t-statistic is $CAR/\sqrt{\operatorname{Var}}$, with a two-sided normal p.
+- **Across N events:** the mean CAR, with $t = \bar{CAR}/(s/\sqrt N)$ and Student t on N − 1 degrees of freedom.
+- **Missing data:** a missing market return is an error. The old shortcut treated it as 0.
+- **Checked:** against statsmodels (`gen_reference.py`, `event_study_aapl_gspc`) on Apple against the
+  S&P 500 at three fixed dates, to 1e-9 for α, β, their standard errors, σ², CAR, se and t.
+
 ## The formulas in one place (with sources)
 
 Sources in square brackets are numbered in [REFERENCES.md](REFERENCES.md). What recent research
