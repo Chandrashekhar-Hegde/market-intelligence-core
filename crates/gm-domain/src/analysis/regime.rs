@@ -171,7 +171,7 @@ fn fit(xs: &[X], lambda: f64) -> Option<Model> {
     // Start from "above or below the 200-day average".
     let mut labels: Vec<usize> = zs.iter().map(|z| usize::from(z[2] <= 0.0)).collect();
     for _ in 0..FIT_ITERS {
-        for s in 0..2 {
+        for (s, centre) in m.centres.iter_mut().enumerate() {
             let members: Vec<&X> = zs
                 .iter()
                 .zip(&labels)
@@ -179,7 +179,7 @@ fn fit(xs: &[X], lambda: f64) -> Option<Model> {
                 .map(|(z, _)| z)
                 .collect();
             if !members.is_empty() {
-                m.centres[s] = std::array::from_fn(|k| {
+                *centre = std::array::from_fn(|k| {
                     members.iter().map(|z| z[k]).sum::<f64>() / members.len() as f64
                 });
             }
