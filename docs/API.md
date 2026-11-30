@@ -345,3 +345,9 @@ answers 410, intraday bars, and news (a GDELT 503 is tolerated). API unit tests 
 `GET /` serves the GPUI app compiled to WebAssembly (`WEB_ASSETS_DIR`), behind the same access
 gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
 (`GM_CORS_ORIGINS=none`): the web app is same-origin and the desktop app is not a browser.
+
+`GET /api/v1/bars` (since 0.14, #45):
+- **`nse_cross_check`:** for NSE listings, `compared`, `skipped` and `mismatches[]` (each with
+  `date`, `vendor` and `exchange`); see METHODOLOGY.
+- **Fallback:** when Yahoo fails for an NSE listing with `range` up to `3mo`, the answer comes
+  from NSE's daily files with `source: "nse_bhavcopy"` and a `note`.
