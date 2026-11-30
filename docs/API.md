@@ -352,6 +352,10 @@ gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
 - **Fallback:** when Yahoo fails for an NSE listing with `range` up to `3mo`, the answer comes
   from NSE's daily files with `source: "nse_bhavcopy"` and a `note`.
 
+`GET /api/v1/plan` also returns `track_record` (0.14, #163): the past-date replay row nearest
+the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mean_cash`,
+`beat_cash`, `beat_nifty`, `beat_third`, `breach`, `picks`, and a plain `line`.
+
 `POST /api/v1/portfolio/analyze` (0.14, #91), body `{"holdings": [{"symbol": "RELIANCE.NS", "quantity": 10}, …]}` (1–10):
 - **`portfolio`:** `value`, `n_common_days`, the dates, `vol_annual` (shrunk covariance),
   `vol_annual_history`, `risk` (VaR/ES, worst fall, Sharpe as for one instrument),
