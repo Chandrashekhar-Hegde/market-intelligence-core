@@ -49,11 +49,27 @@ const SECTIONS: &[(&str, &[&str])] = &[
     (
         "How to read the numbers",
         &[
-            "Ranges, not predictions. \"9 in 10 between\" means that in the instrument's own past, 9 of 10 periods of that length ended in that range. The width is reliable; where the centre sits is not, because average growth is very uncertain (its ± is shown).",
-            "Possible futures: 2,000 simulated paths, each replaying real past days of the instrument in runs (so calm and stormy spells stay together), not numbers drawn from a bell curve. The bands hold 9 in 10 and half of them. Three are picked out: a good case that only 1 in 10 futures beat, a middle case with half above and half below, and a bad case that 9 in 10 beat. A single company is given its market's long-run growth, because its own past growth can't be told apart from its market's. Under each chart, \"How this forecast is made\" lists that forecast's own numbers.",
-            "How far to trust each period depends on how much history there is, not on the simulation. The simulation adds about ±2 in 100. Ten years hold 2,467 separate days but only 117 separate months, 39 separate quarters, 9 separate years and 1 separate five-year stretch, so a chance estimated from them is good to about ±2, ±9, ±16, ±33 in 100, and at five years it can't be estimated. Ranges up to 3 months are tested on past periods they hadn't seen; beyond that the chart says it is a sketch.",
+            "Ranges, not predictions. \"90% between A and B\" means that in the instrument's own past, 90% of periods of that length ended in that range. The width is reliable; where the centre sits is not, because average growth is very uncertain (its ± is shown). Every chance in the app is a percentage of something counted: of past periods, of past calls, or of the 2,000 simulated futures.",
+            "Possible futures: 2,000 simulated paths, each replaying real past days of the instrument in runs (so calm and stormy spells stay together), not numbers drawn from a bell curve. The bands hold 90% and 50% of them on each day. Three are picked out: a good future that only 10% of futures ended above, the median future (half ended above it), and a bad future that only 10% ended below. None of the three is a prediction; no single path is likely. A single company is given its market's long-run growth, because its own past growth can't be told apart from its market's. Under each chart, \"How this forecast is made\" lists that forecast's own numbers.",
+            "How far to trust each period depends on how much history there is, not on the simulation. The simulation adds about ±2 percentage points. Ten years hold 2,467 separate days but only 117 separate months, 39 separate quarters, 9 separate years and 1 separate five-year stretch, so a chance estimated from them is good to about ±2, ±9, ±16 and ±33 points, and at five years it can't be estimated. Ranges up to 3 months are tested on past periods they hadn't seen; beyond that the chart says it is a sketch.",
             "What no forecast here can see: anything the history hasn't shown, such as price rigging in a thinly traded share, a fraud, a ban or tomorrow's news. Warnings for unusual activity are the next step; they will be cautions with their facts, never buy or sell, until a test shows they predict something.",
             "Is the maths real? One line per claim, each tested on past data and marked real or not, then every number behind them.",
+        ],
+    ),
+    (
+        "The maths, with sources",
+        &[
+            "Returns: r(t) = ln(S(t) / S(t−1)), the log change of the closing price S. Numbers in [brackets] are entries in docs/REFERENCES.md.",
+            "Brownian motion (geometric): dS = μS dt + σS dW. By Itô's lemma, S(T) = S(0)·exp((μ − σ²/2)T + σW(T)): the −σ²/2 is why a swinging price grows slower than its average return (volatility drag). Used only as a benchmark, because it gave ranges that were too wide on the NIFTY 50.",
+            "Today's volatility, GARCH(1,1) with Student-t days: σ²(t) = ω + α·ε²(t−1) + β·σ²(t−1) [R16]. Fitted by maximum likelihood; checked against Python's arch library.",
+            "Jumps, Merton (1976): dS/S = (μ − λκ) dt + σ dW + (J − 1) dN, where N counts jumps (λ a year) and J is a jump's size. It gives the 3-month range, where it was better calibrated than replaying the past.",
+            "Replaying the past, the stationary bootstrap (Politis & Romano 1994): runs of past days whose lengths are random with mean b, and b is chosen from the data (Politis & White 2004). Calm and stormy spells stay together; crashes recur at the rate they happened.",
+            "Filtered replay (being added, Barone-Adesi et al. 1999 [R17]): each past day divided by its volatility then, z(t) = r(t)/σ(t), replayed, and rescaled by today's: r* = σ(today)·z*. A stormy market gives a wider fan than a calm one.",
+            "Bull or bear (being added): a statistical jump model [R2, R3] splits the past into regimes by minimising Σ‖x(t) − θ(s(t))‖² + λ·(number of switches); it is used to tilt a forecast only if it beats ignoring it on data it hadn't seen [R5].",
+            "Bands that hold what they say (being added, adaptive conformal inference [R12, R13]): after each period, the band's miss rate is nudged towards its aim, α(t+1) = α(t) + γ(α − miss(t)).",
+            "Risk: VaR is the loss beaten on only the worst 1% (or 5%) of days; expected shortfall is the average loss on those days. The planner keeps the average of the worst 5% of futures (CVaR, Rockafellar & Uryasev 2000: min over ζ of ζ + E[(L − ζ)⁺]/(1 − β)) within your limit.",
+            "How a chance is checked: a percentage p from n separate periods is good to about ±1.96·√(p(1−p)/n). Models are compared on data they hadn't seen with the Diebold–Mariano test; VaR with Kupiec's and Christoffersen's tests; many rules at once with Holm's correction.",
+            "What research since 2021 says, and what the app does with it, is in docs/RESEARCH.md: for example, off-the-shelf AI forecasting models did worse than a simple average on daily stock returns [R10], and trend-following is weak asset by asset [R5], so neither is used to make calls.",
         ],
     ),
     (
@@ -86,7 +102,7 @@ const GLOSSARY: &[(&str, &str)] = &[
     ),
     (
         "VaR (value at risk)",
-        "\"On 1 day in 100 the loss went beyond X%.\" A threshold, not the worst case.",
+        "\"On the worst 1% of days the loss went beyond X%.\" A threshold, not the worst case.",
     ),
     (
         "Expected shortfall",

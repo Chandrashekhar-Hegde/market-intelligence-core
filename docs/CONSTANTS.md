@@ -126,6 +126,12 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `ESTIMATION` | days [−250, −30] | Convention (cited) | MacKinlay (1997): about a year before, ending a month before so the run-up doesn't bias α, β |
 | `WINDOWS` | [−1, +1], [0, +5], [0, +20] | Convention (cited) | The announcement days, the next week and the next month (MacKinlay 1997) |
 
+## NSE cross-check (`quality.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `CROSS_CHECK_SESSIONS` | 20 sessions | Convention | The last trading month (#45) |
+| `CROSS_CHECK_TICK`, `CROSS_CHECK_REL` | ₹0.05 or 0.1%, whichever is larger | Market rule / judgement | One NSE tick; 0.1% allows the vendor's rounding |
+
 ## Planner (`planner.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

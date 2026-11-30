@@ -385,3 +385,34 @@ The owner asked for news as it breaks ("even a second counts") with Gemini readi
 the whole move counted as abnormal. Now the market model fits α and β on the year before the
 event, gives CARs with t-statistics that include the estimation error, and treats a missing
 market return as an error. It matches statsmodels to 1e-9.
+
+## 30 Nov: percentages, formulas and the research behind them
+
+The owner asked what "61 in 100" means, where the formulas and references are, and which recent
+research we follow.
+- **Wording:** every chance is now a percentage with what it counts. A test in the domain and one
+  in the app reject "in 100"-style wording in any user-facing string.
+- **Formulas:** How it works has a "The maths, with sources" section, and METHODOLOGY has them in
+  LaTeX.
+- **Research:** `docs/RESEARCH.md` reviews the post-2021 literature, read at abstract level
+  unless marked. Topics:
+  - regimes (jump models);
+  - trend (weak asset by asset);
+  - factors (they replicate);
+  - complexity (questioned);
+  - foundation models (negative R² on returns);
+  - conformal bands;
+  - filtered historical simulation;
+  - LLM news reading (the distraction bias);
+  - Indian surveillance and manipulation studies;
+  - how to say chances.
+
+  It also records what the app adopts or rejects from each. `docs/REFERENCES.md` numbers every
+  source.
+
+## 30 Nov: Yahoo checked against NSE, and NSE as the fallback (#45)
+
+Yahoo was the only source of an NSE listing's closes. `/bars` now checks its last 20 closes
+against NSE's own daily files, which were already in memory for Explore, and names any that
+differ. When Yahoo fails, it serves up to 3 months from those files. Reachability from Railway
+has been shown every day since 0.12: production's exchange store is filled from nsearchives.

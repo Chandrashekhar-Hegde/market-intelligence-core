@@ -131,9 +131,10 @@ pub struct Plain {
     pub drag: Option<String>,
 }
 
-/// A chance as natural frequency ("62 in 100"; Gigerenzer & Hoffrage 1995).
-pub fn in_100(p: f64) -> String {
-    format!("{} in 100", (p * 100.0).round() as i64)
+/// A share as a whole percentage ("62%"). The owner found natural frequencies ("62 in 100")
+/// unclear (30 Nov 2026), so every sentence says the percentage and what it counts.
+pub fn pct_of(p: f64) -> String {
+    format!("{}%", (p * 100.0).round() as i64)
 }
 
 fn signed_pct(x: f64) -> String {
@@ -234,7 +235,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
                 question: "Buying for 3+ years".into(),
                 verdict: "Buy the index fund instead".into(),
                 why: format!(
-                    "One company's past growth can't be told apart from its market's ({}), so on its own it adds risk without adding expected return. Built from its own swings, it beat a {fd} FD over 3 years in {} of 100 futures.",
+                    "One company's past growth can't be told apart from its market's ({}), so on its own it adds risk without adding expected return. Built from its own swings, it beat a {fd} FD over 3 years in {}% of futures.",
                     three.map_or("the index", |t| index_name(&t.drift_from)),
                     (p * 100.0).round()
                 ),
@@ -260,7 +261,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
                 Answer {
                     question: "Buying for 3+ years".into(),
                     verdict: verdict.into(),
-                    why: format!("Built from its own past swings, it beat a {fd} FD over 3 years in {} of 100 futures.{actual}", (p * 100.0).round()),
+                    why: format!("Built from its own past swings, it beat a {fd} FD over 3 years in {}% of futures.{actual}", (p * 100.0).round()),
                 },
             )
         }
@@ -307,9 +308,9 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
             ),
             why: match &a.confidence {
                 Some(c) => format!(
-                    "{} Right {} over {} past calls.",
+                    "{} Right in {} of {} past calls.",
                     a.headline,
-                    in_100(c.hit_rate),
+                    pct_of(c.hit_rate),
                     c.n
                 ),
                 None => a.headline.clone(),
@@ -381,27 +382,27 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
     let direction = month.map(|c| {
         if c.direction_right > c.realised + 0.05 {
             format!(
-                "Guessing the direction {} ahead from its past did a little better than always guessing up ({} vs {}).",
+                "Guessing the direction {} ahead from its past did a little better than always guessing up (right {} of the time against {}).",
                 horizon_label(c.horizon_days),
-                in_100(c.direction_right),
-                in_100(c.realised)
+                pct_of(c.direction_right),
+                pct_of(c.realised)
             )
         } else {
             format!(
-                "Up or down: can't be told. Guessing the direction {} ahead from its past was right {}, no better than always guessing up ({}).",
+                "Up or down: can't be told. Guessing the direction {} ahead from its past was right {} of the time, no better than always guessing up ({}).",
                 horizon_label(c.horizon_days),
-                in_100(c.direction_right),
-                in_100(c.realised)
+                pct_of(c.direction_right),
+                pct_of(c.realised)
             )
         }
     });
     let how = month.map(|c| {
         format!(
-            "Worked out from every {} stretch in its history ({} of them): what the money became in each, leaving out the best 5 and the worst 5 in 100. Checked on {} past dates without looking ahead, the range held {}.",
+            "Worked out from every {} stretch in its history ({} of them): what the money became in each, leaving out the best 5% and the worst 5%. Checked on {} past dates without looking ahead, the range held {} of the time (the aim is 90%).",
             horizon_label(c.horizon_days).replace(' ', "-"),
             c.n_stretches,
             c.n,
-            in_100(c.range_held)
+            pct_of(c.range_held)
         )
     });
     let track_record = report.track_record.as_ref().map(|tr| {
@@ -507,7 +508,7 @@ pub struct Claim {
 /// news_next_day.py, 28 Nov 2026); not per instrument.
 pub const NEWS_EVIDENCE: &str = "On 2,360 past headlines read by Gemini, the next day's move beyond the market was +0.002% after good news and +0.001% after bad news.";
 /// Stochastic models scored against past stretches (scripts/research/stochastic_check.py).
-pub const STOCHASTIC_EVIDENCE: &str = "On the NIFTY 50 (20,000+ walk-forward forecasts a period), Brownian motion, today's-volatility and GARCH stochastic-volatility ranges were all worse than past stretches from 1 day to 3 months; Merton's jump-diffusion matched them at 3 months and held 89 in 100 against 85, so it gives the 3-month range.";
+pub const STOCHASTIC_EVIDENCE: &str = "On the NIFTY 50 (20,000+ walk-forward forecasts a period), Brownian motion, today's-volatility and GARCH stochastic-volatility ranges were all worse than past stretches from 1 day to 3 months; Merton's jump-diffusion matched them at 3 months and held 89% of the time against 85%, so it gives the 3-month range.";
 /// One-sided 5% binomial test, Bonferroni-corrected for the five periods (z of 1% one-sided).
 const TOO_NARROW_Z: f64 = 2.326;
 
@@ -544,22 +545,22 @@ pub fn scoreboard(
             .filter(|c| held_z(c.range_held, c.n) < -TOO_NARROW_Z)
             .map(|c| {
                 format!(
-                    "{} ({} in 100 over {} tests)",
+                    "{} (held {} of {} tests)",
                     horizon_label(c.horizon_days),
-                    (c.range_held * 100.0).round(),
+                    pct_of(c.range_held),
                     c.n
                 )
             })
             .collect();
         out.push(Claim {
-            claim: "The profit-or-loss ranges hold 9 times in 10.".into(),
+            claim: "The profit-or-loss ranges hold 90% of the time.".into(),
             result: format!(
-                "Tested on past dates without looking ahead, they held (in 100): {}.{}",
+                "Tested on past dates without looking ahead, they held: {}.{}",
                 checks
                     .iter()
                     .map(|c| format!(
                         "{} at {}",
-                        (c.range_held * 100.0).round(),
+                        pct_of(c.range_held),
                         horizon_label(c.horizon_days)
                     ))
                     .collect::<Vec<_>>()
@@ -585,9 +586,9 @@ pub fn scoreboard(
         out.push(Claim {
             claim: "It can tell whether the price will go up or down.".into(),
             result: format!(
-                "Guessing a month ahead was right {}, against {} for always saying up.",
-                in_100(month.direction_right),
-                in_100(month.realised)
+                "Guessing a month ahead was right {} of the time, against {} for always saying up.",
+                pct_of(month.direction_right),
+                pct_of(month.realised)
             ),
             verdict: if better {
                 Verdict::Real
@@ -681,7 +682,7 @@ pub fn scoreboard(
     if let Some(c) = checks.iter().find(|c| c.model == "jump-diffusion") {
         out.push(Claim {
             claim: "Stochastic calculus (a jump-diffusion) gives a truer 3-month range than past stretches.".into(),
-            result: format!("Here its 3-month range held {} over {} tests. {STOCHASTIC_EVIDENCE}", in_100(c.range_held), c.n),
+            result: format!("Here its 3-month range held in {} of {} tests. {STOCHASTIC_EVIDENCE}", pct_of(c.range_held), c.n),
             verdict: if held_z(c.range_held, c.n) < -TOO_NARROW_Z { Verdict::NotReal } else { Verdict::Real },
         });
     }
@@ -799,6 +800,48 @@ mod tests {
         assert_eq!(find("A timing rule"), Verdict::TooLittleData);
         assert_eq!(find("Today's news"), Verdict::NotReal);
         assert!(board.iter().all(|c| !c.result.is_empty()));
+    }
+
+    /// Chances are said as percentages with what they count ("58% of futures"), never as natural
+    /// frequencies ("58 in 100"): the owner found those unclear (30 Nov 2026).
+    #[test]
+    fn chances_are_percentages_not_frequencies() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/analysis");
+        let banned = [
+            " in 100",
+            "9 in 10",
+            "1 in 10",
+            "1 in 20",
+            "2 in 3",
+            " of 100 ",
+            "of 100 possible",
+        ];
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code = text.split("#[cfg(test)]").next().unwrap();
+            for (i, line) in code.lines().enumerate() {
+                let t = line.trim_start();
+                if t.starts_with("//") {
+                    continue;
+                }
+                // Only what is inside string literals reaches the reader.
+                let quoted: String = line
+                    .split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if banned.iter().any(|b| quoted.contains(b)) {
+                    found.push(format!("{}:{}: {}", path.display(), i + 1, t));
+                }
+            }
+        }
+        assert!(found.is_empty(), "frequency wording:\n{}", found.join("\n"));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! candles, and the maths behind it on request.
 use gm_domain::analysis::{
     DEPOSIT_RATE,
-    plain::{Bin, Pnl, RangeRow, Verdict, in_100, mountain, pnl},
+    plain::{Bin, Pnl, RangeRow, Verdict, mountain, pct_of, pnl},
 };
 use gpui_kit::component::{
     ActiveTheme, Selectable as _,
@@ -396,7 +396,7 @@ impl InstrumentView {
         let goal = Self::number(&self.goal_in, cx);
         let limit = Self::number(&self.limit_in, cx);
         let rs = |v: f64| fmt::money(v, "INR");
-        let in_100 = |c: f64| format!("{:.0} in 100", c * 100.0);
+        let pct = |c: f64| format!("{:.0}%", c * 100.0);
         let inputs = h_flex()
             .gap_3()
             .items_center()
@@ -417,7 +417,7 @@ impl InstrumentView {
             Some(Err(e)) => div().text_color(danger).child(SharedString::from(e.clone())),
             Some(Ok(rows)) => v_flex().gap_2().children(rows.iter().map(|r| {
                 let realistic = format!(
-                    "Realistic, after costs: at their best, half the stretches got to {} and 2 in 3 to {}; half ended above {}.",
+                    "Realistic, after costs: at their best, 50% of past stretches got to {} and 67% to {}; 50% ended above {}.",
                     rs(r.realistic_touch_half),
                     rs(r.realistic_touch_two_in_three),
                     rs(r.realistic_end_half)
@@ -426,19 +426,19 @@ impl InstrumentView {
                 if goal > 0.0 {
                     cell = cell
                         .child(div().child(format!(
-                            "Ended at {}+ after costs in {} · reached it on the way in {}{}",
+                            "Ended at {}+ after costs in {} of past stretches · reached it on the way in {}{}",
                             rs(goal),
-                            in_100(r.ends_at_goal),
-                            in_100(r.touches_goal),
+                            pct(r.ends_at_goal),
+                            pct(r.touches_goal),
                             r.median_days_to_goal
                                 .map_or(String::new(), |d| format!(", typically by day {d:.0}"))
                         )))
                         .child(div().text_sm().child(format!(
                             "Came first: your goal {} · your {} limit {} · neither {}",
-                            in_100(r.goal_first),
+                            pct(r.goal_first),
                             rs(limit),
-                            in_100(r.limit_first),
-                            in_100(r.neither)
+                            pct(r.limit_first),
+                            pct(r.neither)
                         )));
                 }
                 h_flex()
@@ -595,24 +595,24 @@ fn pnl_rows(
                     .flex_1()
                     .min_w_0()
                     .child(div().child(format!(
-                        "{} to {} in 9 of 10 past cases · ended in profit {}",
+                        "{} to {} in 90% of past cases · ended in profit in {}",
                         rs(p.low),
                         rs(p.high),
-                        in_100(p.profit_chance)
+                        pct_of(p.profit_chance)
                     )))
                     .child(div().text_sm().text_color(t.muted_foreground).child(format!(
-                        "worst 1 in 20 {} · dipped {} on the way (1 in 20){} · costs {} · tested: held {}",
+                        "worst 5% {} · dipped {} on the way (worst 5%){} · costs {} · tested: held {} of the time",
                         rs(p.worst_1_in_20),
                         fmt::money(-p.dip_1_in_20, "INR"),
                         // The mirror of the dip: how high it rose on the way (1 in 20).
                         row.peak_percentiles
                             .get(95)
                             .map_or(String::new(), |r| format!(
-                                " · rose {} on the way (1 in 20)",
+                                " · rose {} on the way (best 5%)",
                                 fmt::money(amount * r, "INR")
                             )),
                         fmt::money(p.costs, "INR"),
-                        in_100(row.held)
+                        pct_of(row.held)
                     ))),
             )
     }))
@@ -645,13 +645,13 @@ fn mountain_view(row: &RangeRow, amount: f64, cx: &App) -> gpui_kit::Div {
         .mt_3()
         .gap_1()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-            "{}: of 100 possible futures, about {} make money after costs and {} lose.{}",
+            "{}: {}% of possible futures make money after costs and {}% lose.{}",
             row.label,
             (profit * 100.0).round(),
             ((1.0 - profit) * 100.0).round(),
             peak.map(|b| format!(" The most likely result is {} to {}.", rs(b.lo), rs(b.hi))).unwrap_or_default()
         )))
-        .child(div().text_sm().text_color(muted).child("Click another period above to see its mountain. Hover a bar for its band. The outer 1 in 100 at each end is left off."))
+        .child(div().text_sm().text_color(muted).child("Click another period above to see its mountain. Hover a bar for its band. The outer 1% at each end is left off."))
         .child(
             div().h(crate::tokens::MOUNTAIN_H).child(
                 BarChart::new(bins)
@@ -669,7 +669,7 @@ fn mountain_view(row: &RangeRow, amount: f64, cx: &App) -> gpui_kit::Div {
                     .tick_margin(5)
                     .appear(false)
                     .tooltip_title(move |b: &Bin| SharedString::from(format!("{} to {}", rs(b.lo), rs(b.hi))))
-                    .tooltip_value(|_, v| SharedString::from(format!("{:.1} futures in 100", v))),
+                    .tooltip_value(|_, v| SharedString::from(format!("{:.1}% of futures", v))),
             ),
         )
 }
@@ -742,7 +742,7 @@ impl Render for InstrumentView {
                         },
                         q.last_trade_at.as_deref().map(fmt::ist).unwrap_or_default(),
                         q.close_range.map_or(String::new(), |[lo, hi]| format!(
-                            " · today's close: 9 in 10 between {} and {}",
+                            " · today's close: 90% chance between {} and {}",
                             fmt::price(lo),
                             fmt::price(hi)
                         ))

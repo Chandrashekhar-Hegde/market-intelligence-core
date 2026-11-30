@@ -978,3 +978,54 @@ Wilder (1978) New Concepts in Technical Trading Systems; Wilson (1927) JASA 22. 
 - **Missing data:** a missing market return is an error. The old shortcut treated it as 0.
 - **Checked:** against statsmodels (`gen_reference.py`, `event_study_aapl_gspc`) on Apple against the
   S&P 500 at three fixed dates, to 1e-9 for α, β, their standard errors, σ², CAR, se and t.
+
+## The formulas in one place (with sources)
+
+Sources in square brackets are numbered in [REFERENCES.md](REFERENCES.md). What recent research
+says about each method, and why we adopt or reject it, is in [RESEARCH.md](RESEARCH.md).
+
+- **Returns:** $r_t = \ln(S_t / S_{t-1})$.
+- **Geometric Brownian motion:** $dS_t = \mu S_t\,dt + \sigma S_t\,dW_t$. Itô's lemma gives
+  $S_T = S_0 \exp\big((\mu - \tfrac{\sigma^2}{2})T + \sigma W_T\big)$. The $-\sigma^2/2$ term is
+  the volatility drag.
+- **GARCH(1,1) with Student-t innovations** [R16]: $\sigma_t^2 = \omega + \alpha\varepsilon_{t-1}^2 + \beta\sigma_{t-1}^2$.
+- **Merton jump-diffusion:** $dS_t/S_{t-} = (\mu - \lambda\kappa)\,dt + \sigma\,dW_t + (J-1)\,dN_t$,
+  where $N$ is Poisson($\lambda$) and $\kappa = E[J-1]$.
+- **Stationary bootstrap** (Politis & Romano 1994): blocks of past returns of length
+  $L \sim \text{Geom}(1/b)$, with $b$ chosen by Politis & White (2004).
+- **Filtered historical simulation** [R17], being added in 0.14: $z_t = r_t/\hat\sigma_t$, resampled
+  as $z^*$, and $r^*_{T+h} = \hat\sigma_{T+h}\, z^*$.
+- **Statistical jump model** [R2, R3], being added in 0.14:
+  $\min_{\theta,s}\sum_t \lVert x_t-\theta_{s_t}\rVert^2 + \lambda\sum_t \mathbf 1[s_t\ne s_{t-1}]$.
+- **Adaptive conformal inference** [R12, R13], being added in 0.14:
+  $\alpha_{t+1} = \alpha_t + \gamma(\alpha - \mathrm{err}_t)$.
+- **Risk:**
+  - VaR: $\text{VaR}_\beta = -\inf\{x : P(r \le x) > 1-\beta\}$, and
+    $\text{ES}_\beta = -E[r \mid r \le -\text{VaR}_\beta]$.
+  - CVaR (Rockafellar & Uryasev 2000): $\min_\zeta\ \zeta + \frac{1}{1-\beta}E[(L-\zeta)^+]$.
+  - Euler contributions (Tasche 1999): $RC_i = w_i(\Sigma w)_i / \sqrt{w^\top\Sigma w}$.
+- **Error of a chance** estimated from $n$ separate periods: $\pm 1.96\sqrt{p(1-p)/n}$. For the
+  simulation's own error, $n$ is the number of futures.
+
+**How chances are worded:** a chance is a percentage with what it counts, for example "58% of
+2,000 simulated futures ended above today's price". The owner found natural frequencies ("58 in
+100") unclear on 30 Nov 2026, so tests in `gm-domain` and the app now reject them in any
+user-facing string.
+
+## Yahoo against NSE's own closes, and NSE as the fallback (#45)
+
+For an NSE listing, `/bars` compares Yahoo's closes over the last 20 sessions with NSE's own
+daily file (the exchange store; `quality::cross_check`).
+- **What is compared:** Yahoo's split-adjusted `close` (not the dividend-adjusted close) with
+  NSE's unadjusted close.
+- **Tolerance:** the larger of one tick (₹0.05) and 0.1%.
+- **Left out:** sessions within 3 days of a corporate action, and every session before an action
+  inside the window, because Yahoo adjusts the history before a split and NSE's file doesn't.
+- **Result:** in `nse_cross_check`, with a quality warning naming each mismatch.
+
+When Yahoo fails, an NSE listing's bars for up to 3 months come from NSE's files, marked
+`source: "nse_bhavcopy"` with a note.
+- **Close only:** open, high and low are set to the close. The store keeps closes; the full file's
+  open, high and low arrive with the warnings work.
+- **Up to 3 months only:** longer ranges need the vendor's split adjustments, so they return
+  Yahoo's error.

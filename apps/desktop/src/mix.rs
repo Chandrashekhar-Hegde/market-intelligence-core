@@ -248,7 +248,7 @@ impl Render for MixView {
                             .child(div().w(crate::tokens::COL_NUM).text_right().child(format!("{:.0}%", l.weight * 100.0)))
                     }))
                     .child(div().mt_3().child(format!(
-                        "Together they swing about {:.0}% a year, against {:.0}% for the same money in each alone, a cut of {:.0}%. On a bad day (1 in 20) the mix has typically lost about {}.",
+                        "Together they swing about {:.0}% a year, against {:.0}% for the same money in each alone, a cut of {:.0}%. On a bad day (the worst 5% of days) the mix has typically lost about {}.",
                         a.vol_annual * 100.0,
                         a.vol_alone_avg * 100.0,
                         (1.0 - a.vol_annual / a.vol_alone_avg.max(1e-9)) * 100.0,
