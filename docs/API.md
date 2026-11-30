@@ -355,3 +355,12 @@ gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
 `GET /api/v1/plan` also returns `track_record` (0.14, #163): the past-date replay row nearest
 the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mean_cash`,
 `beat_cash`, `beat_nifty`, `beat_third`, `breach`, `picks`, and a plain `line`.
+
+`POST /api/v1/portfolio/analyze` (0.14, #91), body `{"holdings": [{"symbol": "RELIANCE.NS", "quantity": 10}, …]}` (1–10):
+- **`portfolio`:** `value`, `n_common_days`, the dates, `vol_annual` (shrunk covariance),
+  `vol_annual_history`, `risk` (VaR/ES, worst fall, Sharpe as for one instrument),
+  `contributions[]` (`symbol`, `value`, `weight`, `risk_share`, `vol_annual`),
+  `first_factor_share` and `covariance_shrinkage`.
+- **`holdings[]`:** each holding's price, currency and `value_inr`.
+- **`stored`:** always `false`. **`note`:** says so when currencies differ.
+- **Errors:** 400 with the reason.

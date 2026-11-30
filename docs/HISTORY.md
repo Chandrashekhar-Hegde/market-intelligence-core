@@ -448,3 +448,12 @@ the same choices, costs and futures as live.
   better (a year at a 15% limit: +14.1% against +14.6%).
 
 The Plan screen now quotes its own row of that table.
+
+## 30 Nov: the risk of what you hold (#91)
+
+Your mix has a "Your own holdings" box. Paste symbols and quantities to get the portfolio's
+swing, its worst 5% of days, its worst fall, how much of it is one common factor, and each
+holding's share of the risk next to its share of the money. Nothing is stored.
+
+It matches numpy and scikit-learn to 1e-9. The app's client can now POST, so holdings never go
+into a URL or the disk cache.
