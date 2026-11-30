@@ -61,6 +61,27 @@ pub struct Projection {
     pub chance_error: f64,
     /// Mean block length of the stationary bootstrap (bootstrap model only).
     pub block_length: Option<f64>,
+    /// The most likely area for the price at the end: the narrowest price range holding
+    /// `LIKELY_SHARE` of all simulated endings (where they bunch up most). The middle path is
+    /// not the most likely one; this range is.
+    #[serde(default)]
+    pub likely_band: Option<[f64; 2]>,
+}
+
+/// Share of endings in `likely_band`: a fifth, narrow enough to say where they bunch up.
+pub const LIKELY_SHARE: f64 = 0.2;
+
+/// The narrowest window holding `share` of the sorted values (a highest-density interval).
+pub fn densest(sorted: &[f64], share: f64) -> Option<[f64; 2]> {
+    let k = ((share * sorted.len() as f64).ceil() as usize).max(1);
+    if sorted.len() < k {
+        return None;
+    }
+    (0..=sorted.len() - k)
+        .min_by(|&a, &b| {
+            (sorted[a + k - 1] - sorted[a]).total_cmp(&(sorted[b + k - 1] - sorted[b]))
+        })
+        .map(|i| [sorted[i], sorted[i + k - 1]])
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -114,7 +135,7 @@ fn fnv1a(s: &str) -> u64 {
 
 pub fn project(inputs: &Inputs) -> Vec<Projection> {
     let days = inputs.horizons.iter().copied().max().unwrap_or(0);
-    let mut out = vec![simulate("gbm", inputs, days, 0.0, |rng, _| {
+    let mut out = vec![simulate("gbm", inputs, days, [0.0; 2], |rng, _| {
         inputs.mu + inputs.sigma * normal(rng)
     })];
     if let Some(g) = inputs.garch {
@@ -124,12 +145,13 @@ pub fn project(inputs: &Inputs) -> Vec<Projection> {
             "garch_t",
             inputs,
             days,
-            g.next_variance,
-            |rng, var: &mut f64| {
+            [g.next_variance, 0.0],
+            |rng, state: &mut [f64; 2]| {
                 let z = match &t {
                     Some(t) => t.sample(rng) * scale,
                     None => normal(rng),
                 };
+                let var = &mut state[0];
                 let e = var.sqrt() * z;
                 *var = g.omega + g.alpha * e * e + g.beta * *var;
                 inputs.mu + e
@@ -144,7 +166,7 @@ pub fn project(inputs: &Inputs) -> Vec<Projection> {
         let block = optimal_block_length(&squared).max(1.0);
         let restart = 1.0 / block;
         // Per-path state: the position in the history; NaN starts a path at a random day.
-        let mut p = simulate("bootstrap", inputs, days, f64::NAN, |rng, pos: &mut f64| {
+        let next_day = |rng: &mut ChaCha8Rng, pos: &mut f64| -> usize {
             let uniform = |rng: &mut ChaCha8Rng| -> f64 { StandardUniform.sample(rng) };
             let next = if pos.is_nan() || uniform(rng) < restart {
                 ((uniform(rng) * r.len() as f64) as usize).min(r.len() - 1)
@@ -152,12 +174,56 @@ pub fn project(inputs: &Inputs) -> Vec<Projection> {
                 (*pos as usize + 1) % r.len()
             };
             *pos = next as f64;
-            r[next]
+            next
+        };
+        let mut p = simulate("bootstrap", inputs, days, [f64::NAN, 0.0], |rng, st| {
+            r[next_day(rng, &mut st[0])]
         });
         p.block_length = Some(block);
         out.push(p);
+        // Filtered historical simulation (Barone-Adesi et al. 1999 [R17]): the same runs of past
+        // days, each divided by its GARCH volatility then and multiplied by the volatility the
+        // path has reached now, which starts at today's and reverts at GARCH's pace.
+        if let Some(g) = inputs.garch {
+            let (mean, z) = standardised(r, g);
+            let mut f = simulate(
+                "filtered",
+                inputs,
+                days,
+                [f64::NAN, g.next_variance],
+                |rng, st| {
+                    let e = st[1].sqrt() * z[next_day(rng, &mut st[0])];
+                    st[1] = g.omega + g.alpha * e * e + g.beta * st[1];
+                    mean + e
+                },
+            );
+            f.block_length = Some(block);
+            out.push(f);
+        }
     }
     out
+}
+
+/// Each past day's surprise divided by its GARCH volatility at the time, z_t = ε_t/σ_t, with
+/// σ²_{t+1} = ω + α·ε²_t + β·σ²_t started at the long-run variance; and the mean return.
+pub fn standardised(r: &[f64], g: &Garch) -> (f64, Vec<f64>) {
+    let mean = r.iter().sum::<f64>() / r.len().max(1) as f64;
+    let long_run = if g.alpha + g.beta < 1.0 {
+        g.omega / (1.0 - g.alpha - g.beta)
+    } else {
+        r.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / r.len().max(1) as f64
+    };
+    let mut var = long_run;
+    let z = r
+        .iter()
+        .map(|x| {
+            let e = x - mean;
+            let z = e / var.sqrt().max(1e-12);
+            var = g.omega + g.alpha * e * e + g.beta * var;
+            z
+        })
+        .collect();
+    (mean, z)
 }
 
 /// Expected block length for the stationary bootstrap: Politis & White (2004) with the
@@ -207,8 +273,8 @@ fn simulate(
     model: &str,
     inputs: &Inputs,
     days: usize,
-    start: f64,
-    step: impl Fn(&mut ChaCha8Rng, &mut f64) -> f64,
+    start: [f64; 2],
+    step: impl Fn(&mut ChaCha8Rng, &mut [f64; 2]) -> f64,
 ) -> Projection {
     // Separate stream per model so adding a model never changes another model's numbers.
     let stream = model
@@ -220,9 +286,9 @@ fn simulate(
     let mut paths = vec![vec![0.0f64; n]; days];
     let mut worst_dd = vec![vec![0.0f64; n]; days];
     for p in 0..n {
-        let (mut log_price, mut peak, mut dd, mut var) = (0.0f64, 0.0f64, 0.0f64, start);
+        let (mut log_price, mut peak, mut dd, mut state) = (0.0f64, 0.0f64, 0.0f64, start);
         for d in 0..days {
-            log_price += step(&mut rng, &mut var);
+            log_price += step(&mut rng, &mut state);
             peak = peak.max(log_price);
             dd = dd.max(1.0 - (log_price - peak).exp());
             paths[d][p] = log_price;
@@ -350,12 +416,22 @@ fn simulate(
         highlights,
         chance_error: chance_error(n),
         block_length: None,
+        likely_band: densest(&ends, LIKELY_SHARE)
+            .map(|[lo, hi]| [inputs.last_price * lo.exp(), inputs.last_price * hi.exp()]),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_likely_band_is_where_endings_bunch_up() {
+        // Five values close together and three spread far out: the densest half is the bunch.
+        let v = [0.0, 0.1, 0.2, 0.3, 0.4, 3.0, 7.0, 12.0];
+        assert_eq!(densest(&v, 0.5), Some([0.0, 0.3]));
+        assert_eq!(densest(&[], 0.2), None);
+    }
 
     fn inputs<'a>(symbol: &'a str, returns: &'a [f64]) -> Inputs<'a> {
         Inputs {

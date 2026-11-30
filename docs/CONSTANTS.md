@@ -120,6 +120,28 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63 in 100 |
 | `MAX_VOL` | 60% a year | Judgement | A 1-in-20 bad day then costs about 6% of the holding, over three times the NIFTY 50's |
 
+## Regime (`regime.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `MA_DAYS` | 200 sessions | Convention | The usual 200-day average; the trend feature is the log distance from it |
+| `FEATURE_DAYS` | 21 sessions | Convention | A trading month, for the return and downside-deviation features (as in Shu, Yu & Mulvey 2024 [R3]) |
+| `LAMBDAS` | 1, 4, 16, 64 | Fitted (validation) | Jump penalties tried; one is chosen per instrument on the first half of the walk-forward (time-series CV, as in [R3]) |
+| `ONLINE_DAYS` | 250 sessions | Convention | Trailing window behind each online label (Nystrup et al. 2020 [R2] online inference); a year |
+| `FIT_ITERS` | 25 | Numerical | Label/centre alternations; converges in a few on real data |
+| `REFIT_EVERY` | 250 sessions | Convention | Refit once a year in the walk-forward (as the jump-diffusion) |
+| `MIN_SAME` | 20 windows | Judgement | Below this, a regime forecast falls back to the plain one (too few windows to estimate a share) |
+| `FAMILY_ALPHA` | 0.05 | Convention | Holm family-wise error across the periods tested |
+| `BLOCKS` (test) | 20 | Test fixture | Years of planted regimes in the unit test |
+
+## Filtered historical simulation (`filtered.rs`, `montecarlo.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `PATHS` (filtered) | 400 per date | Numerical | Enough for the 5%/95% quantile per date; the test counts hundreds of dates |
+| `REFIT_EVERY` (filtered) | 250 sessions | Convention | GARCH refitted once a year in the walk-forward |
+| `TOO_NARROW_Z` (filtered) | 2.326 | Convention | One-sided 1%: a range held too rarely fails, as in `plain` |
+| `SEED` | fixed | Determinism | The walk-forward gives the same result on the same data (Principle 5) |
+| `LIKELY_SHARE` | 0.2 | Judgement | The "most likely area" is the narrowest price range holding a fifth of the endings (a highest-density interval) |
+
 ## Planner (`planner.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

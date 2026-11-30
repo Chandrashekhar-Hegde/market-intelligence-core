@@ -523,6 +523,20 @@ pub struct Futures {
     pub first_date: Option<String>,
     pub last_date: Option<String>,
     pub projection: gm_domain::analysis::Projection,
+    /// Today's bull/bear regime and, for this period, whether knowing it has helped.
+    pub regime: Option<RegimeNow>,
+    /// For this period: whether a fan built for today's volatility held its range better.
+    pub filtered: Option<gm_domain::analysis::filtered::FilteredCheck>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct RegimeNow {
+    pub state: gm_domain::analysis::regime::State,
+    pub days_in_state: usize,
+    pub trend: f64,
+    pub return_3m: f64,
+    pub vol_ratio: f64,
+    pub check: Option<gm_domain::analysis::regime::RegimeCheck>,
 }
 
 pub async fn futures(symbol: &str, price: f64, days: usize) -> Result<Futures, String> {
@@ -533,7 +547,10 @@ pub async fn futures(symbol: &str, price: f64, days: usize) -> Result<Futures, S
     .await?;
     let all: Vec<gm_domain::analysis::Projection> =
         serde_json::from_value(v["projections"].clone()).map_err(|e| format!("futures: {e}"))?;
-    let projection = ["bootstrap", "garch_t", "gbm"]
+    // The model the server chose for this period (the filtered fan where it held better),
+    // then the plain replay, GARCH, GBM.
+    let chosen = v["chart_model"].as_str().unwrap_or("bootstrap");
+    let projection = [chosen, "bootstrap", "garch_t", "gbm"]
         .iter()
         .find_map(|m| all.iter().find(|p| p.model == *m))
         .cloned()
@@ -546,6 +563,8 @@ pub async fn futures(symbol: &str, price: f64, days: usize) -> Result<Futures, S
         first_date: v["first_date"].as_str().map(str::to_string),
         last_date: v["last_date"].as_str().map(str::to_string),
         projection,
+        regime: serde_json::from_value(v["regime"].clone()).ok(),
+        filtered: serde_json::from_value(v["filtered"].clone()).ok(),
     })
 }
 

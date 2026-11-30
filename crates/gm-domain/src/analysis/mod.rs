@@ -4,6 +4,7 @@
 
 pub mod close_range;
 pub mod distribution;
+pub mod filtered;
 pub mod goal;
 pub mod long_run;
 pub mod macro_news;
@@ -16,6 +17,7 @@ pub mod numeric;
 pub mod plain;
 pub mod planner;
 pub mod predictability;
+pub mod regime;
 pub mod risk;
 pub mod screen;
 pub mod signals;

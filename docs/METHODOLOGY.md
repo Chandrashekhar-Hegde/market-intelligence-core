@@ -977,11 +977,11 @@ says about each method, and why we adopt or reject it, is in [RESEARCH.md](RESEA
   where $N$ is Poisson($\lambda$) and $\kappa = E[J-1]$.
 - **Stationary bootstrap** (Politis & Romano 1994): blocks of past returns of length
   $L \sim \text{Geom}(1/b)$, with $b$ chosen by Politis & White (2004).
-- **Filtered historical simulation** [R17], being added in 0.14: $z_t = r_t/\hat\sigma_t$, resampled
+- **Filtered historical simulation** [R17] (0.14, `filtered.rs`): $z_t = r_t/\hat\sigma_t$, resampled
   as $z^*$, and $r^*_{T+h} = \hat\sigma_{T+h}\, z^*$.
-- **Statistical jump model** [R2, R3], being added in 0.14:
+- **Statistical jump model** [R2, R3] (0.14, `regime.rs`):
   $\min_{\theta,s}\sum_t \lVert x_t-\theta_{s_t}\rVert^2 + \lambda\sum_t \mathbf 1[s_t\ne s_{t-1}]$.
-- **Adaptive conformal inference** [R12, R13], being added in 0.14:
+- **Adaptive conformal inference** [R12, R13], not built yet (see below):
   $\alpha_{t+1} = \alpha_t + \gamma(\alpha - \mathrm{err}_t)$.
 - **Risk:**
   - VaR: $\text{VaR}_\beta = -\inf\{x : P(r \le x) > 1-\beta\}$, and
@@ -995,3 +995,56 @@ says about each method, and why we adopt or reject it, is in [RESEARCH.md](RESEA
 2,000 simulated futures ended above today's price". The owner found natural frequencies ("58 in
 100") unclear on 30 Nov 2026, so tests in `gm-domain` and the app now reject them in any
 user-facing string.
+
+## Today's market in the futures (0.14): volatility now, and bull or bear
+
+The owner, 30 Nov 2026: "Monte Carlo always predicts the default baseline… even though a stock
+is in a bullish market or a bearish market, it does not even consider that."
+
+**Today's volatility: filtered historical simulation** (`filtered.rs`, model `"filtered"`).
+- **Method:** as in the formula above. GARCH(1,1)-t gives each past day's σ; the
+  standardised days are replayed in the same runs as the bootstrap. Each path's variance
+  starts at today's (including this session's move so far) and follows the fitted GARCH.
+- **Test** (walk-forward): at separate windows from day 500, GARCH is refitted yearly on data
+  before each date. The filtered 90% range (400 paths) is compared with past stretches' 5–95%.
+- **Rule:** the chart uses the filtered fan at a period only where its coverage is closer to 90% and not
+  too narrow (one-sided 1%). Beyond 3 months, nothing is tested and the plain replay is used.
+- **Real fixtures** (5 years of daily closes, so few windows at 1–3 months):
+
+| Instrument | 1 day | 3 days | 1 week | 1 month | 3 months |
+|---|---|---|---|---|---|
+| NIFTY 50, filtered / past | 0.899 / 0.906 | 0.922 / 0.943 | 0.918 / 0.905 | 0.886 / 0.886 | 0.909 / 0.818 |
+| S&P 500 | 0.906 / 0.947 | 0.908 / 0.952 | 0.913 / 0.953 | 0.943 / 0.943 | 1.000 / 0.909 |
+| Apple | 0.898 / 0.919 | 0.900 / 0.912 | 0.880 / 0.900 | 0.914 / 0.943 | 1.000 / 0.818 |
+
+At short periods the filtered range is nearer 90% (S&P 500: 90.6% against 94.7%), because past
+stretches mix calm and stormy days. The test uses 735–753 dates at 1 day but only 11 at 3 months.
+Production instruments have ten years, and the chart quotes each instrument's own numbers.
+
+**Bull or bear: a statistical jump model** (`regime.rs`).
+- **Fit:** two regimes on standardised features: the 21-day return, the 21-day downside
+  deviation, and the log distance from the 200-day average.
+  - Each fit alternates dynamic programming (labels) with means (centres).
+  - λ is chosen per instrument on the first half of the monthly walk-forward.
+- **Labels:** online, from a Viterbi pass over the trailing 250 days ending that day. They never use later data.
+- **Forecasts:** the regime forecast of "ends higher" is the share of earlier windows that
+  started in the same regime and ended higher; the plain forecast is all earlier windows.
+- **Test:** scored by Brier score on the second half of the dates with a one-sided
+  Diebold–Mariano test, Holm across the five periods.
+- **Rule:** a regime may set the forecast's growth only where it wins there and also on the
+  first half. Otherwise it is shown with its record.
+- **Checked:**
+  - On 20 years of planted calm-rise and stormy-fall years, the online labels agree with the
+    truth on more than 75% of days (they lag a switch by weeks). Knowing the regime wins at
+    1 month and is used.
+  - On random walks it is never used.
+  - On the 5-year fixtures of NIFTY, the S&P 500 and Apple it is named (NIFTY: uptrend for
+    14 days) but never used at any period: the regime forecast's Brier score was no better
+    than the plain one's. This agrees with Huang et al. (2020) [R5].
+
+**The most likely area:** the narrowest price range holding 20% of the simulated endings (a
+highest-density interval). The median path is not the most likely one; this range is.
+
+**Not built yet:** conformal correction of the bands [R12, R13]. Filtered replay already
+removes most of the short-period miss; conformal correction is next if production
+instruments still miss.

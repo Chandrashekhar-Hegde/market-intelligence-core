@@ -242,7 +242,7 @@ fn same_seed_same_projection_different_seed_different() {
 fn projections_are_coherent_distributions() {
     let r = report(AAPL, None);
     let models: Vec<_> = r.projections.iter().map(|p| p.model.as_str()).collect();
-    assert_eq!(models, ["gbm", "garch_t", "bootstrap"]);
+    assert_eq!(models, ["gbm", "garch_t", "bootstrap", "filtered"]);
     for proj in &r.projections {
         assert_eq!(proj.sample_paths.len(), super::montecarlo::SAMPLE_PATHS);
         assert_eq!(proj.fan.len(), 63);
@@ -516,5 +516,35 @@ fn live_projection_reanchors_and_reacts_to_todays_move() {
         let a = &calm.iter().find(|p| p.model == m).unwrap().fan[0].price[2];
         let b = &jump.iter().find(|p| p.model == m).unwrap().fan[0].price[2];
         assert!((b / a - 1.08).abs() < 1e-9, "{m}: {a} → {b}");
+    }
+}
+
+#[test]
+#[ignore]
+fn print_regime_on_real_indices() {
+    for (name, csv) in [("NIFTY", NSEI), ("S&P 500", GSPC), ("AAPL", AAPL)] {
+        let p = load(csv);
+        let r: Vec<f64> = p.windows(2).map(|w| (w[1].1 / w[0].1).ln()).collect();
+        let t0 = std::time::Instant::now();
+        let g = super::regime::assess(&r);
+        let t1 = t0.elapsed();
+        let _f = super::filtered::check(&r, 252.0);
+        eprintln!(
+            "{name}: regime {:?}, filtered {:?} on {} days",
+            t1,
+            t0.elapsed() - t1,
+            r.len()
+        );
+        eprintln!(
+            "{name}: {:?} days {} ",
+            g.as_ref().map(|g| g.state),
+            g.as_ref().map_or(0, |g| g.days_in_state)
+        );
+        for c in super::filtered::check(&r, 252.0) {
+            eprintln!(
+                "  {name} {}d: filtered held {:.3}, past {:.3} over {} dates; better {}",
+                c.horizon_days, c.held_filtered, c.held_past, c.n, c.better
+            );
+        }
     }
 }

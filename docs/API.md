@@ -171,6 +171,15 @@ at one symbol a second; `median_value` is in rupees at the day's rate, `last_clo
 (the average daily log return the futures use × 252: the home index's for a single stock, see
 `drift_from`) since 0.14 (#193).
 
+Since 0.14 `/projection` also returns:
+- **`projections`:** includes a `"filtered"` fan (filtered historical simulation: past days rescaled to today's GARCH volatility). Each fan carries `likely_band` `[lo, hi]`, the narrowest price range holding 20% of the endings.
+- **`chart_model`:** `"filtered"` or `"bootstrap"`, the fan the chart should show for the period asked (`days`). It is `"filtered"` only where that instrument's walk-forward showed its 90% range held closer to 90%.
+- **`filtered`:** that walk-forward for the period: `n`, `held_filtered`, `held_past` and `better`. It is null beyond 3 months or without `days`.
+- **`regime`:**
+  - today's state: `state` (`uptrend`/`downtrend`), `days_in_state`, `trend` (log distance from the 200-day average), `return_3m` and `vol_ratio` (21-day against 250-day volatility);
+  - `check` for the period: `ends_higher_in_state`, `ends_higher_all`, `n_test`, the two Brier scores, `p_value`, `p_holm`, `better_first_half` and `used`.
+  - When `used` is true, `drift_from` reads "past uptrends like today's" (or downtrends) and `drift_annual` is that regime's growth.
+
 `GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
 with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
 factor versions), and a `note` on how to read them.

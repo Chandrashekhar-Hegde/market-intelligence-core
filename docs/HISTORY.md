@@ -402,3 +402,23 @@ research we follow.
 
   It also records what the app adopts or rejects from each. `docs/REFERENCES.md` numbers every
   source.
+
+## 30 Nov: futures that see today's market
+
+The owner: the Monte Carlo "always predicts the default baseline", ignoring a bull or bear
+market, and always "selects the middlemost path".
+- **Before:** the futures replayed ten years of days as they were, with ten-year growth, so today's
+  volatility and trend changed nothing.
+- **Volatility:** the fan can now follow today's volatility (filtered historical simulation).
+  It is used at a period only where the instrument's own walk-forward showed its range held
+  closer to 90%: on the S&P 500 at 1 day, 90.6% against 94.7%.
+- **Regime:** every chart now names the regime, found by a statistical jump model with each
+  day's label from that day's data only, and gives what past days in that regime did. The
+  regime sets the growth only where knowing it beat ignoring it on periods it hadn't seen. On
+  the five-year NIFTY, S&P 500 and Apple data it never did, as the research expects.
+- **Words:**
+  - the chart now leads with the chance of ending above today's price and where 90% of
+    futures end;
+  - it gives the most likely area (where endings bunch up), which the median path is not;
+  - the three paths are "a good future", "the median future" and "a bad future", with "no
+    single path is likely".
