@@ -180,6 +180,25 @@ pub fn simulate(
     }
 }
 
+/// What a choice actually made over the period, after the same costs as `simulate`: bought in
+/// whole units at today's prices, each holding grown by `growth[i]` (its realised price ratio
+/// over the period; a cash-like fund's realised value ratio), less the round-trip cost and the
+/// DP charge per traded holding. Used to score the planner on dates it never saw (#163).
+pub fn realise(holdings: &[Holding], spec: &OptionSpec, amount: f64, growth: &[f64]) -> f64 {
+    let (units, cash_left) = buy(holdings, spec, amount);
+    let traded: Vec<&(usize, f64)> = units
+        .iter()
+        .filter(|(i, _)| holdings[*i].cash_yield.is_none())
+        .collect();
+    let invested_traded: f64 = traded.iter().map(|(i, u)| u * holdings[*i].price).sum();
+    let costs = invested_traded * ROUND_TRIP_COST + DP_CHARGE * traded.len() as f64;
+    let value: f64 = units
+        .iter()
+        .map(|(i, u)| u * holdings[*i].price * growth[*i])
+        .sum();
+    cash_left + value - amount - costs
+}
+
 /// A profit goal reached in fewer futures than this is not realistic for the period.
 pub const REALISTIC: f64 = 0.05;
 
@@ -385,5 +404,42 @@ mod tests {
             );
             assert!(o.low <= o.median && o.median <= o.high && o.percentiles.len() == 101);
         }
+    }
+
+    #[test]
+    fn a_realised_result_pays_the_same_costs_as_the_simulation() {
+        let holdings = vec![
+            Holding {
+                symbol: "CASH".into(),
+                name: "fund".into(),
+                price: 10.0,
+                cash_yield: Some(0.06),
+            },
+            Holding {
+                symbol: "ETF".into(),
+                name: "etf".into(),
+                price: 250.0,
+                cash_yield: None,
+            },
+        ];
+        let etf = OptionSpec {
+            name: "etf".into(),
+            weights: vec![(1, 1.0)],
+        };
+        // ₹10,000 buys 40 units; flat prices lose the round trip and one DP charge.
+        let flat = realise(&holdings, &etf, 10_000.0, &[1.0, 1.0]);
+        assert!(
+            (flat + 10_000.0 * ROUND_TRIP_COST + DP_CHARGE).abs() < 1e-9,
+            "{flat}"
+        );
+        // Up 10%: +₹1,000 less the same costs.
+        let up = realise(&holdings, &etf, 10_000.0, &[1.0, 1.1]);
+        assert!((up - flat - 1_000.0).abs() < 1e-9);
+        // The fund has no trading costs, and fractional units.
+        let cash = OptionSpec {
+            name: "cash".into(),
+            weights: vec![(0, 1.0)],
+        };
+        assert!((realise(&holdings, &cash, 10_000.0, &[1.005, 1.0]) - 50.0).abs() < 1e-9);
     }
 }

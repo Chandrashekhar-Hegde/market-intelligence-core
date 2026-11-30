@@ -1093,6 +1093,63 @@ When Yahoo fails, an NSE listing's bars for up to 3 months come from NSE's files
 - **Up to 3 months only:** longer ranges need the vendor's split adjustments, so they return
   Yahoo's error.
 
+## The planner's track record: replayed on past dates (#163)
+
+`cargo run --release -p gm-api --bin replay_plan` replays `/api/v1/plan`'s planner at
+92 month-ends from 2019-03-28 to 2026-10-30, at ₹10,000 and ₹1 lakh, for
+3 days, 1 week, 1 month, 3 months and 1 year, with loss limits of 2%, 5% and 15%.
+- **No look-ahead:** at each date the planner sees only the 500 days before it, with the same
+  market growth (11.5% a year), the same choices and 10,000 futures each, as live.
+- **Choices:** the cash-like fund, the NIFTY 50 ETF, the gold ETF, and NIFTY and gold at equal risk.
+- **Scoring:** each choice is bought in whole units after the same costs
+  (`planner::realise`) and valued with the prices that actually came.
+- **Cash-like fund:** the Franklin India Liquid Fund's daily value (AMFI 118577, via
+  api.mfapi.in), standing in for the overnight fund and an FD.
+- **Left out:** the momentum lean (the NSE store has two years).
+- **Counting:** results are averaged over both amounts, so each row has 160–184 cases.
+
+| Period | Loss limit | Pick, average | A third each | NIFTY alone | Cash fund | Pick ≥ third-each | Lost more than the limit |
+|---|---|---|---|---|---|---|---|
+| 3 days | 2% | +0.1% | +0.1% | +0.2% | +0.1% | 44% | 0% |
+| 3 days | 5% | +0.1% | +0.1% | +0.2% | +0.1% | 44% | 0% |
+| 3 days | 15% | +0.1% | +0.1% | +0.2% | +0.1% | 45% | 0% |
+| 1 week | 2% | +0.1% | +0.2% | +0.4% | +0.1% | 47% | 0% |
+| 1 week | 5% | +0.1% | +0.2% | +0.4% | +0.1% | 46% | 0% |
+| 1 week | 15% | +0.3% | +0.2% | +0.4% | +0.1% | 52% | 0% |
+| 1 month | 2% | +0.5% | +0.7% | +0.7% | +0.5% | 47% | 0% |
+| 1 month | 5% | +0.7% | +0.7% | +0.7% | +0.5% | 49% | 1% |
+| 1 month | 15% | +0.7% | +0.7% | +0.7% | +0.5% | 53% | 1% |
+| 3 months | 2% | +1.5% | +3.1% | +3.0% | +1.5% | 29% | 0% |
+| 3 months | 5% | +1.6% | +3.1% | +3.0% | +1.5% | 35% | 1% |
+| 3 months | 15% | +3.5% | +3.1% | +3.0% | +1.5% | 54% | 1% |
+| 1 year | 2% | +5.8% | +14.6% | +14.5% | +5.8% | 3% | 0% |
+| 1 year | 5% | +8.0% | +14.6% | +14.5% | +5.8% | 18% | 0% |
+| 1 year | 15% | +14.1% | +14.6% | +14.5% | +5.8% | 62% | 2% |
+
+**What it shows:**
+- **The loss limit is kept.** The pick lost more than the limit in 0–2% of cases. Keeping
+  the average of the worst 5% of futures within the limit implies a breach rate of at most
+  about 5%.
+- **A tight limit means cash, correctly.** At 2% every pick was the cash fund.
+- **With room to take risk, it does about as well as a simple mix, not better.**
+  - At 15% over 3 months it made +3.5% on average against +3.1% for a third each.
+  - Over a year it made +14.1% against +14.6%.
+  - The planner is a risk-keeper, not a market-beater, and the Plan screen says so with its
+    own row of this table.
+- **Ties:** "at least as well" counts a tie, because the pick is often the choice it is
+  compared with.
+
+## Choices by period and amount (#175)
+
+The planner's choices now depend on the period and the amount (`plan.rs`).
+- **Under 126 trading days (about 6 months):** the cash-like fund, the NIFTY 50 ETF, gold, and
+  the two at equal risk. There are no single stocks unless you name them, because no tested
+  method picks single stocks over days or weeks.
+- **From 6 months:** the momentum lean is added. Its number of stocks is set by the amount so
+  the DP charges (₹15.93 per stock sold) stay within 0.5% of it.
+- **Replay:** the replay above covers every period's choices except the momentum lean, which
+  can't be replayed until the NSE store has more than two years.
+
 ## Your own holdings: portfolio risk (0.14, #91)
 
 `POST /api/v1/portfolio/analyze` with up to 10 `{symbol, quantity}` pairs (`portfolio::analyze`).
