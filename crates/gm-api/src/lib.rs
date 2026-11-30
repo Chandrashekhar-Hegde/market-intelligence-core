@@ -550,6 +550,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/instruments/search", get(search_instruments))
         .route("/api/v1/bars", get(bars))
         .route("/api/v1/quote", get(quote))
+        .route("/api/v1/live", get(live))
         .route("/api/v1/intraday", get(intraday))
         .route("/api/v1/news", get(news))
         .route("/api/v1/desk", get(desk))
@@ -1756,6 +1757,55 @@ type LiveWatch = std::collections::HashMap<
         std::time::Instant,
     ),
 >;
+
+/// Most symbols one `/live` request may ask for: a page of Explore's table.
+const LIVE_MAX: usize = 50;
+
+#[derive(Debug, Deserialize)]
+struct LiveQuery {
+    symbols: String,
+}
+
+/// The latest streamed tick for each of up to `LIVE_MAX` symbols, keeping each on the stream
+/// while it is asked for. A symbol with no tick yet (just subscribed, or its market closed) is
+/// null, and the caller keeps the price it has. Nothing is fetched from Yahoo per symbol, so a
+/// page of 50 can be asked for every 2 s.
+async fn live(
+    State(state): State<AppState>,
+    Query(query): Query<LiveQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let symbols: Vec<String> = query
+        .symbols
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(gm_integrations::yahoo::validate_symbol)
+        .collect::<Result<_, _>>()
+        .map_err(ApiError::provider)?;
+    if symbols.is_empty() || symbols.len() > LIVE_MAX {
+        return Err(ApiError::bad_request(format!(
+            "symbols must list 1-{LIVE_MAX} instruments"
+        )));
+    }
+    let ticks: serde_json::Map<String, serde_json::Value> = symbols
+        .iter()
+        .map(|s| {
+            watch(&state, s);
+            let tick = state.stream.last(s).map(|t| {
+                serde_json::json!({
+                    "price": t.price,
+                    "change": t.change,
+                    "change_pct": t.change_pct,
+                    "at": t.tick_time,
+                })
+            });
+            (s.clone(), tick.unwrap_or(serde_json::Value::Null))
+        })
+        .collect();
+    Ok(Json(
+        serde_json::json!({ "ticks": ticks, "source": "yahoo stream" }),
+    ))
+}
 
 /// A symbol stays subscribed to the live stream this long after its last quote request.
 const LIVE_WATCH: std::time::Duration = std::time::Duration::from_secs(120);
@@ -5762,6 +5812,36 @@ mod tests {
             !text.contains("EURUSD"),
             "unsubscribed symbols are filtered out"
         );
+    }
+
+    /// A page of symbols gets its latest ticks in one cheap request: the first ask subscribes,
+    /// later asks carry the tick; too many symbols is a 400.
+    #[tokio::test]
+    async fn a_page_of_symbols_gets_its_latest_ticks() {
+        let app = market_app(false, None).await;
+        let mut tick = Value::Null;
+        for _ in 0..100 {
+            let (status, body) =
+                get_json(app.clone(), "/api/v1/live?symbols=ETH-USD,RELIANCE.NS").await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(
+                body["ticks"].get("RELIANCE.NS").is_some(),
+                "every asked symbol is answered"
+            );
+            if !body["ticks"]["ETH-USD"].is_null() {
+                tick = body["ticks"]["ETH-USD"].clone();
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(tick["price"].as_f64().unwrap() > 1000.0, "{tick}");
+        assert!(tick["at"].is_string());
+        let many = (0..51)
+            .map(|i| format!("S{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let (status, _) = get_json(app, &format!("/api/v1/live?symbols={many}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     /// A quote carries the live stream's latest tick, not the minute-old chart: the first

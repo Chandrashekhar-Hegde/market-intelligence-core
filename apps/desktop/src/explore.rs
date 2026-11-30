@@ -13,6 +13,8 @@ use gpui_kit::{
     Styled as _, Task, TestSupportExt as _, Window, div, prelude::FluentBuilder as _,
 };
 
+use gpui_kit::component::Disableable as _;
+
 use crate::{api, fmt, today::Open};
 
 pub struct ExploreView {
@@ -27,8 +29,21 @@ pub struct ExploreView {
     funds: Option<Result<api::Funds, String>>,
     /// A new list is on its way: the old one stays on screen, dimmed, so the page doesn't jump.
     loading: bool,
+    /// Which page of `PAGE` rows is shown, and the column the rows are sorted by.
+    page: usize,
+    sort: Option<&'static str>,
+    /// The latest trade per symbol shown (symbol with its exchange suffix).
+    live: std::collections::HashMap<String, api::Tick>,
     _task: Option<Task<()>>,
+    _poll: Task<()>,
 }
+
+/// Rows per page: enough to scan, few enough to keep live (one `/live` request per poll).
+const PAGE: usize = 50;
+/// The rows shown get their live prices this often.
+const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+/// The whole list (end-of-day screen) is fetched again every this many polls (5 minutes).
+const RELOAD_POLLS: usize = 150;
 
 impl EventEmitter<Open> for ExploreView {}
 
@@ -63,13 +78,93 @@ impl ExploreView {
             data: None,
             funds: None,
             loading: false,
+            page: 0,
+            sort: None,
+            live: std::collections::HashMap::new(),
             _task: None,
+            _poll: cx.spawn(async move |this, cx| {
+                let mut polls = 0usize;
+                loop {
+                    cx.background_executor().timer(LIVE_POLL).await;
+                    polls += 1;
+                    let Ok(symbols) = this.update(cx, |v, cx| {
+                        if polls.is_multiple_of(RELOAD_POLLS) {
+                            v.refresh(cx);
+                        }
+                        v.visible_symbols()
+                    }) else {
+                        break;
+                    };
+                    if symbols.is_empty() {
+                        continue;
+                    }
+                    if let Ok(ticks) = api::live(&symbols).await {
+                        let _ = this.update(cx, |v, cx| {
+                            if !ticks.is_empty() {
+                                v.live.extend(ticks);
+                                cx.notify();
+                            }
+                        });
+                    }
+                }
+            }),
         };
         v.load(cx);
         v
     }
 
+    /// The listings in the chosen order: by the clicked column, highest first.
+    fn sorted<'a>(&self, u: &'a api::Universe) -> Vec<&'a api::Listing> {
+        let mut rows: Vec<&api::Listing> = u.items.iter().collect();
+        let key = |l: &api::Listing| match self.sort {
+            Some("sort-1d") => self
+                .live
+                .get(&format!("{}{}", l.symbol, u.suffix))
+                .map_or(l.return_1d, |t| t.change_pct / 100.0),
+            Some("sort-3d") => l.return_3d,
+            Some("sort-1w") => l.return_1w,
+            Some("sort-1m") => l.return_1m,
+            Some("sort-1y") => l.return_1y,
+            Some("sort-vol") => l.vol_annual,
+            _ => 0.0,
+        };
+        if self.sort.is_some() {
+            rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
+        }
+        rows
+    }
+
+    /// The rows on the current page.
+    fn page_rows<'a>(&self, u: &'a api::Universe) -> Vec<&'a api::Listing> {
+        self.sorted(u)
+            .into_iter()
+            .skip(self.page * PAGE)
+            .take(PAGE)
+            .collect()
+    }
+
+    /// The symbols on the current page, as the live route wants them (with the suffix).
+    fn visible_symbols(&self) -> Vec<String> {
+        match &self.data {
+            Some(Ok(u)) if !self.kind.starts_with("fund-") => self
+                .page_rows(u)
+                .iter()
+                .map(|l| format!("{}{}", l.symbol, u.suffix))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The list fetched again in the background: no dimming, the page kept.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let page = self.page;
+        self.load(cx);
+        self.page = page;
+        self.loading = false;
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
+        self.page = 0;
         let (market, view, kind, q) = (
             self.market.clone(),
             self.view,
@@ -345,6 +440,78 @@ impl Render for ExploreView {
                         format!(" Prices in {}; traded value in rupees.", u.currency)
                     }
                 );
+                let rows = self.page_rows(u);
+                let total = u.items.len();
+                let (from, to) = (self.page * PAGE, (self.page * PAGE + rows.len()).min(total));
+                let newest = rows
+                    .iter()
+                    .filter_map(|l| self.live.get(&format!("{}{}", l.symbol, u.suffix)))
+                    .map(|t| t.at.clone())
+                    .max();
+                let pal = crate::tokens::palette(cx);
+                let sort_head = |id: &'static str,
+                                 label: &'static str,
+                                 w,
+                                 this: &Self,
+                                 cx: &mut Context<Self>| {
+                    let on = this.sort == Some(id);
+                    div()
+                        .id(id)
+                        .test_support()
+                        .w(w)
+                        .text_right()
+                        .cursor_pointer()
+                        .when(on, |d| d.font_weight(FontWeight::BOLD))
+                        .child(if on {
+                            format!("{label} ↓")
+                        } else {
+                            label.to_string()
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.sort = if this.sort == Some(id) {
+                                None
+                            } else {
+                                Some(id)
+                            };
+                            this.page = 0;
+                            cx.notify();
+                        }))
+                };
+                let pages = total.div_ceil(PAGE).max(1);
+                let pager = h_flex()
+                    .mt_2()
+                    .gap_2()
+                    .items_center()
+                    .text_sm()
+                    .child(
+                        Button::new("page-prev")
+                            .label("Previous")
+                            .ghost()
+                            .compact()
+                            .disabled(self.page == 0)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.page = this.page.saturating_sub(1);
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().text_color(muted).child(format!(
+                        "Rows {}–{} of {} (page {} of {pages})",
+                        fmt::count(from + usize::from(total > 0)),
+                        fmt::count(to),
+                        fmt::count(total),
+                        self.page + 1
+                    )))
+                    .child(
+                        Button::new("page-next")
+                            .label("Next")
+                            .ghost()
+                            .compact()
+                            .disabled(self.page + 1 >= pages)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.page = (this.page + 1).min(pages - 1);
+                                cx.notify();
+                            })),
+                    );
                 let mut list = v_flex()
                     .mt_3()
                     .children(
@@ -353,6 +520,25 @@ impl Render for ExploreView {
                             .map(|n| div().w_full().mb_2().text_sm().child(n)),
                     )
                     .child(div().text_sm().text_color(muted).child(summary))
+                    .child(
+                        div()
+                            .id("explore-live")
+                            .test_support()
+                            .h(crate::tokens::STATUS_H)
+                            .text_sm()
+                            .text_color(muted)
+                            .child(match &newest {
+                                Some(at) => format!(
+                                    "Live prices for the rows shown, every 2 s (last trade {}). Click a column to sort.",
+                                    fmt::ist(at)
+                                ),
+                                None => format!(
+                                    "Prices are the last close (as of {}); live prices appear while the exchange trades. Click a column to sort.",
+                                    u.as_of.clone().unwrap_or_default()
+                                ),
+                            }),
+                    )
+                    .child(pager)
                     .child(
                         h_flex()
                             .w_full()
@@ -363,36 +549,36 @@ impl Render for ExploreView {
                             .text_xs()
                             .text_color(muted)
                             .child(div().w(crate::tokens::COL_LABEL).child("Symbol"))
-                            .child(
-                                div()
-                                    .w(crate::tokens::COL_NUM_L)
-                                    .text_right()
-                                    .child("Price"),
-                            )
-                            .child(div().w(crate::tokens::COL_NUM).text_right().child("1 year"))
-                            .child(
-                                div()
-                                    .w(crate::tokens::COL_NUM)
-                                    .text_right()
-                                    .child("Swings/yr"),
-                            )
-                            .child(
-                                div()
-                                    .w(crate::tokens::COL_NUM_L)
-                                    .text_right()
-                                    .child("Worst fall"),
-                            )
-                            .child(
-                                div()
-                                    .w(crate::tokens::COL_NUM_L)
-                                    .text_right()
-                                    .child("Traded a day"),
-                            )
+                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child("Price"))
+                            .child(sort_head("sort-1d", "Today", crate::tokens::COL_NUM, self, cx))
+                            .child(sort_head("sort-3d", "3 days", crate::tokens::COL_NUM, self, cx))
+                            .child(sort_head("sort-1w", "1 week", crate::tokens::COL_NUM, self, cx))
+                            .child(sort_head("sort-1m", "1 month", crate::tokens::COL_NUM, self, cx))
+                            .child(sort_head("sort-1y", "1 year", crate::tokens::COL_NUM, self, cx))
+                            .child(sort_head("sort-vol", "Swings/yr", crate::tokens::COL_NUM, self, cx))
+                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child("Worst fall"))
+                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child("Traded a day"))
                             .child(div().flex_1().pl_4().child("Why")),
                     );
-                for (k, l) in u.items.iter().enumerate() {
+                for (k, l) in rows.iter().enumerate() {
                     let symbol = format!("{}{}", l.symbol, u.suffix);
+                    let tick = self.live.get(&symbol);
+                    let price = tick.map_or(l.last_close, |t| t.price);
+                    let today = tick.map_or(l.return_1d, |t| t.change_pct / 100.0);
                     let name = u.names.get(&l.symbol).cloned();
+                    let signed = |x: f64| {
+                        div()
+                            .w(crate::tokens::COL_NUM)
+                            .text_right()
+                            .text_color(if x > 0.0 {
+                                pal.up
+                            } else if x < 0.0 {
+                                pal.down
+                            } else {
+                                muted
+                            })
+                            .child(fmt::pct(x))
+                    };
                     list = list.child(
                         h_flex()
                             .w_full()
@@ -404,8 +590,12 @@ impl Render for ExploreView {
                             .cursor_pointer()
                             .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(symbol.clone()))))
                             .child(div().w(crate::tokens::COL_LABEL).font_weight(FontWeight::SEMIBOLD).child(format!("{}{}", l.symbol, if l.etf { " · ETF" } else { "" })))
-                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::price(l.last_close)))
-                            .child(div().w(crate::tokens::COL_NUM).text_right().child(fmt::pct(l.return_1y)))
+                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::price(price)))
+                            .child(signed(today))
+                            .child(signed(l.return_3d))
+                            .child(signed(l.return_1w))
+                            .child(signed(l.return_1m))
+                            .child(signed(l.return_1y))
                             .child(div().w(crate::tokens::COL_NUM).text_right().child(format!("{:.0}%", l.vol_annual * 100.0)))
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::pct(l.worst_fall_1y)))
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(traded(l.median_value)))
@@ -513,6 +703,73 @@ mod tests {
                 window.find("m-nse").visible(),
                 "the picker stays while loading"
             );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    async fn pages_of_fifty_sort_by_a_column_and_ask_live_prices_for_the_page(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let (window, view) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1300.), px(800.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| ExploreView::new(window, cx))
+            })
+            .expect("window")
+        });
+        let items: Vec<serde_json::Value> = (0..120)
+            .map(|i| {
+                serde_json::json!({
+                    "symbol": format!("S{i}"), "etf": false, "median_value": 1e8, "vol_annual": 0.2,
+                    "return_1y": 0.1, "return_1m": i as f64 / 1000.0, "worst_fall_1y": -0.1,
+                    "last_close": 100.0, "momentum_12_1": null, "reasons": []
+                })
+            })
+            .collect();
+        let u: api::Universe = serde_json::from_value(serde_json::json!({
+            "markets": [], "suffix": ".NS", "currency": "INR", "names": {}, "as_of": "2026-11-27",
+            "days_of_history": 500, "n_listings": 120, "n_consider": 120, "n_avoid": 0, "items": items,
+        }))
+        .unwrap();
+        cx.update_window(window, |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.data = Some(Ok(u));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            let syms = view.read(cx).visible_symbols();
+            assert_eq!(syms.len(), 50);
+            assert_eq!(syms[0], "S0.NS");
+            window.click("page-next", cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).visible_symbols()[0], "S50.NS");
+            // Sorting by 1 month puts the best month first and goes back to page 1.
+            window.click("sort-1m", cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).page, 0);
+            assert_eq!(view.read(cx).visible_symbols()[0], "S119.NS");
+            // Today's change sorts by the live tick where there is one.
+            view.update(cx, |v, _| {
+                v.live.insert(
+                    "S3.NS".into(),
+                    api::Tick {
+                        price: 101.0,
+                        change_pct: 9.0,
+                        at: "2026-11-30T09:00:00Z".into(),
+                    },
+                );
+            });
+            window.click("sort-1d", cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).visible_symbols()[0], "S3.NS");
         })
         .unwrap();
     }
