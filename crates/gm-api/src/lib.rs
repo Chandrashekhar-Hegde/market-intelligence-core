@@ -154,6 +154,10 @@ struct LiveFit {
     last_close: f64,
     returns: Vec<f64>,
     garch: Option<gm_domain::analysis::volatility::Garch>,
+    /// Today's bull/bear regime and whether knowing it has helped, per period.
+    regime: Option<gm_domain::analysis::regime::Regime>,
+    /// Whether filtered historical simulation's range held better, per period.
+    filtered: Vec<gm_domain::analysis::filtered::FilteredCheck>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1502,11 +1506,15 @@ async fn live_projection(
             let fit = tokio::task::spawn_blocking(move || {
                 let returns: Vec<f64> = closes.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
                 let garch = gm_domain::analysis::volatility::fit_garch(&returns, 252.0);
+                let regime = gm_domain::analysis::regime::assess(&returns);
+                let filtered = gm_domain::analysis::filtered::check(&returns, 252.0);
                 Arc::new(LiveFit {
                     last_date,
                     last_close,
                     returns,
                     garch,
+                    regime,
+                    filtered,
                 })
             })
             .await
@@ -1567,14 +1575,59 @@ async fn live_projection(
             |(m, _)| *m,
         );
     let first_date = chart.bars.first().map(|b| b.date);
+    // The tested period this chart falls in (the longest tested one not longer than it); beyond
+    // three months nothing is tested, so neither the regime nor the filtered fan is used.
+    let tested = query.days.and_then(|d| {
+        gm_domain::analysis::validation::CHANCE_HORIZONS
+            .iter()
+            .rev()
+            .find(|h| **h <= d && d <= gm_domain::analysis::validation::JUMP_DIFFUSION_FROM)
+            .copied()
+    });
+    let regime_check = fit
+        .regime
+        .as_ref()
+        .and_then(|g| g.checks.iter().find(|c| Some(c.horizon_days) == tested))
+        .cloned();
+    let filtered_check = fit
+        .filtered
+        .iter()
+        .find(|c| Some(c.horizon_days) == tested)
+        .cloned();
+    let chart_model = if fit.garch.is_some() && filtered_check.as_ref().is_some_and(|c| c.better) {
+        "filtered"
+    } else {
+        "bootstrap"
+    };
+    // A regime that beat ignoring it out of sample at this period sets the growth: the average
+    // day of past windows that started in the same regime.
+    let tilt = regime_check
+        .as_ref()
+        .filter(|c| c.used)
+        .map(|c| c.mean_daily_in_state);
+    let (drift_from, drift_annual) = match (&tilt, &fit.regime) {
+        (Some(m), Some(g)) => (
+            format!(
+                "past {}s like today's",
+                match g.state {
+                    gm_domain::analysis::regime::State::Uptrend => "uptrend",
+                    gm_domain::analysis::regime::State::Downtrend => "downtrend",
+                }
+            ),
+            252.0 * m,
+        ),
+        _ => (drift_from, drift_annual),
+    };
     let (price, sym) = (query.price, symbol.clone());
+    let regime_now = fit.regime.clone();
     let projections = tokio::task::spawn_blocking(move || {
-        let returns: Vec<f64> = match index {
-            Some((index_mean, _)) => {
-                let own = fit.returns.iter().sum::<f64>() / fit.returns.len() as f64;
+        let own = fit.returns.iter().sum::<f64>() / fit.returns.len() as f64;
+        let returns: Vec<f64> = match (tilt, index) {
+            (Some(m), _) => fit.returns.iter().map(|r| r - own + m).collect(),
+            (None, Some((index_mean, _))) => {
                 fit.returns.iter().map(|r| r - own + index_mean).collect()
             }
-            None => fit.returns.clone(),
+            (None, None) => fit.returns.clone(),
         };
         let mut out = live_projections(&LiveInput {
             symbol: &sym,
@@ -1601,6 +1654,16 @@ async fn live_projection(
         "first_date": first_date,
         "drift_from": drift_from,
         "drift_annual": drift_annual,
+        "chart_model": chart_model,
+        "regime": regime_now.as_ref().map(|g| serde_json::json!({
+            "state": g.state,
+            "days_in_state": g.days_in_state,
+            "trend": g.trend,
+            "return_3m": g.return_3m,
+            "vol_ratio": g.vol_ratio,
+            "check": regime_check,
+        })),
+        "filtered": filtered_check,
         "projections": projections,
     })))
 }
@@ -5641,7 +5704,18 @@ mod tests {
             .iter()
             .map(|p| p["model"].as_str().unwrap())
             .collect();
-        assert_eq!(models, ["gbm", "garch_t", "bootstrap"]);
+        assert_eq!(models, ["gbm", "garch_t", "bootstrap", "filtered"]);
+        // Today's regime is named with its record; with no period asked for, nothing tested
+        // applies, so the plain replay leads and nothing is tilted.
+        assert!(
+            ["uptrend", "downtrend"].contains(&body["regime"]["state"].as_str().unwrap()),
+            "{}",
+            body["regime"]
+        );
+        assert_eq!(body["chart_model"], "bootstrap");
+        assert!(body["regime"]["check"].is_null());
+        let band = projections[2]["likely_band"].as_array().unwrap();
+        assert!(band[0].as_f64().unwrap() < band[1].as_f64().unwrap());
         // Day-1 median sits near the live price, not yesterday's close.
         let median = projections[2]["fan"][0]["price"][2].as_f64().unwrap();
         assert!((median / live - 1.0).abs() < 0.01, "{median} vs {live}");

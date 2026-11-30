@@ -163,6 +163,112 @@ impl FuturesView {
     }
 }
 
+/// The answer in two lines: the chance of ending above today's price, then where 90% of
+/// futures end and where they bunch up most.
+pub(crate) fn answer(f: &api::Futures, price: f64) -> Vec<String> {
+    let p = &f.projection;
+    let gain = p
+        .horizons
+        .iter()
+        .find(|h| h.horizon_days == f.days)
+        .or(p.horizons.last())
+        .map_or(0.5, |h| h.prob_gain);
+    let mut out = vec![format!(
+        "{:.0}% chance it ends above today's {} in {} ({} of {} simulated futures did; ±{:.0} points from the simulation itself).",
+        gain * 100.0,
+        fmt::price(price),
+        label(f.days),
+        fmt::count((gain * p.n_paths as f64).round() as usize),
+        fmt::count(p.n_paths),
+        p.chance_error * 100.0
+    )];
+    if let Some(end) = p.fan.last() {
+        out.push(format!(
+            "90% of futures end between {} and {}{}.",
+            fmt::price(end.price[0]),
+            fmt::price(end.price[4]),
+            p.likely_band.map_or(String::new(), |[lo, hi]| format!(
+                "; they bunch up most between {} and {} (the most likely area)",
+                fmt::price(lo),
+                fmt::price(hi)
+            ))
+        ));
+    }
+    out
+}
+
+/// Today's market (bull or bear, calm or stormy) and whether knowing it has ever helped here.
+pub(crate) fn regime_line(f: &api::Futures) -> String {
+    use gm_domain::analysis::regime::State;
+    let Some(g) = &f.regime else {
+        return "Today's regime: too little history to tell.".into();
+    };
+    let state = match g.state {
+        State::Uptrend => "Uptrend",
+        State::Downtrend => "Downtrend",
+    };
+    let calm = if g.vol_ratio > 1.25 {
+        format!("stormy, swinging {:.1}× its usual", g.vol_ratio)
+    } else if g.vol_ratio < 0.8 {
+        format!("calm, swinging {:.1}× its usual", g.vol_ratio)
+    } else {
+        "swinging about as usual".to_string()
+    };
+    let side = if g.trend >= 0.0 {
+        format!("{} above", fmt::pct(g.trend.exp_m1()))
+    } else {
+        format!("{} below", fmt::pct((-g.trend).exp_m1()))
+    };
+    let now = format!(
+        "{state} now (for {} days): {side} its 200-day average, {} over 3 months, {calm}.",
+        g.days_in_state,
+        fmt::pct(g.return_3m.exp_m1()),
+    );
+    let past = match &g.check {
+        None => " Its effect isn't tested beyond 3 months, so it doesn't tilt this forecast."
+            .to_string(),
+        Some(c) => format!(
+            " In past {}s the price ended {} higher {:.0}% of the time, against {:.0}% for all periods. Tested on {} periods it hadn't seen, knowing the regime {} (p = {:.2}), so {}.",
+            state.to_lowercase(),
+            label(c.horizon_days),
+            c.ends_higher_in_state * 100.0,
+            c.ends_higher_all * 100.0,
+            c.n_test,
+            if c.used {
+                "forecast better than ignoring it"
+            } else {
+                "did no better than ignoring it"
+            },
+            c.p_holm,
+            if c.used {
+                "this forecast's growth is set from past days like today's"
+            } else {
+                "the forecast isn't tilted by it"
+            }
+        ),
+    };
+    now + &past
+}
+
+/// How the swings are drawn: today's volatility, or the past's as it was, with the test.
+pub(crate) fn swings_line(f: &api::Futures) -> String {
+    match &f.filtered {
+        Some(c) if f.projection.model == "filtered" => format!(
+            "Swings follow today's volatility (each past day rescaled to it, Barone-Adesi et al. 1999): on {} past periods its 90% range held {:.0}% of the time, against {:.0}% for replaying the past as it was.",
+            c.n,
+            c.held_filtered * 100.0,
+            c.held_past * 100.0
+        ),
+        Some(c) => format!(
+            "Swings replay the past as it was: on {} past periods its 90% range held {:.0}% of the time, against {:.0}% when rescaled to today's volatility, which isn't better here.",
+            c.n,
+            c.held_past * 100.0,
+            c.held_filtered * 100.0
+        ),
+        None => "Swings replay the past as it was (rescaling to today's volatility is tested only up to 3 months).".to_string(),
+    }
+}
+
 /// The forecast's own numbers in plain words: what data, how the futures are drawn, what growth,
 /// how precise, whether ranges like it held on unseen past periods, and what it cannot see.
 pub(crate) fn made_from(f: &api::Futures, tested: &[(usize, f64, usize)]) -> Vec<String> {
@@ -399,11 +505,18 @@ impl Render for FuturesView {
         };
         let pct = |share: f64| format!("{:.0}%", share * 100.0);
         let err = p.chance_error * 100.0;
-        let mut head = head.child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-            "In {when}: {} simulated futures from today's {} · each percentage ±{err:.0} points from the simulation itself",
-            fmt::count(p.n_paths),
-            fmt::price(self.price)
-        )));
+        let _ = (err, when);
+        // The answer first, then today's market, then how the swings are drawn.
+        let mut head = head.children(answer(&f, self.price).into_iter().enumerate().map(
+            |(i, l)| {
+                div()
+                    .when(i == 0, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .child(l)
+            },
+        ));
+        head = head
+            .child(div().text_sm().child(regime_line(&f)))
+            .child(div().text_sm().text_color(muted).child(swings_line(&f)));
         // Always one line, tested or not, so switching periods never adds or removes a line.
         head = head.child(if f.days > TESTED_DAYS {
             let periods = f.history_days / f.days;
@@ -425,7 +538,7 @@ impl Render for FuturesView {
             .gap_0p5()
             .text_sm()
             .child(div().text_color(muted).child(format!(
-                "Three of the {n} simulated futures, picked to show a good, a middle and a bad case. They are examples of what could happen, not predictions."
+                "Three of the {n} simulated futures. No single path is likely: together they show the spread, and the bands hold 50% and 90% of all futures on each day."
             )))
             .children(
                 [
@@ -438,17 +551,17 @@ impl Render for FuturesView {
                     let (v, above) = end(name)?;
                     let text = match name {
                         "good" => format!(
-                            "Good case: ends at {}. Only {} of the {n} futures ended higher.",
+                            "A good future: ends at {}. Only {} of all futures ended higher.",
                             fmt::price(v),
                             pct(above)
                         ),
                         "typical" => format!(
-                            "Middle case: ends at {}. About half the futures ended higher and half lower ({} higher).",
+                            "The median future: ends at {}. Half the futures ended higher and half lower ({} higher).",
                             fmt::price(v),
                             pct(above)
                         ),
                         _ => format!(
-                            "Bad case: ends at {}. Only {} ended lower; the rest higher.",
+                            "A bad future: ends at {}. Only {} ended lower.",
                             fmt::price(v),
                             pct(1.0 - above)
                         ),
@@ -688,7 +801,97 @@ mod tests {
             first_date: Some("2016-11-28".into()),
             last_date: Some("2026-11-27".into()),
             projection,
+            regime: None,
+            filtered: None,
         }
+    }
+
+    fn regime(up: bool, used: bool, days: Option<usize>) -> api::RegimeNow {
+        use gm_domain::analysis::regime::{RegimeCheck, State};
+        api::RegimeNow {
+            state: if up { State::Uptrend } else { State::Downtrend },
+            days_in_state: 34,
+            trend: if up { 0.058 } else { -0.07 },
+            return_3m: if up { 0.077 } else { -0.11 },
+            vol_ratio: if up { 0.7 } else { 1.6 },
+            check: days.map(|h| RegimeCheck {
+                horizon_days: h,
+                ends_higher_in_state: if up { 0.61 } else { 0.48 },
+                ends_higher_all: 0.58,
+                n_in_state: 900,
+                mean_daily_in_state: 0.0006,
+                mean_daily_all: 0.0004,
+                n_test: 50,
+                brier_regime: 0.24,
+                brier_plain: 0.25,
+                p_value: if used { 0.004 } else { 0.2 },
+                p_holm: if used { 0.02 } else { 0.41 },
+                better_first_half: used,
+                used,
+            }),
+        }
+    }
+
+    #[test]
+    fn the_forecast_says_its_answer_then_todays_market_then_how_it_swings() {
+        let mut f = fake(21);
+        let answer = answer(&f, 100.0).join(" ");
+        assert!(
+            answer.contains("% chance it ends above today's"),
+            "{answer}"
+        );
+        assert!(answer.contains("of 200 simulated futures did"), "{answer}");
+        assert!(answer.contains("90% of futures end between"), "{answer}");
+        assert!(answer.contains("the most likely area"), "{answer}");
+
+        // A bull market whose regime beat ignoring it: said, and used.
+        f.regime = Some(regime(true, true, Some(21)));
+        let up = regime_line(&f);
+        assert!(up.starts_with("Uptrend now (for 34 days): +5.97% above its 200-day average, +8.00% over 3 months, calm"), "{up}");
+        assert!(
+            up.contains("ended 1 month higher 61% of the time, against 58%"),
+            "{up}"
+        );
+        assert!(
+            up.contains("forecast better than ignoring it")
+                && up.contains("growth is set from past days like today's"),
+            "{up}"
+        );
+
+        // A bear market whose regime did no better: said, with its record, and not used.
+        f.regime = Some(regime(false, false, Some(21)));
+        let down = regime_line(&f);
+        assert!(
+            down.starts_with("Downtrend now")
+                && down.contains("below its 200-day average")
+                && down.contains("stormy"),
+            "{down}"
+        );
+        assert!(
+            down.contains("did no better than ignoring it (p = 0.41)")
+                && down.contains("isn't tilted"),
+            "{down}"
+        );
+
+        // Beyond 3 months nothing is tested.
+        f.regime = Some(regime(true, false, None));
+        assert!(regime_line(&f).contains("isn't tested beyond 3 months"));
+
+        // Swings: which model, and why.
+        f.filtered = Some(gm_domain::analysis::filtered::FilteredCheck {
+            horizon_days: 21,
+            n: 117,
+            held_filtered: 0.9,
+            held_past: 0.85,
+            better: true,
+        });
+        f.projection.model = "filtered".into();
+        assert!(
+            swings_line(&f).contains("follow today's volatility")
+                && swings_line(&f).contains("held 90%")
+        );
+        f.projection.model = "bootstrap".into();
+        assert!(swings_line(&f).starts_with("Swings replay the past as it was"));
     }
 
     #[test]
