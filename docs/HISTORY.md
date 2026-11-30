@@ -481,3 +481,21 @@ holding's share of the risk next to its share of the money. Nothing is stored.
 
 It matches numpy and scikit-learn to 1e-9. The app's client can now POST, so holdings never go
 into a URL or the disk cache.
+
+## 30 Nov (session): prices that move
+
+The owner, during the session: prices were stuck, and the predictions didn't follow.
+- **Cause:** `/quote` answered from Yahoo's 5-day chart, cached for a minute. The app asked
+  every 10 seconds, and the futures stayed at the price they were loaded with.
+- **Server:** keeps every symbol being watched on Yahoo's live stream and lays the latest tick
+  over the cached chart. Checked live: Reliance's last trade was 2–3 seconds old within 4 seconds
+  of the first request.
+- **App:**
+  - asks every 2 seconds;
+  - the Markets home's price cards refresh every 5 seconds;
+  - the futures (the fan, the chance of ending higher, the most likely area) start again from
+    the live price once it has moved 0.1%, at most every 15 seconds;
+  - today's close range follows every quote.
+
+The ₹ profit-or-loss ranges are built from past stretches of each period, so they scale with
+the amount, not the price, and don't change intraday.

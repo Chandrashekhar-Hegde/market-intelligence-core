@@ -112,6 +112,9 @@ struct AppState {
     payment_provider: Arc<MockPaymentProvider>,
     yahoo: YahooClient,
     stream: YahooStream,
+    /// Symbols whose quote was asked for recently, kept subscribed to the live stream so the
+    /// next quote carries a tick seconds old (see `LIVE_WATCH`).
+    live_watch: Arc<std::sync::Mutex<LiveWatch>>,
     gdelt: gm_integrations::gdelt::GdeltClient,
     news: gm_integrations::news::NewsClient,
     openfigi: Option<gm_integrations::openfigi::OpenFigiClient>,
@@ -410,6 +413,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
             .yahoo_stream_url
             .map(YahooStream::new)
             .unwrap_or_default(),
+        live_watch: Arc::default(),
         gdelt: config
             .gdelt_base_url
             .map(gm_integrations::gdelt::GdeltClient::new)
@@ -1745,6 +1749,32 @@ async fn stream(
     Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }
 
+type LiveWatch = std::collections::HashMap<
+    String,
+    (
+        gm_integrations::yahoo_stream::Subscription,
+        std::time::Instant,
+    ),
+>;
+
+/// A symbol stays subscribed to the live stream this long after its last quote request.
+const LIVE_WATCH: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Keeps `symbol` on the live stream while someone is asking for it, and drops the ones nobody
+/// asked for within `LIVE_WATCH`.
+fn watch(state: &AppState, symbol: &str) {
+    let mut watched = state.live_watch.lock().expect("live watch lock");
+    let now = std::time::Instant::now();
+    watched.retain(|_, (_, at)| now.duration_since(*at) < LIVE_WATCH);
+    match watched.get_mut(symbol) {
+        Some((_, at)) => *at = now,
+        None => {
+            let sub = state.stream.subscribe(BTreeSet::from([symbol.to_string()]));
+            watched.insert(symbol.to_string(), (sub, now));
+        }
+    }
+}
+
 async fn quote(
     State(state): State<AppState>,
     Query(query): Query<QuoteQuery>,
@@ -1754,12 +1784,30 @@ async fn quote(
         .chart(&query.symbol, "5d")
         .await
         .map_err(ApiError::provider)?;
-    let close_range = close_range(&state, &chart).await;
+    let mut meta = chart.meta.clone();
+    // The chart is cached for a minute; the live stream's last tick is seconds old. While the
+    // market is open, a newer tick replaces the price, its change and the time of the trade.
+    watch(&state, &meta.symbol);
+    let tick = state
+        .stream
+        .last(&meta.symbol)
+        .filter(|t| meta.last_trade_at.is_none_or(|at| t.tick_time > at));
+    let live = tick.is_some();
+    if let Some(t) = tick {
+        meta.last_price = Some(t.price);
+        meta.change = Some(t.change);
+        meta.change_pct = Some(t.change_pct);
+        meta.last_trade_at = Some(t.tick_time);
+        if t.day_volume.is_some() {
+            meta.day_volume = t.day_volume;
+        }
+    }
+    let close_range = close_range(&state, &meta).await;
     Ok(Json(serde_json::json!({
-        "quote": chart.meta,
-        "source": chart.source,
+        "quote": meta,
+        "source": if live { "yahoo stream" } else { chart.source.as_str() },
         "fetched_at": chart.fetched_at,
-        "delayed": true,
+        "delayed": !live,
         "close_range": close_range,
     })))
 }
@@ -1767,9 +1815,11 @@ async fn quote(
 /// While the session runs: where today's close is likely to land (9 in 10), from the price now,
 /// a year of open-to-close moves and the share of the session gone (the server's clock against
 /// the exchange's own session times). Best-effort: None when any part is missing.
-async fn close_range(state: &AppState, chart: &ChartData) -> Option<[f64; 2]> {
+async fn close_range(
+    state: &AppState,
+    meta: &gm_integrations::yahoo::InstrumentMeta,
+) -> Option<[f64; 2]> {
     use gm_domain::analysis::close_range::{close_range_today, open_to_close_vol};
-    let meta = &chart.meta;
     let price = meta.last_price.filter(|_| meta.market_open)?;
     let day = state.yahoo.intraday(&meta.symbol, "1d").await.ok()?;
     let (start, end) = (day.session_start?, day.session_end?);
@@ -4090,6 +4140,14 @@ mod tests {
                         StatusCode::OK,
                         CHART_10Y.replace("\"symbol\":\"RELIANCE.NS\"", "\"symbol\":\"^NSEI\""),
                     ),
+                    // ETH-USD: the symbol the recorded stream frames carry, on the same fixture,
+                    // with its last trade far in the past so a live tick is newer.
+                    (false, "ETH-USD") => (
+                        StatusCode::OK,
+                        CHART
+                            .replace("\"symbol\":\"RELIANCE.NS\"", "\"symbol\":\"ETH-USD\"")
+                            .replace("\"currency\":\"INR\"", "\"currency\":\"USD\""),
+                    ),
                     // RELIANCE.BO: the BSE twin of the NSE fixture.
                     (false, "RELIANCE.BO") => (
                         StatusCode::OK,
@@ -5689,6 +5747,35 @@ mod tests {
         assert!(
             !text.contains("EURUSD"),
             "unsubscribed symbols are filtered out"
+        );
+    }
+
+    /// A quote carries the live stream's latest tick, not the minute-old chart: the first
+    /// request subscribes the symbol, and once a tick has arrived the next quote shows it.
+    #[tokio::test]
+    async fn a_quote_carries_the_latest_streamed_tick() {
+        let app = market_app(false, None).await;
+        let (status, first) = get_json(app.clone(), "/api/v1/quote?symbol=ETH-USD").await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let chart_price = first["quote"]["last_price"].as_f64().unwrap();
+        let mut live = Value::Null;
+        for _ in 0..100 {
+            let (_, q) = get_json(app.clone(), "/api/v1/quote?symbol=ETH-USD").await;
+            if q["source"] == "yahoo stream" {
+                live = q;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert_eq!(
+            live["source"], "yahoo stream",
+            "no streamed tick within 10 s"
+        );
+        assert_eq!(live["delayed"], false);
+        let price = live["quote"]["last_price"].as_f64().unwrap();
+        assert!(
+            price > 1000.0 && price != chart_price,
+            "{price} vs chart {chart_price}"
         );
     }
 

@@ -25,7 +25,14 @@ const AMOUNT: f64 = 10_000.0;
 /// After typing in the amount, goal or limit, wait this long before asking for the odds.
 const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
 /// How often the price is checked while the market is open.
-const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(10);
+/// The live price is asked for this often while the market is open: the server answers with
+/// the stream's latest tick (about 2 s behind on NSE), so a faster poll would show nothing new.
+const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+/// The futures are recomputed from the live price once it has moved this much (0.1%)...
+const REANCHOR_MOVE: f64 = 0.001;
+/// ...and at most every this many polls (about 15 s), so a busy tape doesn't restart the
+/// simulation every poll. Polls are counted, not timed: the browser has no `Instant`.
+const REANCHOR_EVERY_POLLS: usize = 8;
 
 enum Load {
     /// Nothing open: the markets home.
@@ -58,6 +65,8 @@ pub struct InstrumentView {
     show_maths: bool,
     /// The latest trade for the instrument shown, refreshed while its market is open.
     live: Option<(String, api::Quote)>,
+    /// Live polls since the futures were last re-anchored to a live price.
+    polls_since_reanchor: usize,
     /// Search results to pick from, and the exchange they are filtered to.
     found: Option<Result<api::Found, String>>,
     filter: Option<String>,
@@ -125,23 +134,26 @@ impl InstrumentView {
             stale: None,
             show_maths: std::env::var("GM_DESKTOP_MATHS").is_ok(),
             live: None,
+            polls_since_reanchor: REANCHOR_EVERY_POLLS,
             found: None,
             filter: None,
             _task: None,
             _search: None,
             _poll: cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(LIVE_POLL).await;
                     let Ok(symbol) = this.update(cx, |v, _| v.wants_quote()) else {
                         break;
                     };
-                    let Some(symbol) = symbol else { continue };
-                    if let Ok(q) = api::quote(&symbol).await {
+                    if let Some(symbol) = symbol
+                        && let Ok(q) = api::quote(&symbol).await
+                    {
                         let _ = this.update(cx, |v, cx| {
                             v.live = Some((symbol, q));
+                            v.reanchor(cx);
                             cx.notify();
                         });
                     }
+                    cx.background_executor().timer(LIVE_POLL).await;
                 }
             }),
         };
@@ -322,6 +334,28 @@ impl InstrumentView {
 }
 
 impl InstrumentView {
+    /// Recomputes the futures from the live price once it has moved `REANCHOR_MOVE` from the
+    /// price they start at, at most every `REANCHOR_EVERY`: the fan, the chance of ending higher
+    /// and the most likely area then follow the market during the session.
+    fn reanchor(&mut self, cx: &mut Context<Self>) {
+        let Load::Ready(i) = &self.state else { return };
+        let Some((symbol, q)) = &self.live else {
+            return;
+        };
+        if *symbol != i.symbol || !q.market_open {
+            return;
+        }
+        let from = self.futures.read(cx).anchored_at();
+        self.polls_since_reanchor += 1;
+        if should_reanchor(from, q.last_price, self.polls_since_reanchor) {
+            self.polls_since_reanchor = 0;
+            let (sym, price, bars) = (i.symbol.clone(), q.last_price, i.bars.clone());
+            let tested = tested_ranges(&i.plain.ranges);
+            self.futures
+                .update(cx, |f, cx| f.set(sym, price, bars, tested, cx));
+        }
+    }
+
     /// The symbol shown or being opened, for the web address; None on the markets home.
     #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
     pub fn symbol(&self) -> Option<String> {
@@ -589,6 +623,12 @@ fn quality_note(q: &serde_json::Value, cx: &App) -> gpui_kit::Div {
 }
 
 /// How the instrument's 9-in-10 ranges held on unseen past periods: (days, held, tested).
+/// Whether the futures should start again from the live price: it moved at least
+/// `REANCHOR_MOVE` from where they start, and `REANCHOR_EVERY_POLLS` polls have passed.
+fn should_reanchor(from: f64, live: f64, polls: usize) -> bool {
+    from > 0.0 && (live / from - 1.0).abs() >= REANCHOR_MOVE && polls >= REANCHOR_EVERY_POLLS
+}
+
 fn tested_ranges(ranges: &[RangeRow]) -> Vec<(usize, f64, usize)> {
     ranges
         .iter()
@@ -822,7 +862,7 @@ impl Render for InstrumentView {
                     format!(
                         "{} · last trade {}{}",
                         if q.market_open {
-                            "Market open, checked every 10 s"
+                            "Market open, live (checked every 2 s)"
                         } else {
                             "Market closed"
                         },
@@ -1123,6 +1163,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn futures_follow_the_live_price_without_restarting_every_poll() {
+        // ₹1,380 → ₹1,386.10 (the 30 Nov session): a 0.44% move, after 8 polls.
+        assert!(should_reanchor(1380.0, 1386.1, REANCHOR_EVERY_POLLS));
+        // Too soon after the last restart, or too small a move, or no futures yet: not yet.
+        assert!(!should_reanchor(1380.0, 1386.1, REANCHOR_EVERY_POLLS - 1));
+        assert!(!should_reanchor(1380.0, 1380.8, REANCHOR_EVERY_POLLS));
+        assert!(!should_reanchor(0.0, 1380.8, REANCHOR_EVERY_POLLS));
+        // Falls count as much as rises.
+        assert!(should_reanchor(1380.0, 1378.0, REANCHOR_EVERY_POLLS));
+    }
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
 

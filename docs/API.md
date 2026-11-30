@@ -375,3 +375,10 @@ the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mea
 - **`holdings[]`:** each holding's price, currency and `value_inr`.
 - **`stored`:** always `false`. **`note`:** says so when currencies differ.
 - **Errors:** 400 with the reason.
+
+`GET /api/v1/quote` (since 0.14): a symbol asked for is kept on Yahoo's live stream for 2
+minutes after its last request.
+- **Price:** while the market is open, a newer streamed tick replaces the cached chart's price,
+  change, volume and last-trade time. The answer then has `source: "yahoo stream"` and
+  `delayed: false`.
+- **Close range:** computed from that live price.
