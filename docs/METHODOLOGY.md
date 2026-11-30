@@ -862,6 +862,69 @@ evidence and the practical catch: 30 stocks rebalanced monthly need about ₹1.5
 per-stock charges stay small. Within the NIFTY 50 alone momentum did nothing (Phase 0.9), which
 fits the literature: the effect lives in the broader market.
 
+## Warnings: smoke before fire (`analysis/warnings.rs`, `/api/v1/warnings`, #174)
+
+**Owner's choice (29 Nov):** "flag now, call later". Cautions with their facts from day one;
+anything stronger only for a sign proven on data it wasn't tuned on.
+
+**Data.** NSE's daily files for two years. The full file (`sec_bhavdata_full`, same archive)
+adds the open, high, low and the **delivered** share of each day's volume.
+
+**Detectors.** Each compares the latest day with the listing's own previous 60 sessions using
+robust z-scores (median and 1.4826 × MAD), so one wild day can't hide the next:
+
+| Sign | Fires when | Kind |
+|---|---|---|
+| Volume spike | log traded value ≥ 4 robust σ above its median | unusual |
+| Jump | its move minus the exchange's median move that day ≥ 4 robust σ | unusual |
+| Gap | log(open / previous close) ≥ 4 robust σ from its normal | unusual |
+| Low delivery | a volume spike with delivery under half its usual share | unusual; **manipulation risk** in a thin share |
+| Band hit | closed at its high (low) with a move on a 2/5/10/20% price band | unusual; **manipulation risk** in a thin share |
+| Thin spike | median traded value under ₹1 crore and a volume spike or jump | **manipulation risk** |
+
+The manipulation-risk patterns are the ones SEBI's orders describe in operator cases in thin
+shares: heavy volume that is barely delivered, prices pinned at the band, and sudden activity in
+something nobody trades. A flag says what happened; it is never a buy or sell.
+
+**The study** (`warnings::study`): does a firing come before a *big move* more often than an
+ordinary day? A big move is a market-adjusted move over the next 5 sessions beyond 2 × the
+listing's usual robust σ × √5 (Meulbroek 1992; Llorente, Michaely, Saar & Wang 2002 on volume
+and what follows).
+- A listing's firing counts once per 5 days.
+- The base rate is every listing-day in the same half.
+- Halves split at 13 Nov 2025.
+- One-sided binomial test of the second half's hits against its base rate, Holm-corrected
+  across the six signs.
+- "Proven" needs Holm p < 0.05, at least 30 firings and a lift in *both* halves.
+
+Measured on 29 Nov 2026 (512 days, every EQ listing, delivery on all 512):
+
+| Sign | Firings (1st / 2nd half) | Big move after (1st half) | Big move after (2nd half) | Ordinary day (2nd half) | Times as often | Went the other way | Proven |
+|---|---|---|---|---|---|---|---|
+| Volume spike | 3,885 / 5,887 | 22% | 25% | 13% | 1.9 | 53% | yes |
+| Jump | 5,595 / 9,875 | 26% | 27% | 13% | 2.0 | 53% | yes |
+| Gap | 11,013 / 16,595 | 13% | 18% | 13% | 1.4 | 49% | yes |
+| Low delivery | 1,887 / 3,282 | 24% | 27% | 13% | 2.1 | 57% | yes |
+| Band hit | 1,177 / 2,452 | 24% | 21% | 13% | 1.6 | 44% | yes |
+| Thin spike | 2,365 / 4,465 | 26% | 28% | 13% | 2.2 | 57% | yes |
+
+**Reading it.** Every sign comes before a big move about 1.4–2.2 times as often as an ordinary
+day, in both halves.
+- **Direction:** about half the time the move went the other way. The signs forecast
+  *turbulence*, not direction, so they say "expect big moves", never "buy" or "sell". Each one
+  shows its own rate on the Instrument screen.
+- **A caution on the p-values:** they are near zero but overstated. Firings cluster in time
+  (a market-wide shock fires many listings at once). Market-adjusting the moves, counting each
+  listing once per week and requiring both halves to agree are the guards; the size of the lift
+  is the robust part.
+- **Volatility clustering:** part of the effect is the same thing GARCH captures (a share that
+  just jumped keeps moving), which is exactly what a warning should say.
+- **Not yet included, with reasons:**
+  - news bursts and silences: the recorder started on 27 Nov, and a company's normal headline
+    count needs months of records;
+  - sector divergence: there is no free sector map of every NSE listing yet; the market-adjusted
+    jump covers moves the whole market didn't make.
+
 ## The planner (`analysis/planner.rs`, `gm-api/src/plan.rs`)
 
 "₹X for N days, losing at most ₹L." The choices are real and buyable: the overnight fund with the

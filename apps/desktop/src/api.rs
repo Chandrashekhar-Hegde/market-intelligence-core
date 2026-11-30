@@ -703,6 +703,35 @@ pub struct Movers {
     pub most_traded: Vec<Mover>,
 }
 
+/// A listing with today's cautions (`/api/v1/warnings`).
+#[derive(Clone, Deserialize)]
+pub struct Warned {
+    pub symbol: String,
+    pub name: Option<String>,
+    pub risk: gm_domain::analysis::warnings::Risk,
+    pub flags: Vec<gm_domain::analysis::warnings::Flag>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Warnings {
+    pub as_of: Option<String>,
+    #[serde(default)]
+    pub n_flagged: usize,
+    #[serde(default)]
+    pub listings: Vec<Warned>,
+    #[serde(default)]
+    pub study: Vec<gm_domain::analysis::warnings::StudyRow>,
+}
+
+/// Today's cautions across NSE, or one symbol's (RELIANCE.NS or RELIANCE.BO).
+pub async fn warnings(symbol: Option<&str>) -> Result<Warnings, String> {
+    let url = match symbol {
+        Some(s) => format!("/api/v1/warnings?symbol={}", enc(s)),
+        None => "/api/v1/warnings?limit=8".into(),
+    };
+    serde_json::from_value(get(&url).await?).map_err(|e| format!("warnings: {e}"))
+}
+
 pub async fn market() -> Result<Movers, String> {
     serde_json::from_value(get("/api/v1/market").await?).map_err(|e| format!("market: {e}"))
 }
