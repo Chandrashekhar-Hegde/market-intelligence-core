@@ -437,3 +437,27 @@ Yahoo was the only source of an NSE listing's closes. `/bars` now checks its las
 against NSE's own daily files, which were already in memory for Explore, and names any that
 differ. When Yahoo fails, it serves up to 3 months from those files. Reachability from Railway
 has been shown every day since 0.12: production's exchange store is filled from nsearchives.
+
+## 30 Nov: the planner's track record (#163)
+
+The planner was replayed at 92 past month-ends since March 2019 without looking ahead, with
+the same choices, costs and futures as live.
+- **The limit holds:** losses beyond the limit came 0–2% of the time.
+- **Tight limits:** at a 2% limit it rightly keeps everything in cash.
+- **With room for risk:** it does about as well as a third each in cash, NIFTY and gold, not
+  better (a year at a 15% limit: +14.1% against +14.6%).
+
+The Plan screen now quotes its own row of that table.
+
+## 30 Nov: choices by period and amount (#175)
+
+The planner offered the momentum stocks for any period. It now offers single stocks only from about six months, since no tested method picks them over days or weeks, and holds as many as the amount carries within 0.5% in selling charges. The Plan screen says why.
+
+## 30 Nov: the risk of what you hold (#91)
+
+Your mix has a "Your own holdings" box. Paste symbols and quantities to get the portfolio's
+swing, its worst 5% of days, its worst fall, how much of it is one common factor, and each
+holding's share of the risk next to its share of the money. Nothing is stored.
+
+It matches numpy and scikit-learn to 1e-9. The app's client can now POST, so holdings never go
+into a URL or the disk cache.

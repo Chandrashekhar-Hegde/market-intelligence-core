@@ -22,7 +22,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
             "Instrument: opens on the markets home (the indices, the rupee, gold and Bitcoin, NSE's biggest movers, what you opened last, the headlines); pick anything, or search, for one instrument in full, including your odds of a profit goal. The answer, profit or loss after costs from 1 day to 3 months, the probability mountain, the price chart, possible futures from 1 day to 5 years, whether the advice has paid off here, and every number behind it.",
             "Explore: pick an exchange. India's NSE complete (every stock and ETF from its daily files) and its BSE listings; the US, UK, Germany, Europe, Japan, Hong Kong, China and Singapore through their main index's members. Each is screened the same way; India also has every index mutual fund.",
             "Plan: say how much, for how long, the most you can lose and (if you like) how much you want to make; each real choice is played out 10,000 times in whole units after every charge.",
-            "Your mix: up to ten holdings sized so each adds about the same risk.",
+            "Your mix: up to ten holdings sized so each adds about the same risk; or paste your own holdings (symbol and quantity) for their risk and which holding carries it. Nothing you paste is stored.",
             "Compare: two to ten instruments side by side, whether they move together, and what holding them all would do to the swing.",
             "News desk: today's headlines read for what they mean for Indian shares, banks, IT, oil, gold and the rupee.",
             "Settings: theme, panels, the planner's starting values and (on the desktop) the server. Panels can be closed, dragged into splits or the side dock, resized and zoomed; the layout is remembered.",

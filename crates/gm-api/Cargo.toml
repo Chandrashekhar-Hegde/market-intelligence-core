@@ -14,6 +14,7 @@ futures-util.workspace = true
 gm-domain = { path = "../gm-domain" }
 gm-integrations = { path = "../gm-integrations" }
 gm-persistence = { path = "../gm-persistence" }
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
