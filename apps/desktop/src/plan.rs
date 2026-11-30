@@ -334,6 +334,11 @@ impl Render for PlanView {
                     .w_full()
                     .child(plan_view(&a.plan, muted, border, good, bad, &a.method))
                     .children(
+                        a.choices_why
+                            .as_ref()
+                            .map(|w| div().mt_3().text_sm().child(w.clone())),
+                    )
+                    .children(
                         a.track_record
                             .as_ref()
                             .and_then(|t| t["line"].as_str())

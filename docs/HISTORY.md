@@ -449,6 +449,10 @@ the same choices, costs and futures as live.
 
 The Plan screen now quotes its own row of that table.
 
+## 30 Nov: choices by period and amount (#175)
+
+The planner offered the momentum stocks for any period. It now offers single stocks only from about six months, since no tested method picks them over days or weeks, and holds as many as the amount carries within 0.5% in selling charges. The Plan screen says why.
+
 ## 30 Nov: the risk of what you hold (#91)
 
 Your mix has a "Your own holdings" box. Paste symbols and quantities to get the portfolio's
