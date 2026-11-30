@@ -360,3 +360,12 @@ gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
   `date`, `vendor` and `exchange`); see METHODOLOGY.
 - **Fallback:** when Yahoo fails for an NSE listing with `range` up to `3mo`, the answer comes
   from NSE's daily files with `source: "nse_bhavcopy"` and a `note`.
+
+`POST /api/v1/portfolio/analyze` (0.14, #91), body `{"holdings": [{"symbol": "RELIANCE.NS", "quantity": 10}, …]}` (1–10):
+- **`portfolio`:** `value`, `n_common_days`, the dates, `vol_annual` (shrunk covariance),
+  `vol_annual_history`, `risk` (VaR/ES, worst fall, Sharpe as for one instrument),
+  `contributions[]` (`symbol`, `value`, `weight`, `risk_share`, `vol_annual`),
+  `first_factor_share` and `covariance_shrinkage`.
+- **`holdings[]`:** each holding's price, currency and `value_inr`.
+- **`stored`:** always `false`. **`note`:** says so when currencies differ.
+- **Errors:** 400 with the reason.

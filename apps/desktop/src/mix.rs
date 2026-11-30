@@ -26,6 +26,8 @@ pub struct MixView {
     amount: Entity<InputState>,
     result: Option<Result<Allocation, String>>,
     busy: bool,
+    /// Paste your own holdings for their risk (nothing stored).
+    holdings: Entity<crate::holdings::HoldingsView>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -61,6 +63,7 @@ impl MixView {
             amount,
             result: None,
             busy: false,
+            holdings: cx.new(|cx| crate::holdings::HoldingsView::new(window, cx)),
             _tasks: vec![load],
         }
     }
@@ -134,7 +137,8 @@ impl Render for MixView {
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Your mix"))
             .child(div().text_sm().text_color(muted).child(
                 "Pick up to 10 holdings and the amount. Each is sized so it adds the same risk, allowing for how they move together, and bought in whole shares. With no proven edge between them, this is the evidence-based default, not a forecast.",
-            ));
+            ))
+            .child(self.holdings.clone());
         let items = self.buyable();
         if let Some(Err(e)) = &self.items {
             return v_flex().w_full().child(header).child(

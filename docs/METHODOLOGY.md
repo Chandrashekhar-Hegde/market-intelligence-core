@@ -1145,3 +1145,25 @@ When Yahoo fails, an NSE listing's bars for up to 3 months come from NSE's files
   open, high and low arrive with the warnings work.
 - **Up to 3 months only:** longer ranges need the vendor's split adjustments, so they return
   Yahoo's error.
+
+## Your own holdings: portfolio risk (0.14, #91)
+
+`POST /api/v1/portfolio/analyze` with up to 10 `{symbol, quantity}` pairs (`portfolio::analyze`).
+Nothing is stored.
+- **Weights:** value today, from the last close × quantity × the currency's rupee rate.
+- **History:** on the days every holding traded, the daily return is
+  $r_p = \sum_i w_i (e^{r_i}-1)$ with today's weights (rebalanced daily, stated).
+- **VaR, ES and the worst fall:** from `risk::measure` on $\ln(1+r_p)$, the same code as for one
+  instrument.
+- **Who carries the risk:** each holding's share of the volatility is its Euler contribution
+  (Tasche 1999), $RC_i = w_i(\Sigma w)_i/(w^\top\Sigma w)$, on the Ledoit–Wolf shrunk covariance.
+  The shares sum to 1.
+- **One factor:** the first principal component's share of the correlation matrix (as Compare).
+- **Currencies:** each holding's returns are in its own currency, so exchange-rate moves are
+  left out, and the answer says so.
+- **Checked:** against numpy and scikit-learn (`gen_reference.py`, `portfolio_aapl_gspc_nsei`: ₹500
+  Apple, ₹300 S&P 500, ₹200 NIFTY) to 1e-9 for historical VaR/ES at 95/99%, both
+  volatilities, the shrinkage, each risk share and the first factor.
+  - In that example Apple is 50% of the money and 72.5% of the risk.
+  - On live data (30 Nov), Reliance 50, HDFC Bank 40, GOLDBEES 500 and Apple 10: Apple was 68%
+    of the money and 93% of the risk.
