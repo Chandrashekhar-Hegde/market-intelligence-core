@@ -383,6 +383,8 @@ minutes after its last request.
   `delayed: false`.
 - **Close range:** computed from that live price.
 
+`GET /api/v1/intraday` accepts `range=1mo` (30-minute bars) as well as `1d` (1-minute) and `5d` (5-minute), since 0.15.
+
 `GET /api/v1/live?symbols=A,B,…` (0.15, up to 50) returns the latest streamed trade per symbol:
 `{"ticks": {"RELIANCE.NS": {"price", "change", "change_pct", "at"}, …}}`.
 - **Unticked symbols:** a symbol without a tick yet (just subscribed, or its market is closed) is
