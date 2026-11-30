@@ -402,3 +402,10 @@ research we follow.
 
   It also records what the app adopts or rejects from each. `docs/REFERENCES.md` numbers every
   source.
+
+## 30 Nov: Yahoo checked against NSE, and NSE as the fallback (#45)
+
+Yahoo was the only source of an NSE listing's closes. `/bars` now checks its last 20 closes
+against NSE's own daily files, which were already in memory for Explore, and names any that
+differ. When Yahoo fails, it serves up to 3 months from those files. Reachability from Railway
+has been shown every day since 0.12: production's exchange store is filled from nsearchives.

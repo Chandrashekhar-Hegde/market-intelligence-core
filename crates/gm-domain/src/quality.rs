@@ -283,6 +283,77 @@ fn median_abs_deviation(values: &[f64]) -> Option<f64> {
     median(&values.iter().map(|v| (v - m).abs()).collect::<Vec<_>>())
 }
 
+/// Sessions compared with NSE's own closing prices: the last trading month.
+pub const CROSS_CHECK_SESSIONS: usize = 20;
+/// One NSE tick (₹0.05) or 0.1% of the price, whichever is larger: closer than that is the same
+/// close; further is a mismatch worth a look.
+pub const CROSS_CHECK_TICK: f64 = 0.05;
+pub const CROSS_CHECK_REL: f64 = 0.001;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CloseMismatch {
+    pub date: NaiveDate,
+    pub vendor: f64,
+    pub exchange: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrossCheck {
+    /// Sessions both had and that could be compared.
+    pub compared: usize,
+    /// Sessions left out near a split, bonus or dividend (the vendor adjusts for those, NSE's file doesn't).
+    pub skipped: usize,
+    pub mismatches: Vec<CloseMismatch>,
+}
+
+/// The vendor's closes against the exchange's own over the last `CROSS_CHECK_SESSIONS` sessions
+/// the exchange file has. Compares the vendor's split-adjusted `close` (not the dividend-adjusted
+/// one) with NSE's unadjusted close. Leaves out sessions before a corporate action inside the
+/// window, where the vendor's history is adjusted and NSE's isn't, and sessions within 3 days
+/// of one, as the outlier check does.
+pub fn cross_check(
+    vendor: &[PriceBar],
+    exchange: &[(NaiveDate, f64)],
+    corporate_action_days: &[NaiveDate],
+) -> CrossCheck {
+    let window = &exchange[exchange.len().saturating_sub(CROSS_CHECK_SESSIONS)..];
+    let first = window.first().map(|w| w.0);
+    let latest_action = corporate_action_days
+        .iter()
+        .filter(|d| first.is_some_and(|f| **d >= f))
+        .max()
+        .copied();
+    let by_day: std::collections::HashMap<NaiveDate, f64> =
+        vendor.iter().map(|b| (b.date, b.close)).collect();
+    let (mut compared, mut skipped, mut mismatches) = (0, 0, Vec::new());
+    for &(date, exchange_close) in window {
+        let Some(&vendor_close) = by_day.get(&date) else {
+            continue;
+        };
+        let near = corporate_action_days
+            .iter()
+            .any(|d| (*d - date).num_days().abs() <= 3);
+        if near || latest_action.is_some_and(|a| date < a) {
+            skipped += 1;
+            continue;
+        }
+        compared += 1;
+        let tolerance = CROSS_CHECK_TICK.max(CROSS_CHECK_REL * exchange_close);
+        if (vendor_close - exchange_close).abs() > tolerance {
+            mismatches.push(CloseMismatch {
+                date,
+                vendor: vendor_close,
+                exchange: exchange_close,
+            });
+        }
+    }
+    CrossCheck {
+        compared,
+        skipped,
+        mismatches,
+    }
+}
+
 #[cfg(test)]
 mod split_tests {
     use super::*;
@@ -429,5 +500,41 @@ mod tests {
         assert_eq!(report.outliers[0].date, day(21));
         assert!(report.outliers[0].near_corporate_action);
         assert!(report.passed, "outliers warn, they do not fail");
+    }
+
+    #[test]
+    fn closes_are_checked_against_the_exchange_and_corporate_actions_are_left_out() {
+        use super::{CROSS_CHECK_SESSIONS, cross_check};
+        let day = |i: i64| NaiveDate::from_ymd_opt(2026, 9, 1).unwrap() + chrono::Duration::days(i);
+        let bar = |i: i64, close: f64| PriceBar {
+            symbol: "X.NS".into(),
+            date: day(i),
+            open: close,
+            high: close,
+            low: close,
+            close,
+            adj_close: Some(close),
+            volume: 1,
+            source: "yahoo".into(),
+        };
+        let exchange: Vec<(NaiveDate, f64)> = (0..30).map(|i| (day(i), 1000.0)).collect();
+        // Within one tick and 0.1% is the same close; ₹2 off at ₹1,000 is a mismatch.
+        let mut vendor: Vec<PriceBar> = (0..30).map(|i| bar(i, 1000.4)).collect();
+        vendor[25].close = 1002.0;
+        let c = cross_check(&vendor, &exchange, &[]);
+        assert_eq!((c.compared, c.skipped), (CROSS_CHECK_SESSIONS, 0));
+        assert_eq!(c.mismatches.len(), 1);
+        assert_eq!(c.mismatches[0].date, day(25));
+        // A 1:2 split on day 20: the vendor halves every earlier close, NSE's file doesn't.
+        let split: Vec<PriceBar> = (0..30)
+            .map(|i| bar(i, if i < 20 { 500.0 } else { 1000.0 }))
+            .collect();
+        let c = cross_check(&split, &exchange, &[day(20)]);
+        assert!(c.mismatches.is_empty(), "{:?}", c.mismatches);
+        assert_eq!(c.compared + c.skipped, CROSS_CHECK_SESSIONS);
+        assert_eq!(
+            c.compared, 6,
+            "days 24-29: after the split and more than 3 days from it"
+        );
     }
 }

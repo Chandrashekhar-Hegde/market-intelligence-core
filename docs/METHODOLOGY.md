@@ -995,3 +995,21 @@ says about each method, and why we adopt or reject it, is in [RESEARCH.md](RESEA
 2,000 simulated futures ended above today's price". The owner found natural frequencies ("58 in
 100") unclear on 30 Nov 2026, so tests in `gm-domain` and the app now reject them in any
 user-facing string.
+
+## Yahoo against NSE's own closes, and NSE as the fallback (#45)
+
+For an NSE listing, `/bars` compares Yahoo's closes over the last 20 sessions with NSE's own
+daily file (the exchange store; `quality::cross_check`).
+- **What is compared:** Yahoo's split-adjusted `close` (not the dividend-adjusted close) with
+  NSE's unadjusted close.
+- **Tolerance:** the larger of one tick (₹0.05) and 0.1%.
+- **Left out:** sessions within 3 days of a corporate action, and every session before an action
+  inside the window, because Yahoo adjusts the history before a split and NSE's file doesn't.
+- **Result:** in `nse_cross_check`, with a quality warning naming each mismatch.
+
+When Yahoo fails, an NSE listing's bars for up to 3 months come from NSE's files, marked
+`source: "nse_bhavcopy"` with a note.
+- **Close only:** open, high and low are set to the close. The store keeps closes; the full file's
+  open, high and low arrive with the warnings work.
+- **Up to 3 months only:** longer ranges need the vendor's split adjustments, so they return
+  Yahoo's error.
