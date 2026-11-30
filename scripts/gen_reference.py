@@ -282,6 +282,43 @@ def portfolio_reference():
             "risk_share": (w * sw / var_p).tolist(), "shrinkage": float(shrinkage),
             "first_factor_share": float(eig[0] / eig.sum())}
 
+def event_study_reference():
+    """Market-model event study (MacKinlay 1997) on Apple against the S&P 500 at fixed event
+    indices: alpha and beta on [-250, -30], CAR per window with Var = 1'sigma2(I + X*(X'X)^-1X*')1,
+    and the cross-sectional t over the events."""
+    a, b = load("aapl"), load("gspc")
+    df = pd.concat([a, b], axis=1, join="inner").dropna()
+    rets = np.log(df).diff().dropna()
+    s, m = rets.iloc[:, 0].to_numpy(), rets.iloc[:, 1].to_numpy()
+    events, windows = [400, 700, 1000], [(-1, 1), (0, 5), (0, 20)]
+    out = {"events": events, "windows": windows, "n_returns": len(s), "per_event": []}
+    cars = {w: [] for w in windows}
+    for e in events:
+        est = slice(e - 250, e - 30 + 1)
+        X = np.column_stack([np.ones(est.stop - est.start), m[est]])
+        fit = OLS(s[est], X).fit()
+        sigma2 = fit.ssr / (len(X) - 2)
+        xtx_inv = np.linalg.inv(X.T @ X)
+        row = {"event": e, "alpha": fit.params[0], "beta": fit.params[1], "alpha_se": fit.bse[0],
+               "beta_se": fit.bse[1], "sigma2": sigma2, "cars": []}
+        for (lo, hi) in windows:
+            idx = np.arange(e + lo, e + hi + 1)
+            Xs = np.column_stack([np.ones(len(idx)), m[idx]])
+            ar = s[idx] - Xs @ fit.params
+            V = sigma2 * (np.eye(len(idx)) + Xs @ xtx_inv @ Xs.T)
+            car, se = ar.sum(), np.sqrt(np.ones(len(idx)) @ V @ np.ones(len(idx)))
+            row["cars"].append({"from": lo, "to": hi, "car": car, "se": se, "t": car / se,
+                                "p": 2 * stats.norm.sf(abs(car / se))})
+            cars[(lo, hi)].append(car)
+        out["per_event"].append(row)
+    out["cross_section"] = []
+    for (lo, hi), c in cars.items():
+        c = np.array(c)
+        t = c.mean() / (c.std(ddof=1) / np.sqrt(len(c)))
+        out["cross_section"].append({"from": lo, "to": hi, "mean": c.mean(), "t": t,
+                                     "p": 2 * stats.t.sf(abs(t), len(c) - 1)})
+    return out
+
 
 def main():
     ref = {name: reference(name) for name in ("aapl", "gspc", "nsei")}
@@ -289,6 +326,8 @@ def main():
     ref["compare_aapl_gspc_nsei"] = compare_reference(["aapl", "gspc", "nsei"])
     ref["signals_aapl"] = signals_reference()
     ref["portfolio_aapl_gspc_nsei"] = portfolio_reference()
+
+    ref["event_study_aapl_gspc"] = event_study_reference()
     xs = np.array([1.0, 2, 3, 4, 5])
     y = 2 + 3 * xs + np.array([0.1, -0.1, 0, 0.1, -0.1])
     small = OLS(y, np.column_stack([np.ones(5), xs])).fit()
