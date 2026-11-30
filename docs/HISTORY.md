@@ -379,6 +379,13 @@ The owner asked for news as it breaks ("even a second counts") with Gemini readi
 - **Company news:** a company's NSE filings appear in its own news list.
 - **Kept on screen:** a failed refresh keeps what was showing.
 
+## 30 Nov: event studies use a real market model (#64)
+
+`abnormal_return` was the stock's move minus the index's, with a missing index counted as 0, so
+the whole move counted as abnormal. Now the market model fits α and β on the year before the
+event, gives CARs with t-statistics that include the estimation error, and treats a missing
+market return as an error. It matches statsmodels to 1e-9.
+
 ## 30 Nov: percentages, formulas and the research behind them
 
 The owner asked what "61 in 100" means, where the formulas and references are, and which recent
