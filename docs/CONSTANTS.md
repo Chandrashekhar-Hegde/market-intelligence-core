@@ -212,6 +212,8 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MOVERS` (`exchange.rs`) | 10 | Product | Listings in each home-page list (rose most, fell most, most traded) |
 | Home cards (`home.rs` `CARDS`), `RECENT` (`settings.rs`), `HEADLINES` | NIFTY 50, Sensex, Bank Nifty, USD/INR, Gold BeES, Bitcoin, S&P 500; 8; 5 | Product | What an Indian investor checks first; instruments and headlines kept on the home |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |
+| `PACE` (`llm.rs`) | 3 min | Fitted (quota) | At most 480 background batches a day, within two free Gemini keys' ~500 a day each. A 5 s pace spent both keys by 12:09 IST on 30 Nov 2026 |
+| `MIN_SPLIT` (`llm.rs`) | 4 headlines | Judgement | A miscounted reply is split down to this, then left to the built-in reader, so one awkward headline costs a few calls |
 | Fixed-deposit default | 7% | Market fact | `DEPOSIT_RATE` (the `/analyze` default for `fd`): a typical big-bank 1–3 year FD (Nov 2026) |
 | LRS limit, TCS | $250,000 a year; 20% above ₹10 lakh (from 1 Apr 2026) | Market fact | Today page; from secondary sources (Business Today, INDmoney), check the latest notification |
 | Long-run tiers | 80, 60, 45% | Judgement | Wording of the long-run answer: 80 is the owner's bar for a firm statement |
