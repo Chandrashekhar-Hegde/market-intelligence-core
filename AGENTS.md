@@ -273,4 +273,5 @@ Snapshot (2026-11-30):
   - no accounts and no Postgres;
   - Gemini stays;
   - Yahoo for fundamentals.
-- **Next:** #164 NSE-hours checks, #173 constants, #86→#88 fundamentals, then #176.
+- **0.15 (30 Nov):** live Explore, short-range live charts in five styles, Moneycontrol back, Gemini paced by its keys, Compare fixed; #164's NSE-hours checks done.
+- **Next:** #173 constants, #86→#88 fundamentals, then #176.
