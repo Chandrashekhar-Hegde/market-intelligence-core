@@ -54,7 +54,12 @@ pub struct CompareView {
     /// A new comparison is on its way: the old one stays on screen, dimmed, so the page
     /// doesn't collapse and jump.
     loading: bool,
+    /// What the status line says about the last add (looking it up, or why it failed); an add
+    /// never replaces the comparison on screen.
+    note: Option<(String, bool)>,
     _task: Option<Task<()>>,
+    /// Looking up a name to add: its own task, so a comparison reload never cancels it.
+    _add_task: Option<Task<()>>,
 }
 
 /// "move closely together" and the like, from a correlation.
@@ -101,7 +106,12 @@ impl CompareView {
             window,
             |this, state, event: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = event {
-                    let text = state.read(cx).value().to_string();
+                    // The browser can deliver one Enter twice; the second finds the box already
+                    // cleared, and must not replace (and so cancel) the first's lookup.
+                    let text = state.read(cx).value().trim().to_string();
+                    if text.is_empty() {
+                        return;
+                    }
                     state.update(cx, |s, cx| s.set_value("", window, cx));
                     this.add(text, cx);
                 }
@@ -121,6 +131,8 @@ impl CompareView {
             hover: None,
             window: None,
             loading: false,
+            note: None,
+            _add_task: None,
             drag: None,
             bounds: Rc::default(),
             _task: None,
@@ -131,20 +143,25 @@ impl CompareView {
 
     fn add(&mut self, text: String, cx: &mut Context<Self>) {
         if self.symbols.len() >= MAX {
-            return;
+            self.note = Some((format!("Up to {MAX} instruments: remove one first."), true));
+            return cx.notify();
         }
-        self._task = Some(cx.spawn(async move |this, cx| {
+        self.note = Some((format!("Looking up “{text}”…"), false));
+        cx.notify();
+        self._add_task = Some(cx.spawn(async move |this, cx| {
             let found = api::resolve(&text).await;
-            this.update(cx, |v, cx| match found {
-                Ok(s) if !v.symbols.contains(&s) => {
-                    v.symbols.push(s);
-                    v.load(cx);
+            this.update(cx, |v, cx| {
+                match found {
+                    Ok(s) if !v.symbols.contains(&s) => {
+                        v.note = None;
+                        v.symbols.push(s);
+                        v.load(cx);
+                    }
+                    Ok(s) => v.note = Some((format!("{s} is already compared."), false)),
+                    // Said in the status line; the comparison on screen stays.
+                    Err(e) => v.note = Some((e, true)),
                 }
-                Ok(_) => {}
-                Err(e) => {
-                    v.data = Some(Err(e));
-                    cx.notify();
-                }
+                cx.notify();
             })
             .ok();
         }));
@@ -152,6 +169,7 @@ impl CompareView {
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.window = None;
+        self.note = None;
         cx.notify();
         if self.symbols.len() < 2 {
             self.data = None;
@@ -168,7 +186,12 @@ impl CompareView {
                     let apart = c.notes.iter().any(|n| n.contains("different times"));
                     v.matrix = if apart { Matrix::Weekly } else { Matrix::Daily };
                 }
-                v.data = Some(result);
+                // A failed reload keeps the comparison on screen and says why.
+                match result {
+                    Ok(c) => v.data = Some(Ok(c)),
+                    Err(e) if matches!(v.data, Some(Ok(_))) => v.note = Some((e, true)),
+                    Err(e) => v.data = Some(Err(e)),
+                }
                 v.loading = false;
                 cx.notify();
             })
@@ -280,10 +303,13 @@ impl Render for CompareView {
                     .h(tokens::STATUS_H)
                     .text_sm()
                     .text_color(muted)
-                    .child(if self.loading && self.data.is_some() {
-                        format!("Aligning {} price histories…", self.symbols.len())
-                    } else {
-                        String::new()
+                    .when_some(self.note.as_ref().filter(|(_, bad)| *bad), |d, _| {
+                        d.text_color(danger)
+                    })
+                    .child(match (&self.note, self.loading && self.data.is_some()) {
+                        (Some((n, _)), _) => n.clone(),
+                        (None, true) => format!("Aligning {} price histories…", self.symbols.len()),
+                        (None, false) => String::new(),
                     }),
             );
         let page = v_flex().w_full().gap_4().child(head);
@@ -857,5 +883,90 @@ mod tests {
         assert!((mix - 0.2 / 2f64.sqrt()).abs() < 1e-12);
         assert!(cut > 0.29 && cut < 0.3);
         assert!(equal_mix(&[vec![0.04]]).is_none());
+    }
+
+    /// A comparison built by the real (pure) code from two synthetic price series.
+    fn compared() -> api::Compared {
+        use chrono::NaiveDate;
+        let day = |i: i64| NaiveDate::from_ymd_opt(2025, 1, 1).unwrap() + chrono::Duration::days(i);
+        let series = |drift: f64| -> Vec<(NaiveDate, f64)> {
+            (0..300)
+                .map(|i| {
+                    (
+                        day(i),
+                        100.0
+                            * (1.0 + drift).powi(i as i32)
+                            * (1.0 + 0.01 * ((i * 7 % 5) as f64 - 2.0)),
+                    )
+                })
+                .collect()
+        };
+        api::Compared {
+            comparison: gm_domain::analysis::multi::compare(&[
+                ("A.NS".into(), series(0.001)),
+                ("B.NS".into(), series(0.0005)),
+            ])
+            .unwrap(),
+            names: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    /// The browser delivered one Enter twice: the second, finding the box cleared, cancelled the
+    /// first's lookup and put "Type a name or symbol." in place of the whole comparison (30 Nov).
+    #[gpui_kit::test]
+    async fn a_doubled_enter_still_adds_and_never_wipes_the_comparison(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::component::input::InputEvent;
+        use gpui_kit::{AppContext as _, Bounds, Point, WindowBounds, WindowOptions, px, size};
+        cx.update(gpui_kit::init);
+        let (window, view) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1200.), px(800.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| CompareView::new(window, cx))
+            })
+            .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.symbols = vec!["A.NS".into(), "B.NS".into()];
+                v.data = Some(Ok(compared()));
+                v.loading = false;
+                cx.notify();
+            });
+            let add = view.read(cx).add.clone();
+            add.update(cx, |s, cx| s.set_value("INFY.NS", window, cx));
+            for _ in 0..2 {
+                add.update(cx, |_, cx| {
+                    cx.emit(InputEvent::PressEnter {
+                        secondary: false,
+                        shift: false,
+                    })
+                });
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let v = view.read(cx);
+            assert_eq!(
+                v.symbols,
+                ["A.NS", "B.NS", "INFY.NS"],
+                "the first Enter's add went through"
+            );
+            // The reload fails here (no server): the comparison stays and the line says why.
+            assert!(
+                matches!(v.data, Some(Ok(_))),
+                "the comparison on screen is kept"
+            );
+            assert!(v.note.as_ref().is_some_and(|(_, bad)| *bad), "{:?}", v.note);
+        });
     }
 }

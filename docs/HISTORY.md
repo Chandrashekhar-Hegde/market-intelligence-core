@@ -524,6 +524,19 @@ The owner: Explore's prices didn't move, nothing refreshed, and there were no 1-
 - **Refresh:** the list itself is fetched again every 5 minutes, quietly.
 - **Checked live:** ten NSE stocks all had ticks 2–3 s old within 4 s of the first request.
 
+## 30 Nov (session): Compare adds again
+
+The owner: "The compare feature is broken."
+- **What broke:** in the browser one Enter reached the add box twice. The first cleared the box
+  and started the lookup; the second found it empty, cancelled that lookup and replaced the whole
+  comparison with "Type a name or symbol." So adding by name never worked, and the chart vanished.
+- **Also:** a failed reload (a bad symbol, a range Yahoo refused) wiped the comparison on screen.
+- **Fix:** an empty Enter does nothing; the lookup runs in its own task; "Looking up …", a
+  duplicate, or a failed lookup shows in the status line; a failed reload keeps the last
+  comparison and says why.
+- **Test:** `a_doubled_enter_still_adds_and_never_wipes_the_comparison` emits Enter twice and
+  checks the symbol is added and the comparison stays.
+
 ## 30 Nov (evening): Moneycontrol back; Gemini paced by its keys
 
 - **Moneycontrol:** its own feed blocks automated readers, so its stories now come through a
