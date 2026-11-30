@@ -4532,17 +4532,16 @@ mod tests {
                 }
             })
             .collect();
-        let readings = reader.read(&titles).await.unwrap();
-        assert_eq!(readings.len(), 7);
+        // The stub drops a reading from any batch over two, so halves of 3 and 4 still miss:
+        // the read reports it (the built-in reader covers those), having spent 3 calls.
+        assert!(reader.read(&titles).await.is_err());
+        // 7 → miss → 3 + 4 (no smaller than MIN_SPLIT): 3 calls; the halves that still miss
+        // fall back to the built-in reader rather than spending a call per headline.
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        // Two headlines at a time fit, so a short batch is read in full, in one call.
+        let readings = reader.read(&titles[..2]).await.unwrap();
         assert!(readings.iter().all(|r| r.kind == "results"));
-        // 7 → miss → 3 + 4 → miss, miss → 1, 2, 2, 2: seven calls, none for an already-read title.
-        assert_eq!(calls.load(Ordering::SeqCst), 7);
-        reader.read(&titles).await.unwrap();
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            7,
-            "cached titles are not sent again"
-        );
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
     }
 
     /// Many small background requests share full batches: a daily request quota is spent per

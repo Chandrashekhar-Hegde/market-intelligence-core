@@ -336,6 +336,7 @@ impl LlmReader {
     pub async fn read(&self, titles: &[String]) -> Result<Vec<Reading>, ProviderError> {
         let missing = missing(titles, &self.cache);
         let mut work: Vec<&[String]> = missing.chunks(BATCH).rev().collect();
+        let mut skipped = None;
         while let Some(chunk) = work.pop() {
             let content = self.chat(PROMPT, chunk).await?;
             match parse_reply(&content, chunk.len(), &self.config.model) {
@@ -345,9 +346,19 @@ impl LlmReader {
                         cache.insert(title, reading);
                     }
                 }
-                Err(e) if chunk.len() > 1 && miscounted(&e) => split(chunk, &mut work),
+                Err(e) if miscounted(&e) => {
+                    if chunk.len() > MIN_SPLIT {
+                        split(chunk, &mut work);
+                    } else {
+                        // Left to the built-in reader; the other chunks are still read.
+                        skipped = Some(e);
+                    }
+                }
                 Err(e) => return Err(e),
             }
+        }
+        if let Some(e) = skipped {
+            return Err(e);
         }
         collect(titles, &self.cache)
     }
@@ -359,6 +370,7 @@ impl LlmReader {
     ) -> Result<Vec<MarketReading>, ProviderError> {
         let missing = missing(titles, &self.market_cache);
         let mut work: Vec<&[String]> = missing.chunks(BATCH).rev().collect();
+        let mut skipped = None;
         while let Some(chunk) = work.pop() {
             let content = self.chat(MARKET_PROMPT, chunk).await?;
             match parse_market_reply(&content, chunk.len()) {
@@ -368,9 +380,19 @@ impl LlmReader {
                         cache.insert(title, reading);
                     }
                 }
-                Err(e) if chunk.len() > 1 && miscounted(&e) => split(chunk, &mut work),
+                Err(e) if miscounted(&e) => {
+                    if chunk.len() > MIN_SPLIT {
+                        split(chunk, &mut work);
+                    } else {
+                        // Left to the built-in reader; the other chunks are still read.
+                        skipped = Some(e);
+                    }
+                }
                 Err(e) => return Err(e),
             }
+        }
+        if let Some(e) = skipped {
+            return Err(e);
         }
         collect(titles, &self.market_cache)
     }
@@ -389,8 +411,15 @@ fn split<'a>(chunk: &'a [String], work: &mut Vec<&'a [String]>) {
     work.push(a);
 }
 
-/// Background requests go out at most this often by default: free tiers allow ~15 a minute.
-pub const PACE: Duration = Duration::from_secs(5);
+/// Background batches go out at most this often: at most 480 a day (25 headlines each), within
+/// two free keys' daily quota (about 500 each). On 30 Nov 2026 a 5-second pace with the
+/// minute-by-minute desk spent both keys by 12:09 IST, leaving the afternoon to the built-in
+/// reader. New headlines show at once with the built-in reading and get the model's within a
+/// few minutes.
+pub const PACE: Duration = Duration::from_secs(180);
+/// A miscounted reply is split no further than this many headlines, so one awkward headline
+/// costs a few calls, not a call per headline.
+const MIN_SPLIT: usize = 4;
 
 impl LlmReader {
     /// What the model has already read, without asking it anything.
