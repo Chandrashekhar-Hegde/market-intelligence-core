@@ -368,7 +368,11 @@ mod tests {
         apply_ticks(&mut items, &ticks);
         assert_eq!(items[0].last_price, Some(1386.1));
         assert_eq!(items[0].change_pct, Some(0.54));
-        assert_eq!(items[0].action, Some(Action::Trim), "the call is not touched");
+        assert_eq!(
+            items[0].action,
+            Some(Action::Trim),
+            "the call is not touched"
+        );
         assert_eq!(items[1].last_price, Some(3100.0), "no tick, no change");
     }
 }

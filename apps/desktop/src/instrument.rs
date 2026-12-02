@@ -1273,11 +1273,23 @@ mod tests {
         };
         let shown = "RELIANCE.NS";
         assert_eq!(poll_wait(&None, shown), LIVE_POLL);
-        assert_eq!(poll_wait(&Some((shown.into(), quote(true))), shown), LIVE_POLL);
-        assert_eq!(poll_wait(&Some((shown.into(), quote(false))), shown), CLOSED_POLL);
+        assert_eq!(
+            poll_wait(&Some((shown.into(), quote(true))), shown),
+            LIVE_POLL
+        );
+        assert_eq!(
+            poll_wait(&Some((shown.into(), quote(false))), shown),
+            CLOSED_POLL
+        );
         // A closed quote for the symbol shown before doesn't slow down the new one.
-        assert_eq!(poll_wait(&Some(("TCS.NS".into(), quote(false))), shown), LIVE_POLL);
-        assert!(CLOSED_POLL.as_secs() <= 30, "wakes within half a minute of the open");
+        assert_eq!(
+            poll_wait(&Some(("TCS.NS".into(), quote(false))), shown),
+            LIVE_POLL
+        );
+        assert!(
+            CLOSED_POLL.as_secs() <= 30,
+            "wakes within half a minute of the open"
+        );
     }
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
