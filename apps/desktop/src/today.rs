@@ -17,7 +17,16 @@ pub struct TodayView {
     /// Set while the screen shows the last copy from disk: its time.
     stale: Option<String>,
     _tasks: [Task<()>; 2],
+    _reload: Option<Task<()>>,
+    _poll: Task<()>,
 }
+
+/// The rows' prices are refreshed from the live stream this often (as on Explore).
+const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+/// The whole list (calls, chances, headlines) is fetched again every this many polls (5 minutes).
+const RELOAD_POLLS: usize = 150;
+/// `/live` answers at most this many symbols per request.
+const LIVE_BATCH: usize = 50;
 
 impl EventEmitter<Open> for TodayView {}
 
@@ -36,7 +45,54 @@ impl TodayView {
         let cached_items = api::from_disk(api::today);
         let cached_brief = api::from_disk(api::brief);
         let stale = cached_items.as_ref().map(|(_, at)| at.clone());
-        let task = cx.spawn(async move |this, cx| {
+        let task = Self::fetch_list(cx);
+        let brief = cx.spawn(async move |this, cx| {
+            let brief = api::brief().await;
+            this.update(cx, |v, cx| {
+                if brief.is_ok() || v.brief.is_none() {
+                    v.brief = Some(brief);
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        Self {
+            items: cached_items.map(|(i, _)| Ok(i)),
+            brief: cached_brief.map(|(b, _)| Ok(b)),
+            stale,
+            _tasks: [task, brief],
+            _reload: None,
+            _poll: cx.spawn(async move |this, cx| {
+                let mut polls = 0usize;
+                loop {
+                    cx.background_executor().timer(LIVE_POLL).await;
+                    polls += 1;
+                    let Ok(symbols) = this.update(cx, |v, cx| {
+                        if polls.is_multiple_of(RELOAD_POLLS) {
+                            v._reload = Some(Self::fetch_list(cx));
+                        }
+                        v.symbols()
+                    }) else {
+                        break;
+                    };
+                    for batch in symbols.chunks(LIVE_BATCH) {
+                        if let Ok(ticks) = api::live(batch).await
+                            && !ticks.is_empty()
+                        {
+                            let _ = this.update(cx, |v, cx| {
+                                v.apply(&ticks);
+                                cx.notify();
+                            });
+                        }
+                    }
+                }
+            }),
+        }
+    }
+
+    /// Fetches the list; the rows on screen stay until it arrives (an error keeps them).
+    fn fetch_list(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             let items = api::today().await;
             this.update(cx, |v, cx| {
                 match items {
@@ -55,22 +111,34 @@ impl TodayView {
                 cx.notify();
             })
             .ok();
-        });
-        let brief = cx.spawn(async move |this, cx| {
-            let brief = api::brief().await;
-            this.update(cx, |v, cx| {
-                if brief.is_ok() || v.brief.is_none() {
-                    v.brief = Some(brief);
-                }
-                cx.notify();
-            })
-            .ok();
-        });
-        Self {
-            items: cached_items.map(|(i, _)| Ok(i)),
-            brief: cached_brief.map(|(b, _)| Ok(b)),
-            stale,
-            _tasks: [task, brief],
+        })
+    }
+
+    /// The symbols in the list that loaded.
+    fn symbols(&self) -> Vec<String> {
+        match &self.items {
+            Some(Ok(items)) => items
+                .iter()
+                .filter(|i| i.error.is_none())
+                .map(|i| i.symbol.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Live trades move each row's price and day change; the calls stay as they are.
+    fn apply(&mut self, ticks: &std::collections::HashMap<String, api::Tick>) {
+        if let Some(Ok(items)) = &mut self.items {
+            apply_ticks(items, ticks);
+        }
+    }
+}
+
+fn apply_ticks(items: &mut [api::TodayItem], ticks: &std::collections::HashMap<String, api::Tick>) {
+    for item in items {
+        if let Some(t) = ticks.get(&item.symbol) {
+            item.last_price = Some(t.price);
+            item.change_pct = Some(t.change_pct);
         }
     }
 }
@@ -274,5 +342,37 @@ impl Render for TodayView {
             }
         }
         list
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_trades_move_the_rows_and_leave_the_calls_alone() {
+        let mut items: Vec<api::TodayItem> = serde_json::from_value(serde_json::json!([
+            {"symbol": "RELIANCE.NS", "group": "NIFTY 50", "last_price": 1380.0,
+             "change_pct": 0.1, "action": "trim"},
+            {"symbol": "TCS.NS", "group": "NIFTY 50", "last_price": 3100.0, "change_pct": -0.2},
+        ]))
+        .unwrap();
+        let ticks = std::collections::HashMap::from([(
+            "RELIANCE.NS".to_string(),
+            api::Tick {
+                price: 1386.1,
+                change_pct: 0.54,
+                at: "2026-12-03T04:00:00Z".into(),
+            },
+        )]);
+        apply_ticks(&mut items, &ticks);
+        assert_eq!(items[0].last_price, Some(1386.1));
+        assert_eq!(items[0].change_pct, Some(0.54));
+        assert_eq!(
+            items[0].action,
+            Some(Action::Trim),
+            "the call is not touched"
+        );
+        assert_eq!(items[1].last_price, Some(3100.0), "no tick, no change");
     }
 }

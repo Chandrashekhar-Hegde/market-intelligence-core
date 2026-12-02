@@ -544,3 +544,17 @@ The owner: "The compare feature is broken."
   desk's mix.
 - **Gemini's pace** follows the number of keys in `GM_LLM_API_KEY`: 240 background batches a
   day per key, so 3 minutes apart with two keys and 2 minutes with the owner's third.
+
+## 3 Dec (session): prices that keep moving; the Mac app in one command
+
+- **Why prices froze.** The Instrument screen stopped asking for prices for good once a quote
+  said the market was closed, so anything opened before 09:15 IST, or left open overnight, never
+  moved again until another symbol was chosen; the chart and the futures froze with it. It now
+  asks every 30 s while closed and every 2 s while open. Today loaded once and never refreshed:
+  its rows now take live prices every 2 s (`/live`, as Explore does) and the list reloads every
+  5 minutes, keeping the old rows on screen meanwhile. Production's Yahoo stream itself was
+  healthy (two resets in three days, each retried in 1–2 s).
+- **`make app`** runs the Mac app against production (token from `GM_ACCESS_TOKEN` or Railway,
+  never printed; a plain message if neither is there); `make app-local` against a local API;
+  `make app-bundle` builds it once. The README now opens with it.
+- **Gemini:** a third key, from a third Google project (each project has its own daily quota).

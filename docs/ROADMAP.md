@@ -51,17 +51,24 @@ Item states (GitHub labels):
 
 | Order | Issue | Goal | State | Blocked by |
 |---|---|---|---|---|
-| 1 | [#173](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/173) | Constants register for `gm-api` and UI tokens | `agent-ready` | — |
-| 2 | [#86](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/86) → [#87](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/87) → [#88](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/88) | Fundamentals (Yahoo time series, decided in #85) → quality metrics → Monte Carlo DCF | `agent-ready` | — |
-| 3 | [#176](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/176) | 0.16 investor-formula scores (Buffett, Piotroski, Greenblatt, …) | `blocked` | #86 |
-| 4 | [#71](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/71) | Replace chrono (RUSTSEC advisory) | `agent-ready` | — |
-| 5 | [#9](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/9) | Operations status panel: provider health, cache, stream | `agent-ready` | — |
-| 6 | [#94](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/94) | Link each panel to its How it works section (good first issue) | `agent-ready` | — |
-| 7 | [#92](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/92) | Sizing and rebalancing ranges | `agent-ready` | — |
-| 9 | [#84](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/84) | Link events (NSE filings, headlines) to instruments | `agent-ready` | — |
-| 10 | [#13](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/13) | Event markers and CAR chart (the market model is in, #64) | `blocked` | #84 |
-| 11 | [#82](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/82) | SEC EDGAR filings | `agent-ready` | — |
-| 12 | [#93](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/93) | Saved portfolios (locally, since accounts aren't planned) | `agent-ready` | — |
+| 1 | [#226](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/226) | 0.16 live prices keep moving; Today live; `make app` | in progress | — |
+| 2 | [#227](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/227) | 0.16 verify the analysis runs (`audit_live`) and the ops panel (pulls #9 forward) | `agent-ready` | — |
+| 3 | [#228](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/228) | 0.16 wording people can read (WRITING.md, Gemini explainer, wording test) | `agent-ready` | — |
+| 4 | [#229](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/229) | 0.16 study the 5-Star setup on every NSE stock | `agent-ready` | — |
+| 5 | [#230](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/230) | 0.16 Setup check on Instrument (size, no-edge odds, Kelly) | `blocked` | #229 (its record line) |
+| 6 | [#231](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/231) | 0.16 Explore 5-Star watch | `blocked` | #229 |
+| 7 | [#232](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/232) | 0.16 CHART-TO-QUANT.md and the AGENTS.md rules | `agent-ready` | — |
+| 8 | [#173](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/173) | Constants register for `gm-api` and UI tokens | `agent-ready` | — |
+| 9 | [#86](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/86) → [#87](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/87) → [#88](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/88) | Fundamentals (Yahoo time series, decided in #85) → quality metrics → Monte Carlo DCF | `agent-ready` | — |
+| 10 | [#176](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/176) | 0.16 investor-formula scores (Buffett, Piotroski, Greenblatt, …) | `blocked` | #86 |
+| 11 | [#71](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/71) | Replace chrono (RUSTSEC advisory) | `agent-ready` | — |
+| 12 | [#9](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/9) | Operations status panel: provider health, cache, stream | `agent-ready` | — |
+| 13 | [#94](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/94) | Link each panel to its How it works section (good first issue) | `agent-ready` | — |
+| 14 | [#92](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/92) | Sizing and rebalancing ranges | `agent-ready` | — |
+| 15 | [#84](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/84) | Link events (NSE filings, headlines) to instruments | `agent-ready` | — |
+| 16 | [#13](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/13) | Event markers and CAR chart (the market model is in, #64) | `blocked` | #84 |
+| 17 | [#82](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/82) | SEC EDGAR filings | `agent-ready` | — |
+| 18 | [#93](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/93) | Saved portfolios (locally, since accounts aren't planned) | `agent-ready` | — |
 
 No P0, P1 or owner-input issue is open once 0.14's PRs land: every owner-input issue was decided
 on 30 Nov ([decisions](plans/decisions-0.14.md)). Not built yet, with the reason: conformal
