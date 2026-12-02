@@ -129,7 +129,9 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 | Smoke production | `BASE_URL=https://gm-api-production-911a7e90.up.railway.app GM_ACCESS_TOKEN=$(railway variable list --service gm-api --json \| jq -r .GM_ACCESS_TOKEN) scripts/smoke_api.sh` |
 | Measure NSE stream lag (09:15–15:30 IST) | `LIVE_STREAM_SYMBOL=RELIANCE.NS cargo test -p gm-integrations -- --ignored live_stream --nocapture` |
 | Backfill news history, then load it into production | `cargo run --release -p gm-api --bin backfill_news -- <dir>`, then `backfill_news read <dir>` (needs `GM_LLM_*`), then `BASE_URL=… GM_ACCESS_TOKEN=… scripts/upload_backfill.sh <dir>` |
-| Desktop app against production | `cd apps/desktop && GM_ACCESS_TOKEN=$(railway variable list --service gm-api --json \| jq -r .GM_ACCESS_TOKEN) cargo run --release` (`GM_API_URL` for a local API) |
+| Run the Mac app against production | `make app` (token from `GM_ACCESS_TOKEN` or Railway; never printed) |
+| Run the Mac app against a local API | `make app-local` (starts the API, no token) |
+| Build the Mac app once, start it instantly later | `make app-bundle`, then `apps/desktop/target/release/gm-desktop` |
 | Build the app for the browser | `scripts/build_web.sh <dir>` and `WEB_ASSETS_DIR=<dir> cargo run -p gm-api`; open `http://127.0.0.1:8000/` |
 | Desktop screenshot (no screen-recording permission needed) | `cargo run --release --features screenshot` with `GM_DESKTOP_SCREEN=today\|instrument\|news`, `GM_DESKTOP_SYMBOL`, `GM_DESKTOP_SCREENSHOT=out.png` |
 | Regenerate analysis references | `uv venv .refenv && VIRTUAL_ENV=.refenv uv pip install numpy scipy statsmodels arch pandas && .refenv/bin/python scripts/gen_reference.py` |
@@ -274,4 +276,5 @@ Snapshot (2026-11-30):
   - Gemini stays;
   - Yahoo for fundamentals.
 - **0.15 (30 Nov):** live Explore, short-range live charts in five styles, Moneycontrol back, Gemini paced by its keys, Compare fixed; #164's NSE-hours checks done.
-- **Next:** #173 constants, #86→#88 fundamentals, then #176.
+- **0.16 (3 Dec, [plan](docs/plans/phase-0.16.md)):** live prices keep moving (#226), `make app`; then verify the analysis (#227), plain wording (#228), the partner's "5-Star Setup" tested on NSE and explained as maths (#229–#232).
+- **Next after 0.16:** #173 constants, #86→#88 fundamentals, then #176.
