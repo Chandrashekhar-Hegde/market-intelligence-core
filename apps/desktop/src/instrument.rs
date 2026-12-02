@@ -1029,7 +1029,8 @@ impl Render for InstrumentView {
                     .child(
                         h_flex()
                             .mt_4()
-                            .gap_3()
+                            .gap_x_3()
+                            .flex_wrap()
                             .items_baseline()
                             .child(
                                 div()
