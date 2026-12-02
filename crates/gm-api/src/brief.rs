@@ -272,7 +272,7 @@ pub fn numbers_traceable(sections: &[Section], facts_text: &str) -> bool {
 }
 
 /// Runs of digits, with a decimal point or thousands comma between digits ("27,000", "1.6").
-fn numbers(text: &str) -> Vec<String> {
+pub(crate) fn numbers(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;

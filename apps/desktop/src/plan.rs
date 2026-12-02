@@ -267,7 +267,7 @@ impl Render for PlanView {
             .w_full()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Plan"))
             .child(div().w_full().text_sm().text_color(muted).child(
-                "Say how much, for how long, the most you can stand to lose and, if you like, how much you want to make. Each real choice is played out 10,000 times on the past two years' days (all holdings on the same days, so they move together as they did), in whole units, after every charge. Nothing here forecasts direction: every holding is given the market's long-run growth.",
+                "Say how much, for how long, the most you can stand to lose and, if you like, how much you want to make. Each choice is played out 10,000 times on real days from the past two years, all holdings on the same days so they move together as they did, in whole units, after every charge. Nothing here forecasts direction: every holding gets the market's long-run growth.",
             ));
         let periods = h_flex()
             .gap_1()

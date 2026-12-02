@@ -99,6 +99,7 @@ impl Default for ApiConfig {
 mod boards;
 mod brief;
 mod exchange;
+mod explain;
 mod funds;
 pub mod plan;
 mod portfolio;
@@ -129,6 +130,8 @@ struct AppState {
     news_weights: Arc<std::sync::RwLock<Option<gm_domain::analysis::news_reader::FittedWeights>>>,
     today: today::Cache,
     brief: brief::Cache,
+    /// Gemini's plain-words explanations, per section and facts (`explain`).
+    explained: explain::Cache,
     /// Every NSE listing's last two years and the screen built on them.
     exchange: exchange::Shared,
     /// Today's warnings across NSE and the study behind them (`exchange::compute_warnings`).
@@ -389,6 +392,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         rule_priors: Arc::default(),
         today: Arc::default(),
         brief: Arc::default(),
+        explained: Arc::default(),
         exchange: Arc::default(),
         markets: Arc::default(),
         warnings: Arc::default(),
@@ -552,6 +556,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/quote", get(quote))
         .route("/api/v1/live", get(live))
         .route("/api/v1/health/detail", get(health_detail))
+        .route("/api/v1/explain", post(explain::explain))
         .route("/api/v1/intraday", get(intraday))
         .route("/api/v1/news", get(news))
         .route("/api/v1/desk", get(desk))
@@ -3535,6 +3540,12 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/explain": {
+                "post": {
+                    "summary": "Plain words for one part of a screen, worded by the configured model from the facts given; every number must come from the facts, else text is null and the app keeps its own wording",
+                    "responses": { "200": { "description": "{text (or null), writer, note}" }, "400": { "description": "Facts over 8,000 bytes" } }
+                }
+            },
             "/api/v1/health/detail": {
                 "get": {
                     "summary": "Is it working? When each source last delivered (live stream, Today analysis, brief, NSE files, news recorder, Gemini), in plain words",
@@ -4251,6 +4262,7 @@ mod tests {
             "/api/v1/calibration",
             "/api/v1/today",
             "/api/v1/health/detail",
+            "/api/v1/explain",
         ] {
             assert!(payload["paths"].get(path).is_some(), "{path}");
         }
@@ -5905,6 +5917,28 @@ mod tests {
             !text.contains("EURUSD"),
             "unsubscribed symbols are filtered out"
         );
+    }
+
+    /// With no model the app keeps its own wording; a model that invents a number is ignored;
+    /// oversized facts are refused.
+    #[tokio::test]
+    async fn explanations_fall_back_to_the_apps_own_words() {
+        let ask = serde_json::json!({ "section": "the answer", "facts": { "low": "−₹272" } });
+        let (status, body) =
+            json_request(app().await, "POST", "/api/v1/explain", ask.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            body["text"].is_null() && body["writer"] == "template",
+            "{body}"
+        );
+        // The stub model answers with numbers that aren't in the facts.
+        let (_, body) =
+            json_request(llm_news_app(false).await, "POST", "/api/v1/explain", ask).await;
+        assert!(body["text"].is_null(), "{body}");
+        assert_eq!(body["note"], "the model's wording didn't check out");
+        let big = serde_json::json!({ "section": "x", "facts": "9".repeat(9_000) });
+        let (status, _) = json_request(app().await, "POST", "/api/v1/explain", big).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     /// "Is it working?" names every source and, once a tick has come in, when the stream last

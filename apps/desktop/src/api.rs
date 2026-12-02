@@ -461,6 +461,22 @@ pub fn ago(checked_at: &str, last_ok: Option<&str>) -> String {
     }
 }
 
+/// Gemini's plain words for one part of a screen, from its facts: (text, who worded it), or
+/// None when the app's own wording stands (no model, a number that didn't check out).
+pub async fn explain(section: &str, facts: &Value) -> Result<Option<(String, String)>, String> {
+    let v = post(
+        "/api/v1/explain",
+        &serde_json::json!({ "section": section, "facts": facts }),
+    )
+    .await?;
+    Ok(v["text"].as_str().map(|t| {
+        (
+            t.to_string(),
+            v["writer"].as_str().unwrap_or("the model").to_string(),
+        )
+    }))
+}
+
 /// The morning brief: facts from the app, worded by Gemini when every number checks out.
 pub async fn brief() -> Result<Brief, String> {
     let brief: Brief =

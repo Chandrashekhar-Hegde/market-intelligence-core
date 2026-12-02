@@ -136,7 +136,7 @@ impl Render for MixView {
         let header = v_flex()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Your mix"))
             .child(div().text_sm().text_color(muted).child(
-                "Pick up to 10 holdings and the amount. Each is sized so it adds the same risk, allowing for how they move together, and bought in whole shares. With no proven edge between them, this is the evidence-based default, not a forecast.",
+                "Pick up to 10 holdings and the amount. Each is sized so it adds the same amount of swing, allowing for how they move together, and bought in whole shares. No tested method shows one will beat another, so this is a sensible default, not a forecast.",
             ))
             .child(self.holdings.clone());
         let items = self.buyable();
@@ -252,7 +252,7 @@ impl Render for MixView {
                             .child(div().w(crate::tokens::COL_NUM).text_right().child(format!("{:.0}%", l.weight * 100.0)))
                     }))
                     .child(div().mt_3().child(format!(
-                        "Together they swing about {:.0}% a year, against {:.0}% for the same money in each alone, a cut of {:.0}%. On a bad day (the worst 5% of days) the mix has typically lost about {}.",
+                        "Together they swing about {:.0}% a year, against {:.0}% for the same money in each alone: {:.0}% less. On a bad day (the worst 5% of days) the mix has typically lost about {}.",
                         a.vol_annual * 100.0,
                         a.vol_alone_avg * 100.0,
                         (1.0 - a.vol_annual / a.vol_alone_avg.max(1e-9)) * 100.0,

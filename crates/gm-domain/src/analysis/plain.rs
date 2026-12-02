@@ -195,7 +195,7 @@ pub fn keep_share(report: &AnalysisReport) -> Option<(f64, f64)> {
 
 /// What 10 years of NSE's own prices say about short trades (scripts/research/quant_study.py and
 /// news_next_day.py, 28 Nov 2026). Kept in one place so every short-term answer says the same.
-pub const SHORT_TERM_EVIDENCE: &str = "No tested rule beat trading costs here, from 1 day to 3 months. Across the NIFTY 50 over 10 years, buying at the open and selling at the close lost 0.17% a trade after costs; the best signal (buying stocks that opened lower) paid in 2019-21 but has faded below costs since 2022; and news, read by Gemini or the built-in reader, predicted nothing about the next day.";
+pub const SHORT_TERM_EVIDENCE: &str = "No tested rule beat trading costs here, from 1 day to 3 months. Across the NIFTY 50 over 10 years, buying at the open and selling at the close lost 0.17% a trade after costs. The best signal (buying stocks that opened lower) paid in 2019-21 but has earned less than its costs since 2022. News, read by Gemini or the built-in reader, predicted nothing about the next day.";
 
 /// Above this share of the usual amount, "trim" would be a rounding error: say "keep".
 const KEEP_ABOVE: f64 = 0.95;
@@ -235,7 +235,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
                 question: "Buying for 3+ years".into(),
                 verdict: "Buy the index fund instead".into(),
                 why: format!(
-                    "One company's past growth can't be told apart from its market's ({}), so on its own it adds risk without adding expected return. Built from its own swings, it beat a {fd} FD over 3 years in {}% of futures.",
+                    "One company's past growth can't be told apart from its market's ({}). So on its own it adds risk without adding expected return. Built from its own swings, it beat a {fd} FD over 3 years in {}% of simulated futures.",
                     three.map_or("the index", |t| index_name(&t.drift_from)),
                     (p * 100.0).round()
                 ),
@@ -412,7 +412,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
             "It made little difference here."
         };
         format!(
-            "Holding less when it's jumpier, since {}: worst fall {} instead of {} just holding; {:.1}% a year instead of {:.1}%. {verdict}",
+            "Holding less when it swings more than usual, since {}: the worst fall was {} instead of {} for just holding, and it grew {:.1}% a year instead of {:.1}%. {verdict}",
             tr.first.format("%b %Y"),
             signed_pct(tr.app.worst_fall),
             signed_pct(tr.hold.worst_fall),
@@ -424,7 +424,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
     let vol = report.distribution.vol_annual;
     let drag = (vol > 0.0).then(|| {
         format!(
-            "Its swings ({:.0}% a year) cost about {:.1}% a year of growth: a typical path grows by half its variance less than the average one (Itô's formula), so jumpier holdings need higher average returns just to keep up.",
+            "Its swings ({:.0}% a year) cost about {:.1}% a year of growth: a fall of 10% needs a rise of 11% to get back, so holdings that swing more need higher average returns just to keep up.",
             vol * 100.0,
             super::stochastic_models::volatility_drag(vol) * 100.0
         )
@@ -508,7 +508,7 @@ pub struct Claim {
 /// news_next_day.py, 28 Nov 2026); not per instrument.
 pub const NEWS_EVIDENCE: &str = "On 2,360 past headlines read by Gemini, the next day's move beyond the market was +0.002% after good news and +0.001% after bad news.";
 /// Stochastic models scored against past stretches (scripts/research/stochastic_check.py).
-pub const STOCHASTIC_EVIDENCE: &str = "On the NIFTY 50 (20,000+ walk-forward forecasts a period), Brownian motion, today's-volatility and GARCH stochastic-volatility ranges were all worse than past stretches from 1 day to 3 months; Merton's jump-diffusion matched them at 3 months and held 89% of the time against 85%, so it gives the 3-month range.";
+pub const STOCHASTIC_EVIDENCE: &str = "On the NIFTY 50, over 20,000+ forecasts a period, each made without looking ahead: ranges from a smooth random walk, from today's swings and from a storms-and-calm model were all worse than past stretches from 1 day to 3 months. A model that allows sudden jumps (Merton's jump-diffusion) matched them at 3 months and held 89% of the time against 85%, so it gives the 3-month range.";
 /// One-sided 5% binomial test, Bonferroni-corrected for the five periods (z of 1% one-sided).
 const TOO_NARROW_Z: f64 = 2.326;
 
@@ -602,7 +602,7 @@ pub fn scoreboard(
         out.push(Claim {
             claim: "Its chance of a gain is better than a coin toss.".into(),
             result: format!(
-                "Brier skill against a coin: {} (a real edge needs a significant positive score).",
+                "Its forecasts scored {} against a coin toss (0 means no better; a real edge needs a clearly positive score).",
                 checks
                     .iter()
                     .map(|c| format!("{:+.2}", c.skill_vs_coin))
@@ -623,18 +623,18 @@ pub fn scoreboard(
             .filter(|m| m.verdict.starts_with("Earns its place"))
             .map(|m| {
                 if m.model == "garch_t" {
-                    "GARCH-t"
+                    "The storms-and-calm model (GARCH-t)"
                 } else {
-                    "EWMA"
+                    "The recent-days model (EWMA)"
                 }
             })
             .collect();
         out.push(Claim {
-            claim: "A volatility model forecasts the next day's risk better than simply replaying the past.".into(),
+            claim: "A model of today's swings forecasts the next day's risk better than simply replaying the past.".into(),
             result: if earns.is_empty() {
-                "Neither GARCH-t nor EWMA beat historical simulation with risk limits that held (Diebold-Mariano, Kupiec, Christoffersen).".into()
+                "Neither model of today's swings beat simply replaying the past while keeping its loss limits honest, on days it hadn't seen.".into()
             } else {
-                format!("{} beat historical simulation with risk limits that held.", earns.join(" and "))
+                format!("{} beat simply replaying the past, and its loss limits held, on days it hadn't seen.", earns.join(" and "))
             },
             verdict: if earns.is_empty() { Verdict::NotReal } else { Verdict::Real },
         });
@@ -681,7 +681,7 @@ pub fn scoreboard(
     }
     if let Some(c) = checks.iter().find(|c| c.model == "jump-diffusion") {
         out.push(Claim {
-            claim: "Stochastic calculus (a jump-diffusion) gives a truer 3-month range than past stretches.".into(),
+            claim: "A model that allows sudden jumps (Merton's jump-diffusion) gives a truer 3-month range than past stretches.".into(),
             result: format!("Here its 3-month range held in {} of {} tests. {STOCHASTIC_EVIDENCE}", pct_of(c.range_held), c.n),
             verdict: if held_z(c.range_held, c.n) < -TOO_NARROW_Z { Verdict::NotReal } else { Verdict::Real },
         });
@@ -823,7 +823,7 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
-            let code = text.split("#[cfg(test)]").next().unwrap();
+            let code = text.split("\n#[cfg(test)]").next().unwrap();
             for (i, line) in code.lines().enumerate() {
                 let t = line.trim_start();
                 if t.starts_with("//") {

@@ -256,7 +256,7 @@ impl Render for ExploreView {
         let header = v_flex()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Explore the markets"))
             .child(div().w_full().text_sm().text_color(muted).child(
-                "Pick an exchange. India's NSE is complete (every stock and ETF from NSE's own daily files); elsewhere the main index's members. Nothing here picks winners (no tested method does); the screen keeps you out of what is costly to sell, too new to judge or too jumpy.",
+                "Pick an exchange. For India's NSE every stock and ETF is here (from NSE's own daily files); elsewhere, the main index's members. Nothing here picks winners, because no tested method does. The screen keeps you out of what is costly to sell, too new to judge, or swings too much.",
             ))
             .child(
                 h_flex()

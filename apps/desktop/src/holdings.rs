@@ -205,7 +205,7 @@ impl Render for HoldingsView {
                             .child(col(tokens::COL_NUM_L, format!("{:.0}%", f("vol_annual") * 100.0)))
                     }))
                     .child(div().text_xs().text_color(muted).child(format!(
-                        "\"Of the risk\" is each holding's share of the swing (Euler contributions on a shrunk covariance; they add up to 100%). A holding whose share of the risk is well above its share of the money is where the swing comes from. {}",
+                        "\"Of the risk\" is how much of the total swing each holding causes, allowing for how they move together (the shares add up to 100%). A holding whose share of the risk is well above its share of the money is where the swing comes from. {}",
                         v["note"].as_str().unwrap_or("")
                     )))
             }
