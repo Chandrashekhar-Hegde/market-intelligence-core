@@ -24,10 +24,12 @@ use crate::{api, chart::PriceChart, fmt};
 const AMOUNT: f64 = 10_000.0;
 /// After typing in the amount, goal or limit, wait this long before asking for the odds.
 const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(600);
-/// How often the price is checked while the market is open.
 /// The live price is asked for this often while the market is open: the server answers with
 /// the stream's latest tick (about 2 s behind on NSE), so a faster poll would show nothing new.
 const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+/// While the market is closed the price is still checked, this often, so a screen opened
+/// before the open (or left open overnight) starts moving within half a minute of it.
+const CLOSED_POLL: std::time::Duration = std::time::Duration::from_secs(30);
 /// The futures are recomputed from the live price once it has moved this much (0.1%)...
 const REANCHOR_MOVE: f64 = 0.001;
 /// ...and at most every this many polls (about 15 s), so a busy tape doesn't restart the
@@ -169,7 +171,8 @@ impl InstrumentView {
                             cx.notify();
                         });
                     }
-                    cx.background_executor().timer(LIVE_POLL).await;
+                    let wait = this.update(cx, |v, _| v.poll_wait()).unwrap_or(LIVE_POLL);
+                    cx.background_executor().timer(wait).await;
                 }
             }),
         };
@@ -179,14 +182,20 @@ impl InstrumentView {
         view
     }
 
-    /// The symbol whose price to check now: the one shown, unless its market is known closed.
+    /// The symbol whose price to check now: the one shown, open market or not (a closed market
+    /// is only checked less often, so the screen wakes up when it opens).
     fn wants_quote(&self) -> Option<String> {
         let Load::Ready(i) = &self.state else {
             return None;
         };
-        match &self.live {
-            Some((s, q)) if *s == i.symbol && !q.market_open => None,
-            _ => Some(i.symbol.clone()),
+        Some(i.symbol.clone())
+    }
+
+    /// How long to wait before the next price check.
+    fn poll_wait(&self) -> std::time::Duration {
+        match &self.state {
+            Load::Ready(i) => poll_wait(&self.live, &i.symbol),
+            _ => LIVE_POLL,
         }
     }
 
@@ -696,6 +705,15 @@ fn quality_note(q: &serde_json::Value, cx: &App) -> gpui_kit::Div {
 /// `REANCHOR_MOVE` from where they start, and `REANCHOR_EVERY_POLLS` polls have passed.
 fn should_reanchor(from: f64, live: f64, polls: usize) -> bool {
     from > 0.0 && (live / from - 1.0).abs() >= REANCHOR_MOVE && polls >= REANCHOR_EVERY_POLLS
+}
+
+/// Every 2 s, or every 30 s once the last quote for the symbol shown said its market is closed.
+/// Closed never means stopped: a screen opened before 09:15 must wake up when the market opens.
+fn poll_wait(live: &Option<(String, api::Quote)>, shown: &str) -> std::time::Duration {
+    match live {
+        Some((s, q)) if s == shown && !q.market_open => CLOSED_POLL,
+        _ => LIVE_POLL,
+    }
 }
 
 fn tested_ranges(ranges: &[RangeRow]) -> Vec<(usize, f64, usize)> {
@@ -1243,6 +1261,23 @@ mod tests {
         assert!(!should_reanchor(0.0, 1380.8, REANCHOR_EVERY_POLLS));
         // Falls count as much as rises.
         assert!(should_reanchor(1380.0, 1378.0, REANCHOR_EVERY_POLLS));
+    }
+    #[test]
+    fn a_closed_market_is_checked_less_often_but_never_given_up_on() {
+        let quote = |open: bool| api::Quote {
+            last_price: 1380.0,
+            change_pct: None,
+            last_trade_at: None,
+            market_open: open,
+            close_range: None,
+        };
+        let shown = "RELIANCE.NS";
+        assert_eq!(poll_wait(&None, shown), LIVE_POLL);
+        assert_eq!(poll_wait(&Some((shown.into(), quote(true))), shown), LIVE_POLL);
+        assert_eq!(poll_wait(&Some((shown.into(), quote(false))), shown), CLOSED_POLL);
+        // A closed quote for the symbol shown before doesn't slow down the new one.
+        assert_eq!(poll_wait(&Some(("TCS.NS".into(), quote(false))), shown), LIVE_POLL);
+        assert!(CLOSED_POLL.as_secs() <= 30, "wakes within half a minute of the open");
     }
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};

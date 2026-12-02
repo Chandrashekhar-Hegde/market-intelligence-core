@@ -60,6 +60,16 @@ see [docs/ROADMAP.md](docs/ROADMAP.md). There is no live broker order placement,
 
 ## Quick Start
 
+**Run the Mac app:** `make app`. It opens the app connected to the live server. The first build
+takes a few minutes; after that it starts in seconds.
+
+- You need Rust (`curl https://sh.rustup.rs -sSf | sh`), `jq` (`brew install jq`), and either
+  `GM_ACCESS_TOKEN` set in your shell or the Railway CLI logged in (`railway login`, then
+  `railway link` in this folder).
+- `make app-local` runs the app against an API on your own computer instead (no token needed).
+- `make app-bundle` builds it once; then `apps/desktop/target/release/gm-desktop` starts it at once
+  (set `GM_ACCESS_TOKEN` first).
+
 Agents and new contributors: read [AGENTS.md](AGENTS.md) first.
 
 ```bash
