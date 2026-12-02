@@ -14,6 +14,8 @@ FROM rust:1.96-bookworm AS api-builder
 WORKDIR /workspace
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+# The explainer gives Gemini the house writing rules (explain.rs embeds them).
+COPY docs/WRITING.md ./docs/
 RUN cargo build --locked --release -p gm-api
 
 FROM debian:bookworm-slim AS runtime
