@@ -234,6 +234,14 @@ impl LlmReader {
         &self.config.model
     }
 
+    /// Which key is in use (1-based) and how many there are: a key moves on when its daily
+    /// limit is reached, so "3 of 3" late in the day means the first two ran out.
+    pub fn key_in_use(&self) -> (usize, usize) {
+        let n = self.keys().len();
+        let i = self.key_index.load(std::sync::atomic::Ordering::SeqCst);
+        (if n == 0 { 0 } else { i % n + 1 }, n)
+    }
+
     /// Why the model isn't reading right now, in plain words; None when the last batch worked.
     pub fn trouble(&self) -> Option<String> {
         self.last_error.lock().expect("error lock").clone()

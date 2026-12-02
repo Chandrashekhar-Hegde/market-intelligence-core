@@ -129,6 +129,7 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 | Smoke production | `BASE_URL=https://gm-api-production-911a7e90.up.railway.app GM_ACCESS_TOKEN=$(railway variable list --service gm-api --json \| jq -r .GM_ACCESS_TOKEN) scripts/smoke_api.sh` |
 | Measure NSE stream lag (09:15–15:30 IST) | `LIVE_STREAM_SYMBOL=RELIANCE.NS cargo test -p gm-integrations -- --ignored live_stream --nocapture` |
 | Backfill news history, then load it into production | `cargo run --release -p gm-api --bin backfill_news -- <dir>`, then `backfill_news read <dir>` (needs `GM_LLM_*`), then `BASE_URL=… GM_ACCESS_TOKEN=… scripts/upload_backfill.sh <dir>` |
+| Is production really doing the maths? | `GM_ACCESS_TOKEN=… cargo run --release -p gm-api --bin audit_live` (recomputes 5 instruments from production's own bars; every number must match) |
 | Run the Mac app against production | `make app` (token from `GM_ACCESS_TOKEN` or Railway; never printed) |
 | Run the Mac app against a local API | `make app-local` (starts the API, no token) |
 | Build the Mac app once, start it instantly later | `make app-bundle`, then `apps/desktop/target/release/gm-desktop` |

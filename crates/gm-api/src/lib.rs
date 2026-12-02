@@ -551,6 +551,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/bars", get(bars))
         .route("/api/v1/quote", get(quote))
         .route("/api/v1/live", get(live))
+        .route("/api/v1/health/detail", get(health_detail))
         .route("/api/v1/intraday", get(intraday))
         .route("/api/v1/news", get(news))
         .route("/api/v1/desk", get(desk))
@@ -2641,6 +2642,91 @@ async fn health() -> Json<HealthResponse> {
     })
 }
 
+/// Is it working? When each source last delivered, in plain words, for the app's Settings.
+async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let when = |t: std::time::SystemTime| chrono::DateTime::<chrono::Utc>::from(t);
+    let mut rows = Vec::new();
+    let mut row = |name: &str, last_ok: Option<chrono::DateTime<chrono::Utc>>, detail: String| {
+        rows.push(serde_json::json!({ "name": name, "last_ok": last_ok, "detail": detail }));
+    };
+    row(
+        "Live prices (Yahoo's stream)",
+        state.stream.newest(),
+        "The newest trade received for any instrument someone is watching.".into(),
+    );
+    let (newest, oldest, n) = {
+        let cache = state.today.lock().expect("today lock");
+        let times = cache.values().map(|(t, _)| *t).collect::<Vec<_>>();
+        (
+            times.iter().max().copied(),
+            times.iter().min().copied(),
+            times.len(),
+        )
+    };
+    row(
+        "Daily prices and analysis (Today list)",
+        newest.map(when),
+        match oldest {
+            Some(o) => format!(
+                "{n} instruments analysed; the oldest analysis is from {} UTC. They are redone every 30 minutes.",
+                when(o).format("%d %b %H:%M")
+            ),
+            None => "Not analysed yet since the server started.".into(),
+        },
+    );
+    let brief = state.brief.lock().expect("brief lock").clone();
+    row(
+        "Morning brief",
+        brief.as_ref().map(|(t, _)| when(*t)),
+        match brief.as_ref().map(|(_, b)| b) {
+            Some(b) if b["writer"] == "template" => format!(
+                "Written from the app's own wording ({}).",
+                b["note"].as_str().unwrap_or("no model configured")
+            ),
+            Some(b) => format!("Worded by {}.", b["writer"].as_str().unwrap_or("the model")),
+            None => "Not written yet.".into(),
+        },
+    );
+    let (last_day, listings) = {
+        let x = state.exchange.read().expect("exchange lock");
+        (x.0.days.last().copied(), x.0.series.len())
+    };
+    row(
+        "NSE daily files",
+        last_day
+            .and_then(|d| d.and_hms_opt(12, 0, 0))
+            .map(|d| d.and_utc()),
+        format!("{listings} listings; the last day read is the date shown."),
+    );
+    let recorded = state
+        .data_dir
+        .as_ref()
+        .and_then(|d| std::fs::metadata(d.join("news.jsonl")).ok());
+    row(
+        "News recorder",
+        recorded.as_ref().and_then(|m| m.modified().ok()).map(when),
+        match &recorded {
+            Some(m) => format!("{:.1} MB of headlines kept.", m.len() as f64 / 1e6),
+            None => "Not recording (no data volume).".into(),
+        },
+    );
+    row(
+        "News reader (Gemini)",
+        None,
+        match &state.llm {
+            Some(l) => {
+                let (i, n) = l.key_in_use();
+                let trouble = l
+                    .trouble()
+                    .map_or("reading normally".into(), |t| format!("last problem: {t}"));
+                format!("{}, key {i} of {n} in use; {trouble}.", l.model())
+            }
+            None => "No model configured; the built-in reader is used.".into(),
+        },
+    );
+    Json(serde_json::json!({ "checked_at": chrono::Utc::now(), "sources": rows }))
+}
+
 async fn version() -> Json<VersionResponse> {
     Json(VersionResponse {
         service: SERVICE_NAME,
@@ -3449,6 +3535,12 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/health/detail": {
+                "get": {
+                    "summary": "Is it working? When each source last delivered (live stream, Today analysis, brief, NSE files, news recorder, Gemini), in plain words",
+                    "responses": { "200": { "description": "{checked_at, sources [{name, last_ok, detail}]}" } }
+                }
+            },
             "/api/v1/stream": {
                 "get": {
                     "summary": "Live price ticks as Server-Sent Events (Yahoo streamer)",
@@ -4158,6 +4250,7 @@ mod tests {
             "/api/v1/projection",
             "/api/v1/calibration",
             "/api/v1/today",
+            "/api/v1/health/detail",
         ] {
             assert!(payload["paths"].get(path).is_some(), "{path}");
         }
@@ -5812,6 +5905,42 @@ mod tests {
             !text.contains("EURUSD"),
             "unsubscribed symbols are filtered out"
         );
+    }
+
+    /// "Is it working?" names every source and, once a tick has come in, when the stream last
+    /// delivered; it sits behind the access gate like the data it describes.
+    #[tokio::test]
+    async fn the_status_page_says_when_each_source_last_worked() {
+        let app = market_app(false, None).await;
+        let mut body = Value::Null;
+        for _ in 0..100 {
+            let _ = get_json(app.clone(), "/api/v1/live?symbols=ETH-USD").await;
+            let (status, b) = get_json(app.clone(), "/api/v1/health/detail").await;
+            assert_eq!(status, StatusCode::OK, "{b}");
+            body = b;
+            if body["sources"][0]["last_ok"].is_string() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let names: Vec<&str> = body["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names.len(), 6, "{names:?}");
+        assert!(names[0].starts_with("Live prices"));
+        assert!(body["sources"][0]["last_ok"].is_string(), "{body}");
+        assert!(names.iter().any(|n| n.contains("Gemini")));
+        let (status, _) = status_of(
+            gated_app().await,
+            get_req("/api/v1/health/detail")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     /// A page of symbols gets its latest ticks in one cheap request: the first ask subscribes,

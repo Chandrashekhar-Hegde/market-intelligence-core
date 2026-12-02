@@ -190,6 +190,12 @@ impl YahooStream {
         }
     }
 
+    /// When the newest tick of any symbol was traded: is the stream delivering at all?
+    pub fn newest(&self) -> Option<DateTime<Utc>> {
+        let last = self.hub.last.lock().expect("last lock");
+        last.values().map(|t| t.tick_time).max()
+    }
+
     /// Most recent tick seen for `symbol`, so a new client doesn't wait for the next trade.
     pub fn last(&self, symbol: &str) -> Option<Tick> {
         self.hub

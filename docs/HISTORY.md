@@ -558,3 +558,20 @@ The owner: "The compare feature is broken."
   never printed; a plain message if neither is there); `make app-local` against a local API;
   `make app-bundle` builds it once. The README now opens with it.
 - **Gemini:** a third key, from a third Google project (each project has its own daily quota).
+
+## 3 Dec (session): is it really working?
+
+- **Production checked against this computer.** `audit_live` takes production's own 10-year bars
+  for RELIANCE.NS, ^NSEI, gold (GC=F), USD/INR and BTC-USD, reruns the analysis here with the
+  same seed and compares every number production served: 12,616 numbers per instrument, none
+  differ, and the same request twice gives the same answer.
+- **The analysis was a session behind.** Yahoo sends the latest day's open, high and low with
+  its close left empty until it settles the bar, so the parser skipped the day: on 2 Dec every
+  history ended on 1 Dec while the quote showed 2 Dec's price. The last day now takes the quote's
+  last price of that same day (never another day's).
+- **The brief kept "the model was unavailable".** One Gemini timeout right after a restart left
+  the template's brief in place until the market's facts changed, often hours. A brief the
+  template wrote because the model failed is now rewritten at the next refresh.
+- **Settings → "Is it working?"** shows when each source last delivered (live stream, Today
+  analysis, brief, NSE files, news recorder, Gemini key in use), from `/api/v1/health/detail`,
+  and how to start the Mac app.

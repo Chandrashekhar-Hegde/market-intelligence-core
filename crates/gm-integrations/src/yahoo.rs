@@ -374,13 +374,24 @@ pub fn parse_chart(body: &str, now: DateTime<Utc>) -> Result<ChartData, Provider
 
     // BTreeMap keyed by date: sorts, and Yahoo's occasional duplicate last row keeps the later one.
     let mut by_date = BTreeMap::new();
+    let last = result.timestamp.len().saturating_sub(1);
     for (i, ts) in result.timestamp.iter().enumerate() {
+        // Yahoo sends the latest day's open, high and low but leaves its close empty until it
+        // settles the bar (often a day later; seen 2 Dec 2026), while the quote block already
+        // has the last price of that day. Without this the analysis ran a session behind.
+        let close = at(&quote.close, i).or_else(|| {
+            (i == last)
+                .then(|| meta.regular_market_time.and_then(|t| local_date(t, offset)))
+                .flatten()
+                .filter(|d| Some(*d) == local_date(*ts, offset))
+                .and(meta.regular_market_price)
+        });
         let (Some(date), Some(open), Some(high), Some(low), Some(close)) = (
             local_date(*ts, offset),
             at(&quote.open, i),
             at(&quote.high, i),
             at(&quote.low, i),
-            at(&quote.close, i),
+            close,
         ) else {
             continue; // Yahoo emits all-null rows for non-trading days; they are not bars.
         };
@@ -771,6 +782,33 @@ mod tests {
         let last = data.bars.last().unwrap();
         assert!(first.adj_close.unwrap() < first.close);
         assert!((last.adj_close.unwrap() - last.close).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_settled_day_without_its_close_takes_the_last_price() {
+        // As Yahoo sent it on 2 Dec 2026: the day's open, high and low, but no close yet.
+        let mut v: serde_json::Value = serde_json::from_str(RELIANCE).unwrap();
+        let r = &mut v["chart"]["result"][0];
+        let last_ts = r["timestamp"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_i64()
+            .unwrap();
+        let n = r["timestamp"].as_array().unwrap().len();
+        r["indicators"]["quote"][0]["close"][n - 1] = serde_json::Value::Null;
+        r["indicators"]["adjclose"][0]["adjclose"][n - 1] = serde_json::Value::Null;
+        r["meta"]["regularMarketPrice"] = 1349.1.into();
+        r["meta"]["regularMarketTime"] = (last_ts + 6 * 3600).into();
+        let data = parse_chart(&v.to_string(), after_close()).unwrap();
+        assert_eq!(data.bars.len(), 248, "the day is kept");
+        assert_eq!(data.bars.last().unwrap().close, 1349.1);
+        // A last price from another day doesn't stand in for this one.
+        let r = &mut v["chart"]["result"][0];
+        r["meta"]["regularMarketTime"] = (last_ts + 3 * 86_400).into();
+        let data = parse_chart(&v.to_string(), after_close()).unwrap();
+        assert_eq!(data.bars.len(), 247, "no close, no bar");
     }
 
     #[test]

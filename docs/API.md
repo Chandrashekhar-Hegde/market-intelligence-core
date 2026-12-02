@@ -392,5 +392,13 @@ minutes after its last request.
 - **Subscription:** each symbol stays on Yahoo's stream for 2 minutes after it was last asked for.
 - **No per-symbol fetch:** nothing is fetched per symbol, so Explore asks for its visible page every 2 s.
 
+`GET /api/v1/health/detail` (0.16, behind the gate) says when each source last worked, for the
+app's Settings → "Is it working?": `{"checked_at", "sources": [{"name", "last_ok", "detail"}]}`.
+- **Sources:** Yahoo's live stream (newest tick), the Today analysis (newest and oldest entry),
+  the morning brief (who wrote it, and why the template did if it did), NSE's daily files (last
+  day read), the news recorder (last write), and Gemini (model, which key of how many is in use,
+  its last problem).
+- `last_ok` is an RFC 3339 time or `null`; `detail` is a plain sentence.
+
 Explore's listings also carry `return_1d`, `return_3d`, `return_1w` and `return_1m` (the last 1, 3,
 5 and 21 sessions).
