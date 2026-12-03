@@ -60,6 +60,9 @@ pub struct InstrumentView {
     _goal_task: Option<Task<()>>,
     /// Today's cautions for the listing shown (NSE and BSE only): (symbol, flags, the study).
     warned: Option<(String, api::Warned, Vec<StudyRow>)>,
+    /// The partner's 5-Star Setup check for the instrument shown: (symbol, answer).
+    setup: Option<(String, Result<serde_json::Value, String>)>,
+    _setup_task: Option<Task<()>>,
     /// Gemini's plain words for the answer shown: (symbol, text, who worded it).
     explained: Option<(String, String, String)>,
     _explain_task: Option<Task<()>>,
@@ -146,6 +149,8 @@ impl InstrumentView {
             _warn_task: None,
             explained: None,
             _explain_task: None,
+            setup: None,
+            _setup_task: None,
             _goal_task: None,
             selected: 3,
             state: Load::Home,
@@ -244,6 +249,28 @@ impl InstrumentView {
             .replace([',', '₹', ' '], "")
             .parse()
             .unwrap_or(0.0)
+    }
+
+    /// The 5-Star Setup check, for shares only (indices, FX, gold and crypto have no base to
+    /// break out of in the book's sense).
+    fn ask_setup(&mut self, cx: &mut Context<Self>) {
+        let Load::Ready(i) = &self.state else { return };
+        let symbol = i.symbol.clone();
+        if symbol.starts_with('^') || symbol.contains('=') || symbol.contains('-') {
+            self.setup = None;
+            return;
+        }
+        if self.setup.as_ref().is_some_and(|(s, _)| *s == symbol) {
+            return;
+        }
+        self._setup_task = Some(cx.spawn(async move |this, cx| {
+            let got = api::setup(&symbol, SETUP_CAPITAL).await;
+            this.update(cx, |v, cx| {
+                v.setup = Some((symbol, got));
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// Asks Gemini to put the answer shown in plain words, from the very numbers on screen
@@ -346,6 +373,7 @@ impl InstrumentView {
             self.ask_goal(false, cx);
             self.ask_warnings(cx);
             self.ask_explanation(cx);
+            self.ask_setup(cx);
         }
         self._task = Some(cx.spawn(async move |this, cx| {
             // Ten years once; the range tabs only move the chart's window.
@@ -380,6 +408,7 @@ impl InstrumentView {
                         view.ask_goal(false, cx);
                         view.ask_warnings(cx);
                         view.ask_explanation(cx);
+                        view.ask_setup(cx);
                         return cx.notify();
                     }
                     Err(e) => Load::Failed(e),
@@ -741,6 +770,185 @@ fn should_reanchor(from: f64, live: f64, polls: usize) -> bool {
     from > 0.0 && (live / from - 1.0).abs() >= REANCHOR_MOVE && polls >= REANCHOR_EVERY_POLLS
 }
 
+/// ponytail: one capital for the check, said on the card; sizes scale with it. Add a saved
+/// capital setting when someone sizes real trades here.
+const SETUP_CAPITAL: f64 = 1_000_000.0;
+/// Above this share of the capital in one stock, the card says so.
+const CONCENTRATED: f64 = 0.25;
+
+impl InstrumentView {
+    /// The card: the checklist with its numbers, the size, the odds and the tested record.
+    /// Drawn at a fixed minimum height from the start, so the page doesn't move when it arrives.
+    fn setup_card(&self, symbol: &str, cx: &App) -> Option<gpui_kit::Div> {
+        if symbol.starts_with('^') || symbol.contains('=') || symbol.contains('-') {
+            return None;
+        }
+        let t = cx.theme();
+        let lines = match self.setup.as_ref().filter(|(s, _)| s == symbol) {
+            None => vec!["Checking the setup…".to_string()],
+            Some((_, Err(e))) => vec![format!("The setup check isn't available: {e}")],
+            Some((_, Ok(v))) => setup_lines(v),
+        };
+        Some(
+            v_flex()
+                .mt_6()
+                .p_3()
+                .gap_1()
+                .min_h(crate::tokens::SETUP_MIN_H)
+                .rounded_md()
+                .border_1()
+                .border_color(t.border)
+                .child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .child("The partner's 5-Star Setup, checked"),
+                )
+                .children(lines.into_iter().enumerate().map(|(k, l)| {
+                    let d = div().text_sm().child(l);
+                    if k == 0 {
+                        d
+                    } else {
+                        d.text_color(t.muted_foreground)
+                    }
+                })),
+        )
+    }
+}
+
+/// The card's sentences: the verdict first, then each checklist item with its number, the size,
+/// the odds and the record. Plain words (docs/WRITING.md).
+pub fn setup_lines(v: &serde_json::Value) -> Vec<String> {
+    let pct = |x: &serde_json::Value| {
+        x.as_f64()
+            .map_or("–".into(), |x| format!("{:.0}%", x * 100.0))
+    };
+    let pct1 = |x: &serde_json::Value| {
+        x.as_f64()
+            .map_or("–".into(), |x| format!("{:.1}%", x * 100.0))
+    };
+    let rs = |x: &serde_json::Value| x.as_f64().map_or("–".into(), |x| fmt::money(x, "INR"));
+    let tick = |ok: bool| if ok { "✓" } else { "✗" };
+    let signed = |x: &serde_json::Value| {
+        x.as_f64()
+            .map_or("–".into(), |x| format!("{x:+.2}").replace('-', "−"))
+    };
+    let mut out = vec![v["verdict"].as_str().unwrap_or("No call.").to_string()];
+    let c = &v["check"];
+    out.push(if c["passes"] == true {
+        "It matches the checklist today.".to_string()
+    } else {
+        "It doesn't match the checklist today (✗ below).".to_string()
+    });
+    if c.is_null() {
+        out.push("✗ No base: its highest price of the last 8 months was made less than 4 months ago, so there is nothing to break out of yet.".into());
+    } else {
+        let f = |k: &str| c[k].as_f64().unwrap_or(f64::NAN);
+        out.push(format!(
+            "{} Trend: above its 50- and 200-day averages",
+            tick(c["above_trend"] == true)
+        ));
+        out.push(format!(
+            "✓ Base: {} weeks under its high of {}; now {} {} it",
+            (f("base_days") / 5.0).round(),
+            fmt::price(f("resistance")),
+            pct(&serde_json::json!(f("from_resistance").abs())),
+            if f("from_resistance") > 0.0 {
+                "above (a breakout)"
+            } else {
+                "below"
+            }
+        ));
+        out.push(format!(
+            "{} Shallow: fell {} from the high at most (the rule: 25% or less)",
+            tick(f("depth") <= 0.25),
+            pct(&c["depth"])
+        ));
+        out.push(format!(
+            "{} Tight: the last two weeks moved {:.2} times as much a day as the whole base (the rule: no more than 1)",
+            tick(f("tightness") <= 1.0),
+            f("tightness")
+        ));
+        out.push(match c["mother_low"].as_f64() {
+            Some(low) => format!("✓ A big green candle with a smaller one inside it (its low {})", fmt::price(low)),
+            None => format!(
+                "{} No big candle with an inside one; the high was touched {} times (the rule: twice)",
+                tick(c["touches"].as_u64().unwrap_or(0) >= 2),
+                c["touches"]
+            ),
+        });
+        out.push(format!(
+            "{} Quiet selling: {:.1} times as much volume on up days as on down days (the rule: more than 1)",
+            tick(f("volume_ratio") > 1.0),
+            f("volume_ratio")
+        ));
+    }
+    if let Some(m) = v["market"].as_object() {
+        out.push(format!(
+            "{} Market: {} is {} its 10-day average",
+            tick(m["above_10ema"] == true),
+            m["index"].as_str().unwrap_or("the index"),
+            if m["above_10ema"] == true {
+                "above"
+            } else {
+                "below"
+            }
+        ));
+    }
+    let r = v["target_r"].as_f64().unwrap_or(3.0);
+    match v["position"].as_object() {
+        Some(p) => out.push(format!(
+            "Size for ₹10 lakh at {} risk ({}): buy {} shares ({}). If the stop at {} ({}) is hit, you lose {}, costs included.",
+            pct1(&v["risk"]),
+            v["risk_from"].as_str().unwrap_or(""),
+            p["shares"],
+            rs(&p["notional"]),
+            fmt::price(v["stop"].as_f64().unwrap_or(f64::NAN)),
+            v["stop_from"].as_str().unwrap_or(""),
+            rs(&p["loss_at_stop"])
+        )),
+        None => out.push("Size: not even one share fits that risk.".into()),
+    }
+    if let Some(share) = v["position"]["notional"]
+        .as_f64()
+        .map(|n| n / SETUP_CAPITAL)
+        && share > CONCENTRATED
+    {
+        out.push(format!(
+            "That is {:.0}% of the money in one stock, because the stop is only {:.1}% under the price: one bad gap past the stop costs far more than planned.",
+            share * 100.0,
+            (1.0 - v["stop"].as_f64().unwrap_or(0.0) / v["price"].as_f64().unwrap_or(1.0)) * 100.0
+        ));
+    }
+    out.push(format!(
+        "Odds: a trade aiming for {r} times its risk reaches the target before the stop {} of the time when there is no edge; after costs it needs {} to break even.",
+        pct(&v["no_edge_win"]),
+        pct(&v["breakeven_win"])
+    ));
+    if let Some(rec) = v["record"].as_object() {
+        out.push(format!(
+            "Tested on NSE ({} to {}): of {} breakouts, {} passed this checklist. With the same market and a {} target, it won {} of {} trades and made {} times the risk a trade after costs; random stocks bought the same days with the same stop made {}.",
+            v["record_summary"]["first"].as_str().unwrap_or(""),
+            v["record_summary"]["last"].as_str().unwrap_or(""),
+            v["record_summary"]["breakouts"],
+            v["record_summary"]["passing"],
+            rec["exit"].as_str().unwrap_or(""),
+            pct(&rec["win_rate"]),
+            rec["trades"],
+            signed(&rec["mean_r"]),
+            signed(&rec["random_mean_r"])
+        ));
+    }
+    out.push(format!(
+        "At {} risk a trade, the chance your account is down 10% from its best at some point in the next {} trades: {}. The most the record would justify (Kelly's rule): {} a trade, but that record is {} trades and its edge came from the market, not the setup, so treat it as a ceiling, not a target.",
+        pct1(&v["risk"]),
+        v["next_trades"],
+        pct(&v["chance_of_10pct_fall"]),
+        pct1(&v["kelly"]),
+        v["record"]["trades"]
+    ));
+    out
+}
+
 /// What Gemini may use to explain the answer: exactly the words and numbers the screen shows
 /// (the profit-or-loss rows on ₹10,000 as the rows word them), nothing live, so the same day's
 /// answer is the same request.
@@ -992,6 +1200,7 @@ impl Render for InstrumentView {
                 let waits = match section.as_deref() {
                     Ok("futures") => true,
                     Ok("goal") => self.goals.is_none(),
+                    Ok("setup") => !self.setup.as_ref().is_some_and(|(s, _)| *s == i.symbol),
                     _ => false,
                 };
                 if !waits {
@@ -1200,6 +1409,13 @@ impl Render for InstrumentView {
                 if let Some(h) = &p.how {
                     body = body.child(div().mt_1().text_sm().text_color(muted).child(h.clone()));
                 }
+                // GM_DESKTOP_SECTION=setup starts at the 5-Star Setup card.
+                if section.as_deref() == Ok("setup") {
+                    body = v_flex();
+                }
+                if let Some(card) = self.setup_card(&i.symbol, cx) {
+                    body = body.child(card);
+                }
                 // GM_DESKTOP_SECTION=maths starts at "Is the maths real?".
                 if section.as_deref() == Ok("maths") {
                     body = v_flex();
@@ -1310,6 +1526,44 @@ use gpui_kit::prelude::FluentBuilder as _;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_setup_card_leads_with_no_call_and_says_each_number() {
+        let v = serde_json::json!({
+            "verdict": "No call: on NSE since 2016 this setup did no better than random stocks bought the same day with the same stop.",
+            "check": { "above_trend": true, "base_days": 100, "resistance": 1500.0, "depth": 0.18,
+                "from_resistance": -0.02, "tightness": 0.9, "mother_low": null, "touches": 2, "volume_ratio": 1.3 },
+            "market": { "index": "NIFTY 50", "above_10ema": false },
+            "position": { "shares": 160, "notional": 235200.0, "loss_at_stop": 2480.0 },
+            "risk": 0.0025, "risk_from": "the book's 0.25% when the market is under its 10-day average",
+            "stop": 1440.0, "stop_from": "the right side's low", "target_r": 3.0,
+            "no_edge_win": 0.25, "breakeven_win": 0.27,
+            "record": { "exit": "1:3", "win_rate": 0.31, "trades": 131, "mean_r": -0.11, "random_mean_r": 0.01 },
+            "record_summary": { "first": "2015-01-01", "last": "2026-12-02", "breakouts": 2888, "passing": 131 },
+            "kelly": 0.0, "chance_of_10pct_fall": 0.12, "next_trades": 50,
+        });
+        let lines = super::setup_lines(&v);
+        assert!(lines[0].starts_with("No call"), "{lines:#?}");
+        assert!(lines[1].starts_with("It doesn't match"));
+        let all = lines.join("\n");
+        for want in [
+            "20 weeks",
+            "2% below",
+            "fell 18%",
+            "touched 2 times",
+            "✗ Market: NIFTY 50 is below",
+            "buy 160 shares",
+            "25% of the time",
+            "won 31% of 131 trades",
+            "−0.11",
+            "+0.01",
+            "12%",
+        ] {
+            assert!(all.contains(want), "missing {want:?} in\n{all}");
+        }
+        let none = super::setup_lines(&serde_json::json!({ "verdict": "No call.", "check": null }));
+        assert!(none[2].starts_with("✗ No base"), "{none:?}");
+    }
+
     #[test]
     fn the_warnings_say_what_the_study_found_and_no_more() {
         let row = |d: &str, hit: f64, proven: bool| -> StudyRow {

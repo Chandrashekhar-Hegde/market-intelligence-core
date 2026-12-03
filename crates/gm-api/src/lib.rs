@@ -104,6 +104,7 @@ mod funds;
 pub mod plan;
 mod portfolio;
 pub mod recorder;
+mod setup;
 mod today;
 
 #[derive(Clone)]
@@ -557,6 +558,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/live", get(live))
         .route("/api/v1/health/detail", get(health_detail))
         .route("/api/v1/explain", post(explain::explain))
+        .route("/api/v1/setup", get(setup::setup))
         .route("/api/v1/intraday", get(intraday))
         .route("/api/v1/news", get(news))
         .route("/api/v1/desk", get(desk))
@@ -3540,6 +3542,19 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/setup": {
+                "get": {
+                    "summary": "The partner's 5-Star Setup checklist on one instrument today, the size its stop allows, the no-edge odds and the setup's tested NSE record; never a call",
+                    "parameters": [
+                        { "name": "symbol", "in": "query", "required": true, "schema": { "type": "string" } },
+                        { "name": "capital", "in": "query", "required": true, "schema": { "type": "number" } },
+                        { "name": "risk", "in": "query", "schema": { "type": "number", "description": "share of capital, e.g. 0.006; the book's rule when absent" } },
+                        { "name": "target", "in": "query", "schema": { "type": "number", "description": "target as a multiple of the risk (default 3)" } },
+                        { "name": "stop", "in": "query", "schema": { "type": "number" } }
+                    ],
+                    "responses": { "200": { "description": "check, market, stop, position, no_edge_win, breakeven_win, record, kelly, chance_of_10pct_fall, verdict" }, "400": { "description": "Bad capital, risk or target" } }
+                }
+            },
             "/api/v1/explain": {
                 "post": {
                     "summary": "Plain words for one part of a screen, worded by the configured model from the facts given; every number must come from the facts, else text is null and the app keeps its own wording",
@@ -4263,6 +4278,7 @@ mod tests {
             "/api/v1/today",
             "/api/v1/health/detail",
             "/api/v1/explain",
+            "/api/v1/setup",
         ] {
             assert!(payload["paths"].get(path).is_some(), "{path}");
         }
@@ -5542,6 +5558,33 @@ mod tests {
             "{body}"
         );
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    /// The Setup check: a checklist with its numbers, a size that keeps the stop's loss within
+    /// the risk, the no-edge odds, the study's record, and never a call.
+    #[tokio::test]
+    async fn the_setup_check_sizes_from_the_stop_and_makes_no_call() {
+        let app = market_app(false, None).await;
+        let (status, body) = get_json(
+            app.clone(),
+            "/api/v1/setup?symbol=RELIANCE.NS&capital=1000000&target=3",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (price, stop) = (
+            body["price"].as_f64().unwrap(),
+            body["stop"].as_f64().unwrap(),
+        );
+        assert!(stop < price && stop >= price * 0.96 - 1e-9, "{body}");
+        let risk = body["risk"].as_f64().unwrap();
+        assert!([0.006, 0.0025].contains(&risk), "the book's rule: {risk}");
+        let loss = body["position"]["loss_at_stop"].as_f64().unwrap();
+        assert!(loss <= 1_000_000.0 * risk + 1e-6 && loss > 0.0, "{body}");
+        assert!((body["no_edge_win"].as_f64().unwrap() - 0.25).abs() < 1e-12);
+        assert_eq!(body["record"]["exit"], "1:3", "{body}");
+        assert!(body["verdict"].as_str().unwrap().starts_with("No call"));
+        let (status, _) = get_json(app, "/api/v1/setup?symbol=RELIANCE.NS&capital=0").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     async fn market_app(fail: bool, access_token: Option<&str>) -> Router {
