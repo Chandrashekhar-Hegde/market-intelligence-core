@@ -9,7 +9,7 @@ use axum::{
     Json,
     extract::{Query, State},
 };
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use gm_domain::analysis::screen::{Screened, Verdict, screen};
 use serde::{Deserialize, Serialize};
 
@@ -212,7 +212,10 @@ fn missing(store: &Store, today_ist: NaiveDate, after_close: bool) -> Vec<NaiveD
     };
     (0..760)
         .filter_map(|i| end.checked_sub_days(chrono::Days::new(i)))
-        .filter(|d| d.weekday().num_days_from_monday() < 5 && !have.contains(d))
+        // Weekends too: NSE trades some (Diwali's Muhurat session, Budget-day Saturdays), and a
+        // missed session would read as a split in `ohlcv`. A weekend without one answers 404 and
+        // is remembered as a holiday.
+        .filter(|d| !have.contains(d))
         .collect()
 }
 
@@ -917,6 +920,16 @@ mod tests {
         let todo = missing(&s, NaiveDate::from_ymd_opt(2026, 11, 4).unwrap(), false);
         assert!(
             !todo.contains(&NaiveDate::from_ymd_opt(2026, 11, 3).unwrap()) && !todo.contains(&d0)
+        );
+        // Sunday 8 Nov 2026 was Diwali's Muhurat session: weekends are asked for too.
+        let sunday = NaiveDate::from_ymd_opt(2026, 11, 8).unwrap();
+        assert!(
+            missing(
+                &Store::default(),
+                NaiveDate::from_ymd_opt(2026, 11, 10).unwrap(),
+                false
+            )
+            .contains(&sunday)
         );
         let screened = s.screen();
         assert_eq!(screened.len(), 1);
