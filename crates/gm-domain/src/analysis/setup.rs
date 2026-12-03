@@ -314,6 +314,8 @@ pub fn deflated_sharpe(
     use statrs::distribution::{ContinuousCDF, Normal};
     let z = Normal::new(0.0, 1.0).expect("normal");
     // Euler–Mascheroni: the expected maximum of `trials` normals.
+    // CI's newer clippy knows std's EULER_GAMMA; this toolchain (1.96) may not have it.
+    #[allow(clippy::approx_constant, unknown_lints)]
     const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
     let sr0 = if trials > 1 {
         let k = trials as f64;
