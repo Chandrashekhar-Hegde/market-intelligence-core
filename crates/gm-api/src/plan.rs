@@ -31,6 +31,23 @@ pub const STOCKS_FROM_DAYS: usize = 126;
 /// The per-stock DP charge on selling may take at most this share of the amount, which sets how
 /// many stocks an amount can hold.
 pub const MAX_CHARGE_SHARE: f64 = 0.005;
+/// A pick must have traded in the last this many sessions of the store (the screen's own rule).
+pub const TRADED_WITHIN: u32 = 5;
+
+/// The day to have sold by: `days` weekdays from the session after `last` (the close the prices
+/// come from). Exchange holidays aren't known here, so it is "about".
+pub fn sell_by(last: chrono::NaiveDate, days: usize) -> chrono::NaiveDate {
+    use chrono::Datelike as _;
+    let mut d = last;
+    let mut n = 0;
+    while n < days {
+        d = d.succ_opt().expect("date");
+        if d.weekday().num_days_from_monday() < 5 {
+            n += 1;
+        }
+    }
+    d
+}
 
 /// How many stocks the amount carries: each one sold costs a DP charge (₹15.93), kept within
 /// `MAX_CHARGE_SHARE` of the amount, between 2 and 10.
@@ -109,9 +126,15 @@ pub(crate) async fn plan_route(
         series.push(None);
     }
 
-    let (picks_all, momentum): (Vec<String>, Vec<String>) = {
+    let (picks_all, momentum, skipped, last_day): (
+        Vec<String>,
+        Vec<String>,
+        Vec<serde_json::Value>,
+        Option<chrono::NaiveDate>,
+    ) = {
         let guard = state.exchange.read().expect("exchange lock");
         let (store, screened) = &*guard;
+        let last_idx = store.days.len().saturating_sub(1) as u32;
         let mut add = |sym: &str, name: &str| -> Option<usize> {
             let points = store.series.get(sym)?;
             let last = points.last()?;
@@ -149,7 +172,11 @@ pub(crate) async fn plan_route(
             .take(k)
             .filter_map(|s| add(&s.symbol, &s.symbol).map(|_| s.symbol.clone()))
             .collect();
-        let picks: Vec<String> = q
+        // A pick must still trade: a renamed or delisted listing keeps its old days in the
+        // store, and would both price the order at an old close and cut the shared history.
+        let mut skipped = Vec::new();
+        let mut picks: Vec<String> = Vec::new();
+        for sym in q
             .picks
             .as_deref()
             .unwrap_or("")
@@ -157,9 +184,24 @@ pub(crate) async fn plan_route(
             .map(|s| s.trim().trim_end_matches(".NS").to_ascii_uppercase())
             .filter(|s| !s.is_empty())
             .take(10)
-            .filter_map(|s| add(&s, &s).map(|_| s))
-            .collect();
-        (picks, momentum)
+        {
+            match store.series.get(&sym).and_then(|p| p.last()) {
+                None => skipped.push(serde_json::json!({"symbol": sym, "why": "not an NSE share or ETF"})),
+                Some(last) if last.0 + TRADED_WITHIN <= last_idx => skipped.push(serde_json::json!({
+                    "symbol": sym,
+                    "why": format!(
+                        "no longer trades on NSE: its last day was {} (renamed, merged or delisted)",
+                        store.days.get(last.0 as usize).map_or(String::new(), |d| d.format("%-d %b %Y").to_string())
+                    ),
+                })),
+                Some(_) => {
+                    if add(&sym, &sym).is_some() {
+                        picks.push(sym);
+                    }
+                }
+            }
+        }
+        (picks, momentum, skipped, store.days.last().copied())
     };
 
     // Daily returns on the days every traded holding has, the last HISTORY of them.
@@ -282,7 +324,10 @@ pub(crate) async fn plan_route(
         "history_days": common.len(),
         "track_record": track_record(q.days, max_loss / q.amount),
         "choices_why": choices_why(q.days, q.amount),
-        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. The pick, among choices whose average loss in the worst 5% of futures stays within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
+        "skipped_picks": skipped,
+        "prices_as_of": last_day,
+        "sell_by": last_day.map(|d| sell_by(d, q.days)),
+        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. A choice that breaks your limit when held to the end is tried with a stop-loss: each holding sold at the first day's close at or below the same share under its buy price (a gap past the stop taken in full), at the widest such stop that keeps the average of the worst 5% of futures within your limit. The pick, among choices within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
     })))
 }
 
@@ -343,6 +388,14 @@ pub fn track_record(days: usize, limit_share: f64) -> Option<serde_json::Value> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_sell_by_day_counts_weekdays_from_the_next_session() {
+        let d = |y, m, day| chrono::NaiveDate::from_ymd_opt(y, m, day).unwrap();
+        // Prices from Wednesday 2 Dec 2026: 3 days is Thu, Fri, Mon.
+        assert_eq!(super::sell_by(d(2026, 12, 2), 3), d(2026, 12, 7));
+        assert_eq!(super::sell_by(d(2026, 12, 4), 1), d(2026, 12, 7));
+    }
+
     #[test]
     fn choices_follow_the_period_and_the_amount() {
         use super::{STOCKS_FROM_DAYS, choices_why, stocks_for};

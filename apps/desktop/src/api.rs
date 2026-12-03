@@ -612,6 +612,14 @@ pub struct PlanAnswer {
     /// Why these choices for this period and amount.
     #[serde(default)]
     pub choices_why: Option<String>,
+    /// Picks left out, each with why (no longer trades, not listed).
+    #[serde(default)]
+    pub skipped_picks: Vec<serde_json::Value>,
+    /// The close the prices come from, and the day to have sold by (YYYY-MM-DD).
+    #[serde(default)]
+    pub prices_as_of: Option<String>,
+    #[serde(default)]
+    pub sell_by: Option<String>,
 }
 
 /// The time-bound planner for an amount, a period in trading days and a loss limit.

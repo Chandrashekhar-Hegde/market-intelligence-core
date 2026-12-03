@@ -167,6 +167,9 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `PATHS` | 10,000 | Convention | Futures simulated per option |
 | `BLOCK` | 5 days | Convention | Bootstrap blocks of a week keep day-to-day dependence (Politis & Romano 1994) |
 | `DAYS_A_YEAR` | 250 | Market fact | Trading days a year, for a cash-like fund's accrual |
+| `STOP_MIN` | 0.3% | Fitted | The tightest stop-loss tried: about a third of a quiet NIFTY day's move (0.8% a day, 2024–26, the app's own analysis); tighter only sells on noise |
+| `STOP_MAX` | 50% | Convention | The widest stop tried: half the price; wider is no stop |
+| `STOP_STEPS` | 8 | Numerical | Halvings of the 0.3–50% range: the stop to 0.2 points, each step on all 10,000 futures |
 
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |

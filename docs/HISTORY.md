@@ -600,3 +600,13 @@ The owner: "The compare feature is broken."
   took a weekend 403 as "no session" lost real sessions (2020-02-01, 2023-11-12, 2025-02-01). Rerun with all 12 weekend sessions, the 5-Star study
   finds 141 passing breakouts. The filtered 1:3 row makes +0.34R against random entries' +0.20R,
   and the best deflated Sharpe is 16%: still within chance, so still no call.
+- **3 Dec (evening): plans you can act on, and a chart that follows the market (#254, #255).**
+  - The owner found that Plan gave nothing to act on. Held to the end, every market choice broke
+    an ordinary loss limit, so it always said "park it". It also took delisted picks (ZOMATO,
+    TATAMOTORS) at old prices, and listed no orders.
+  - Choices are now fitted with the widest stop-loss that keeps the worst 5% within the limit, and
+    the pick ends in orders. ₹1 lakh for a month with a ₹5,000 limit now gives the NIFTY ETF with
+    a 3.2% stop.
+  - The price chart ignored live trades for up to a minute after opening an instrument, and kept
+    the old instrument's 1-minute bars when another was opened on 1D. Both are fixed, and a US
+    session past IST midnight is one bar again.

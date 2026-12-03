@@ -67,26 +67,32 @@ pub fn heikin_ashi(bars: &[Bar]) -> Vec<Bar> {
     out
 }
 
-/// Today's session so far as one daily bar, from today's intraday bars: the first open, the
-/// highest high, the lowest low and the latest close, dated in IST like the daily bars.
+/// A pause longer than this between bars separates two sessions: lunch breaks (Tokyo, Hong
+/// Kong) are under 2 hours, the night between sessions over 15.
+const SESSION_GAP: i64 = 6 * 3600;
+
+/// The latest session so far as one daily bar, from its intraday bars (a "1d" answer holds one
+/// session): the first open, the highest high, the lowest low and the latest close. Dated by the
+/// session's first trade in IST, which is the exchange's own date for every market from Europe
+/// westward and Japan eastward: a US session starts at 20:00 IST on New York's date and runs
+/// past IST midnight, crypto's day starts at 05:30 IST on the UTC date.
 pub fn today_bar(points: &[(i64, f64, f64, f64, f64)]) -> Option<Bar> {
-    let last = points.last()?;
-    let date = chrono::DateTime::from_timestamp(last.0 + 330 * 60, 0)?
+    // The latest session: the points after the last pause longer than `SESSION_GAP`.
+    let from = points
+        .windows(2)
+        .rposition(|w| w[1].0 - w[0].0 > SESSION_GAP)
+        .map_or(0, |i| i + 1);
+    let points = &points[from..];
+    let first = points.first()?;
+    let date = chrono::DateTime::from_timestamp(first.0 + 330 * 60, 0)?
         .format("%Y-%m-%d")
         .to_string();
-    let today: Vec<_> = points
-        .iter()
-        .filter(|p| {
-            chrono::DateTime::from_timestamp(p.0 + 330 * 60, 0)
-                .is_some_and(|t| t.format("%Y-%m-%d").to_string() == date)
-        })
-        .collect();
     Some(Bar {
         date,
-        open: today.first()?.1,
-        high: today.iter().map(|p| p.2).fold(f64::NEG_INFINITY, f64::max),
-        low: today.iter().map(|p| p.3).fold(f64::INFINITY, f64::min),
-        close: today.last()?.4,
+        open: first.1,
+        high: points.iter().map(|p| p.2).fold(f64::NEG_INFINITY, f64::max),
+        low: points.iter().map(|p| p.3).fold(f64::INFINITY, f64::min),
+        close: points.last()?.4,
     })
 }
 
@@ -168,12 +174,16 @@ impl PriceChart {
         }
     }
 
-    /// New bars, showing the last `sessions` of them.
+    /// New bars, showing the last `sessions` of them. A short range on show keeps its tab but
+    /// asks for the new bars' intraday ones: the old instrument's must never take a live trade.
     pub fn set(&mut self, bars: Vec<Bar>, sessions: usize, cx: &mut Context<Self>) {
         self.end = bars.len();
         self.start = self.end.saturating_sub(sessions);
         self.bars = bars;
         self.today = None;
+        if let Some(i) = self.intraday.take() {
+            cx.emit(WantIntraday(i.range));
+        }
         cx.notify();
     }
 
@@ -659,6 +669,54 @@ mod tests {
         assert_eq!(
             (today.open, today.high, today.low, today.close),
             (100.0, 101.0, 99.0, 100.5)
+        );
+    }
+
+    #[test]
+    fn a_us_session_past_ist_midnight_is_one_bar_on_new_yorks_date() {
+        // 2 Dec 2026, 14:30 UTC (20:00 IST) to 3 Dec 02:00 IST (20:30 UTC).
+        let open = 1_796_221_800;
+        let points = [
+            (open, 100.0, 101.0, 99.5, 100.5),
+            (open + 4 * 3600, 100.5, 103.0, 100.0, 102.0),
+            (open + 6 * 3600, 102.0, 102.5, 98.0, 99.0),
+        ];
+        let b = today_bar(&points).unwrap();
+        assert_eq!(b.date, "2026-12-02");
+        assert_eq!((b.open, b.high, b.low, b.close), (100.0, 103.0, 98.0, 99.0));
+    }
+
+    #[gpui_kit::test]
+    async fn new_bars_drop_the_old_instruments_intraday_ones(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        cx.update(gpui_kit::init);
+        let chart = cx.update(|cx| cx.new(|_| PriceChart::new()));
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let a = asked.clone();
+        cx.update(|cx| {
+            cx.subscribe(&chart, move |_, w: &WantIntraday, _| {
+                a.borrow_mut().push(w.0)
+            })
+            .detach();
+            chart.update(cx, |c, cx| {
+                c.set(vec![bar("2026-11-27", 1.0, 1.0, 1.0, 1.0)], 250, cx);
+                c.set_intraday("1d", &[(1_796_010_300, 100.0, 100.0, 100.0, 100.0)], cx);
+                // Another instrument opens while 1D is on show.
+                c.set(vec![bar("2026-11-27", 50.0, 50.0, 50.0, 50.0)], 250, cx);
+                assert!(c.intraday.is_none(), "the old 1-minute bars are gone");
+                c.live(51.0, 1_796_010_330, cx);
+                assert_eq!(
+                    c.bars.last().unwrap().close,
+                    50.0,
+                    "no stray trade lands anywhere"
+                );
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            *asked.borrow(),
+            vec!["1d"],
+            "and its own 1-minute bars are asked for"
         );
     }
 
