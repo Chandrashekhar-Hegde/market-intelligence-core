@@ -20,9 +20,9 @@ The rule (AGENTS.md): a trading idea from a person or a book gets an entry here,
 headings, before it can drive a call in the app.
 
 **The one-line summary for the partner.** On NSE since 2016, the 5-Star Setup won more often than
-a coin would allow at 1:3 when the market was above its 10-day average. But random stocks bought
-on the same days, with the same stop, did about as well. The market's mood did the work, not the
-pattern. So the app shows the checklist and the numbers, and makes no call.
+a coin would allow at 1:3 when the market was above its 10-day average. Random stocks bought on the same
+days, with the same stop, did less well, but not by more than chance. Most of the gain is the
+market's mood, not the pattern. So the app shows the checklist and the numbers, and makes no call.
 
 ---
 
@@ -77,9 +77,9 @@ with numbers.
 4. **Who.** George & Hwang showed that stocks near their 52-week high tend to keep rising; that
    is the academic version of "buy near resistance".
 5. **References.** [R35] George & Hwang 2004 (DOI checked).
-6. **Result on NSE.** 2,888 first breakouts on liquid listings; 131 passed the whole checklist,
-   about 12 a year. Shallower bases did no better (15% deep: 12 trades, +0.16R; 25%: −0.41R;
-   35%: −0.23R, with the book's exit and no filter).
+6. **Result on NSE.** 2,884 first breakouts on liquid listings; 133 passed the whole checklist,
+   about 12 a year. Shallower bases did no better (15% deep: 13 trades, +0.16R; 25%: −0.31R;
+   35%: −0.17R, with the book's exit and no filter).
 
 ## 3. A tight right side: smaller candles before the breakout
 
@@ -94,8 +94,8 @@ with numbers.
    the *size* of the next moves, not their *direction*.
 4. **Who.** Engle (ARCH) and Bollerslev (GARCH).
 5. **References.** [R40] Engle 1982 (DOI checked); [R16] Bollerslev 1986.
-6. **Result on NSE.** Tighter was worse: the tightest tenth gave 35 trades at −1.22R, and with no
-   tightness rule at all, 405 trades gave −0.21R (book exit, no filter). Quiet before a breakout
+6. **Result on NSE.** Tighter was worse: the tightest tenth gave 33 trades at −0.87R, and with no
+   tightness rule at all, 405 trades gave −0.18R (book exit, no filter). Quiet before a breakout
    didn't predict a better breakout.
 
 ## 4. The mother candle and its inside bar, or a second touch
@@ -139,8 +139,8 @@ with numbers.
 6. **Result on NSE.**
    - Over 5 years of NIFTY, days below the 10 EMA were 35% more volatile, but the following 1, 5,
      10 and 21 days did not return less. The book is right about volatility, not about direction.
-   - Breakouts failed 59% of the time with NIFTY below its 10 EMA against 47% above it: the book's
-     direction, but z = 1.1 on 27 trades, so not proven.
+   - Breakouts failed 57% of the time with NIFTY below its 10 EMA against 46% above it: the book's
+     direction, but z = 1.1 on 28 trades, so not proven.
    - Random stocks also did better on the filtered days. The filter is about the market, not the
      setup.
    - So the filter is useful as a **size** rule: risk less when the market is below its average,
@@ -167,8 +167,8 @@ with numbers.
    (optional stopping); Itô (the calculus).
 5. **References.** [R44] Bachelier 1900 (DOI checked); [R38] Feller 1968; [R39] Karatzas & Shreve
    (the textbook proof; DOI checked).
-6. **Result on NSE.** Under the book's filter, 1:3 won 36% of 94 trades against the no-edge 25%
-   and made +0.22 times the risk a trade after costs. Random entries made +0.15. Every target from
+6. **Result on NSE.** Under the book's filter, 1:3 won 38% of 95 trades against the no-edge 25%
+   and made +0.39 times the risk a trade after costs. Random entries made +0.16. Every target from
    1:1.5 to 1:8 cleared its break-even rate under the filter; none beat random entries.
 
 ## 8. Risk per trade: 0.25% to 1%, less after losses
@@ -186,8 +186,8 @@ with numbers.
    - The chance of a 10% fall is a seeded Monte Carlo of 10,000 streaks of 50 trades.
 4. **Who.** Kelly (1956), and Thorp, who applied it to blackjack and markets.
 5. **References.** [R36] Kelly 1956 (DOI checked); [R37] Thorp 2006 (DOI checked).
-6. **Result on NSE.** On the filtered 1:3 record (36% won), Kelly's ceiling is about 15% a trade.
-   That record is 94 trades whose edge came from the market, not the setup, so treat it as a
+6. **Result on NSE.** On the filtered 1:3 record (38% won), Kelly's ceiling is about 17% a trade.
+   That record is 95 trades whose edge came from the market, not the setup, so treat it as a
    ceiling, not a target. The book's 0.6% is far below it; the call's 2–4% is still below it, but
    the chance of a 10% fall over 50 trades rises sharply.
 
@@ -205,15 +205,15 @@ with numbers.
    ones) but not their average.
 4. **Who.** Doob (stopping times and martingales).
 5. **References.** [R39] Karatzas & Shreve.
-6. **Result on NSE.** The book's exit was the worst of the nine tested: −0.41R a trade with no
-   filter, −0.24R under the filter. A close under the 10-day EMA comes soon after a breakout and
+6. **Result on NSE.** The book's exit was among the worst of the nine tested: −0.31R a trade
+   with no filter, −0.11R under the filter. A close under the 10-day EMA comes soon after a breakout and
    cuts winners before 3R. Fixed targets did better under every filter.
 
 ## 10. The whole setup, and how many things were tried
 
 1. **Original idea.** The 5-Star Setup: entries 1 to 6 together, with the exits of entry 9.
 2. **What we did.** `cargo run --release -p gm-api --bin five_star`, the same code as the app's
-   check. It ran on 2,941 NSE days and 2,816 listings, including delisted ones. Each trade was
+   check. It ran on 2,946 NSE days and 2,818 listings, including delisted ones. Each trade was
    compared with 20 random stocks bought the same day with the same stop and exit. PR #235,
    issue #229.
 3. **The maths.**
@@ -224,8 +224,9 @@ with numbers.
 4. **Who.** Bailey & López de Prado; Harvey, Liu & Zhu on the "factor zoo".
 5. **References.** [R32] Bailey & López de Prado 2014 (DOI checked); [R42] Harvey, Liu & Zhu
    2016 (DOI checked); [R6] Jensen, Kelly & Pedersen 2023.
-6. **Result on NSE.** The best of the 27 had a deflated Sharpe of 20%, against the 95% a finding
-   needs. No combination beat random entries by more than its noise. **No proven edge, so no Buy
+6. **Result on NSE.** The best of the 27 had a deflated Sharpe of 39%, against the 95% a finding
+   needs. No combination beat random entries by more than its noise: the best, both filters at
+   1:3, beat them by +0.23R ± 0.40. **No proven edge, so no Buy
    call** (principle 1). The app shows the checklist on any share (the Setup card) and lists
    today's matches (Explore, "5-Star watch"), with the record beside them.
 

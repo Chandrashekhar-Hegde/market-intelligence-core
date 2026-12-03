@@ -25,7 +25,7 @@ const SNAPSHOT: &str = "exchange.json";
 /// The 5-Star watch lists stocks within this distance under the base's high (the book's
 /// "close to resistance").
 const WATCH_NEAR: f64 = 0.05;
-const FIVE_STAR_NOTE: &str = "Stocks that match the partner's 5-Star checklist at the latest close: above their 50- and 200-day averages, a base of 4 to 8 months that fell 25% or less, a quiet right side, more volume on up days, and within 5% of the base's high. Breakouts first. Tested on every NSE listing since 2016, this setup did no better than random stocks bought the same day with the same stop, so this is a watch list, not a call.";
+const FIVE_STAR_NOTE: &str = "Stocks that match the partner's 5-Star checklist at the latest close: above their 50- and 200-day averages, a base of 4 to 8 months that fell 25% or less, a quiet right side, more volume on up days, and within 5% of the base's high. Breakouts first. Tested on every NSE listing since 2016, this setup didn't beat random stocks bought the same day with the same stop by more than chance, so this is a watch list, not a call.";
 
 /// One listing's day: index into `Store::days`, close, log return from the exchange's previous
 /// close (split-adjusted by NSE), and traded value in rupees.
