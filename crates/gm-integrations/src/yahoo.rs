@@ -546,10 +546,111 @@ pub fn validate_range(range: &str) -> Result<&'static str, ProviderError> {
         })
 }
 
+// ---- fundamentals ---------------------------------------------------------------------------
+
+/// The statement lines asked for, without Yahoo's `annual`/`quarterly` prefix: what the quality
+/// metrics (#87) and the investor formulas (#176: Piotroski, Altman, Greenblatt, Graham) need.
+pub const FUNDAMENTAL_FIELDS: &[&str] = &[
+    "TotalRevenue",
+    "GrossProfit",
+    "OperatingIncome",
+    "EBIT",
+    "NetIncome",
+    "InterestExpense",
+    "DepreciationAndAmortization",
+    "TotalAssets",
+    "CurrentAssets",
+    "CurrentLiabilities",
+    "CashAndCashEquivalents",
+    "LongTermDebt",
+    "TotalDebt",
+    "StockholdersEquity",
+    "RetainedEarnings",
+    "OrdinarySharesNumber",
+    "OperatingCashFlow",
+    "CapitalExpenditure",
+    "FreeCashFlow",
+];
+
+/// One reporting period: its end date and the lines Yahoo had for it (in `currency`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Period {
+    pub end: NaiveDate,
+    pub values: BTreeMap<String, f64>,
+}
+
+/// A company's statements from Yahoo's fundamentals time series: about four years of annual
+/// figures and five quarters (all Yahoo serves free). Empty for indices, funds and currencies.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fundamentals {
+    pub symbol: String,
+    pub currency: Option<String>,
+    /// Oldest first.
+    pub annual: Vec<Period>,
+    pub quarterly: Vec<Period>,
+}
+
+pub fn parse_fundamentals(symbol: &str, body: &str) -> Result<Fundamentals, ProviderError> {
+    let v: serde_json::Value = serde_json::from_str(body).map_err(|e| {
+        ProviderError::Unavailable(format!("yahoo fundamentals: {e}: {}", snippet(body)))
+    })?;
+    let ts = &v["timeseries"];
+    if !ts["error"].is_null() || !ts["result"].is_array() {
+        // Never read a body we don't understand as "no statements" (AGENTS.md gotcha).
+        return Err(ProviderError::Unavailable(format!(
+            "yahoo fundamentals: {}",
+            snippet(body)
+        )));
+    }
+    let mut currency = None;
+    let mut annual: BTreeMap<NaiveDate, BTreeMap<String, f64>> = BTreeMap::new();
+    let mut quarterly = annual.clone();
+    for r in ts["result"].as_array().into_iter().flatten() {
+        let Some(kind) = r["meta"]["type"][0].as_str() else {
+            continue;
+        };
+        let (into, field) = match (kind.strip_prefix("annual"), kind.strip_prefix("quarterly")) {
+            (Some(f), _) => (&mut annual, f),
+            (_, Some(f)) => (&mut quarterly, f),
+            _ => continue,
+        };
+        for point in r[kind].as_array().into_iter().flatten() {
+            let (Some(date), Some(raw)) = (
+                point["asOfDate"]
+                    .as_str()
+                    .and_then(|d| d.parse::<NaiveDate>().ok()),
+                point["reportedValue"]["raw"].as_f64(),
+            ) else {
+                continue; // Yahoo pads missing periods with null.
+            };
+            if currency.is_none() {
+                currency = point["currencyCode"].as_str().map(str::to_string);
+            }
+            into.entry(date).or_default().insert(field.to_string(), raw);
+        }
+    }
+    let periods = |m: BTreeMap<NaiveDate, BTreeMap<String, f64>>| {
+        m.into_iter()
+            .map(|(end, values)| Period { end, values })
+            .collect()
+    };
+    Ok(Fundamentals {
+        symbol: symbol.to_string(),
+        currency,
+        annual: periods(annual),
+        quarterly: periods(quarterly),
+    })
+}
+
+fn snippet(body: &str) -> String {
+    body.chars().take(200).collect()
+}
+
 // ---- client --------------------------------------------------------------------------------
 
 type ChartCache = HashMap<(String, &'static str), (Instant, Arc<ChartData>)>;
 type IntradayCache = HashMap<(String, &'static str), (Instant, Arc<IntradayData>)>;
+type FundamentalsCache = HashMap<String, (Instant, Arc<Fundamentals>)>;
 
 #[derive(Clone)]
 pub struct YahooClient {
@@ -559,6 +660,7 @@ pub struct YahooClient {
     // Move to Postgres/Redis when there are multiple instances or the key space grows.
     cache: Arc<Mutex<ChartCache>>,
     intraday_cache: Arc<Mutex<IntradayCache>>,
+    fundamentals_cache: Arc<Mutex<FundamentalsCache>>,
 }
 
 impl Default for YahooClient {
@@ -579,6 +681,7 @@ impl YahooClient {
             base_url: base_url.into(),
             cache: Arc::default(),
             intraday_cache: Arc::default(),
+            fundamentals_cache: Arc::default(),
         }
     }
 
@@ -668,6 +771,53 @@ impl YahooClient {
         Ok(data)
     }
 
+    /// Annual and quarterly statements. Kept a day: companies report quarterly.
+    /// ponytail: in memory only; write to the data volume when #176 sweeps the whole exchange.
+    pub async fn fundamentals(&self, symbol: &str) -> Result<Arc<Fundamentals>, ProviderError> {
+        let symbol = validate_symbol(symbol)?;
+        if let Some((at, data)) = self
+            .fundamentals_cache
+            .lock()
+            .expect("cache lock")
+            .get(&symbol)
+            && at.elapsed() < Duration::from_secs(24 * 3600)
+        {
+            return Ok(Arc::clone(data));
+        }
+        let mut url = reqwest::Url::parse(&self.base_url)
+            .map_err(|e| ProviderError::InvalidRequest(e.to_string()))?;
+        url.path_segments_mut()
+            .map_err(|_| ProviderError::InvalidRequest("base url cannot be a base".to_string()))?
+            .extend([
+                "ws",
+                "fundamentals-timeseries",
+                "v1",
+                "finance",
+                "timeseries",
+                &symbol,
+            ]);
+        let types: Vec<String> = ["annual", "quarterly"]
+            .iter()
+            .flat_map(|k| FUNDAMENTAL_FIELDS.iter().map(move |f| format!("{k}{f}")))
+            .collect();
+        let now = Utc::now().timestamp();
+        url.query_pairs_mut()
+            .append_pair("symbol", &symbol)
+            .append_pair("type", &types.join(","))
+            // Ten years back; Yahoo returns what it has (about four).
+            .append_pair("period1", &(now - 10 * 366 * 86_400).to_string())
+            .append_pair("period2", &now.to_string());
+        let data = Arc::new(parse_fundamentals(
+            &symbol,
+            &self.get_with_retry(url).await?,
+        )?);
+        self.fundamentals_cache
+            .lock()
+            .expect("cache lock")
+            .insert(symbol, (Instant::now(), Arc::clone(&data)));
+        Ok(data)
+    }
+
     /// `region` ("IN", "US", …) steers Yahoo's ranking towards that market's listings.
     pub async fn search(&self, query: &str, region: &str) -> Result<Vec<SearchHit>, ProviderError> {
         let query = query.trim();
@@ -726,6 +876,39 @@ mod tests {
     const RELIANCE: &str = include_str!("../tests/fixtures/yahoo_chart_reliance_1y.json");
     const NOT_FOUND: &str = include_str!("../tests/fixtures/yahoo_chart_not_found.json");
     const SEARCH: &str = include_str!("../tests/fixtures/yahoo_search_nifty.json");
+    const FUNDAMENTALS: &str = include_str!("../tests/fixtures/yahoo_fundamentals_reliance.json");
+
+    #[test]
+    fn fundamentals_are_read_by_period_and_line() {
+        // As Yahoo sent it on 3 Dec 2026.
+        let f = parse_fundamentals("RELIANCE.NS", FUNDAMENTALS).unwrap();
+        assert_eq!(f.currency.as_deref(), Some("INR"));
+        assert_eq!(f.annual.len(), 4);
+        assert!(f.annual.windows(2).all(|w| w[0].end < w[1].end));
+        let fy26 = f.annual.last().unwrap();
+        assert_eq!(fy26.end, NaiveDate::from_ymd_opt(2026, 3, 31).unwrap());
+        assert_eq!(fy26.values["TotalRevenue"], 10_572_190_000_000.0);
+        assert_eq!(fy26.values["NetIncome"], 807_750_000_000.0);
+        assert!(
+            fy26.values.contains_key("TotalAssets")
+                && fy26.values.contains_key("OperatingCashFlow")
+        );
+        assert_eq!(
+            f.quarterly.last().unwrap().values["NetIncome"],
+            255_480_000_000.0
+        );
+        // An index has no statements: empty, not an error.
+        let idx = parse_fundamentals(
+            "^NSEI",
+            r#"{"timeseries":{"result":[{"meta":{"symbol":["^NSEI"],"type":["annualNetIncome"]}}],"error":null}}"#,
+        )
+        .unwrap();
+        assert!(idx.annual.is_empty() && idx.currency.is_none());
+        // A body we don't understand is an error carrying the body, never "no statements".
+        let e = parse_fundamentals("X", r#"{"finance":{"error":{"code":"Unauthorized"}}}"#)
+            .unwrap_err();
+        assert!(e.to_string().contains("Unauthorized"), "{e}");
+    }
 
     fn after_close() -> DateTime<Utc> {
         DateTime::from_timestamp(1_800_000_000, 0).unwrap()

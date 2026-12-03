@@ -554,6 +554,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/instruments/search", get(search_instruments))
         .route("/api/v1/bars", get(bars))
         .route("/api/v1/quote", get(quote))
+        .route("/api/v1/fundamentals", get(fundamentals))
         .route("/api/v1/live", get(live))
         .route("/api/v1/health/detail", get(health_detail))
         .route("/api/v1/explain", post(explain::explain))
@@ -1829,6 +1830,27 @@ fn watch(state: &AppState, symbol: &str) {
             watched.insert(symbol.to_string(), (sub, now));
         }
     }
+}
+
+/// A company's annual and quarterly statements (#86), with where and when they came from.
+async fn fundamentals(
+    State(state): State<AppState>,
+    Query(query): Query<QuoteQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let f = state
+        .yahoo
+        .fundamentals(&query.symbol)
+        .await
+        .map_err(ApiError::provider)?;
+    Ok(Json(serde_json::json!({
+        "symbol": f.symbol,
+        "currency": f.currency,
+        "annual": f.annual,
+        "quarterly": f.quarterly,
+        "source": "Yahoo Finance fundamentals time series (as the company reported, in its currency)",
+        "fetched_at": chrono::Utc::now(),
+        "note": if f.annual.is_empty() { "No statements: an index, fund, currency or a company Yahoo has no figures for." } else { "About four years of annual figures and five quarters: all Yahoo serves free." },
+    })))
 }
 
 async fn quote(
@@ -3403,6 +3425,17 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/fundamentals": {
+                "get": {
+                    "summary": "Annual and quarterly statements (revenue, profit, assets, debt, cash flow) with source and fetch time",
+                    "parameters": [{ "name": "symbol", "in": "query", "required": true, "schema": { "type": "string" } }],
+                    "responses": {
+                        "200": { "description": "Statements by period, oldest first; empty for instruments without them" },
+                        "400": { "description": "Invalid symbol" },
+                        "503": { "description": "Upstream data provider unavailable" }
+                    }
+                }
+            },
             "/api/v1/intraday": {
                 "get": {
                     "summary": "Intraday bars for the live chart (1d = 1-minute, 5d = 5-minute); display only",
@@ -4255,6 +4288,7 @@ mod tests {
             "/api/v1/instruments/search",
             "/api/v1/bars",
             "/api/v1/quote",
+            "/api/v1/fundamentals",
             "/api/v1/intraday",
             "/api/v1/news",
             "/api/v1/desk",
@@ -4280,6 +4314,8 @@ mod tests {
         include_str!("../../gm-integrations/tests/fixtures/yahoo_chart_reliance_10y.json");
     const INTRADAY: &str =
         include_str!("../../gm-integrations/tests/fixtures/yahoo_chart_reliance_1d_1m.json");
+    const FUNDAMENTALS: &str =
+        include_str!("../../gm-integrations/tests/fixtures/yahoo_fundamentals_reliance.json");
     const SEARCH_RELIANCE: &str =
         include_str!("../../gm-integrations/tests/fixtures/yahoo_search_reliance_in.json");
     const FRAMES: &str =
@@ -4334,7 +4370,11 @@ mod tests {
         };
         let stub = Router::new()
             .route("/v8/finance/chart/{symbol}", get(chart))
-            .route("/v1/finance/search", get(search));
+            .route("/v1/finance/search", get(search))
+            .route(
+                "/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}",
+                get(|| async { FUNDAMENTALS }),
+            );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
@@ -5725,6 +5765,22 @@ mod tests {
         assert_eq!(body["quality"]["n_bars"], 248);
         assert_eq!(body["quality"]["missing_days"], serde_json::json!([]));
         assert_eq!(body["quality"]["is_stale"], false);
+    }
+
+    #[tokio::test]
+    async fn fundamentals_come_by_period_with_their_source() {
+        let (status, body) = get_json(
+            market_app(false, None).await,
+            "/api/v1/fundamentals?symbol=RELIANCE.NS",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["currency"], "INR");
+        assert_eq!(body["annual"].as_array().unwrap().len(), 4);
+        assert_eq!(body["annual"][3]["end"], "2026-03-31");
+        assert_eq!(body["annual"][3]["values"]["NetIncome"], 807_750_000_000.0);
+        assert!(body["source"].as_str().unwrap().contains("Yahoo"));
+        assert!(body["fetched_at"].is_string());
     }
 
     #[tokio::test]

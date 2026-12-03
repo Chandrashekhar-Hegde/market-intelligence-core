@@ -90,6 +90,21 @@ endpoints). Responses are cached in-process for 60 s (`5d`/`1mo`) or 15 min.
 Symbols use Yahoo suffixes: `RELIANCE.NS`, `RELIANCE.BO`, `^NSEI`, `^BSESN`, `INR=X` (FX), `GC=F` (futures).
 Invalid input returns `400`, an unknown symbol `404`, and an upstream failure `503`.
 
+`GET /api/v1/fundamentals?symbol=…` (0.16, #86): a company's statements from Yahoo's
+fundamentals time series, served in the company's own currency as reported.
+- `annual` and `quarterly` are lists of `{end, values}`, oldest first.
+  - `values` maps a line to its number. The lines are TotalRevenue, GrossProfit,
+    OperatingIncome, EBIT, NetIncome, InterestExpense, DepreciationAndAmortization, TotalAssets,
+    CurrentAssets, CurrentLiabilities, CashAndCashEquivalents, LongTermDebt, TotalDebt,
+    StockholdersEquity, RetainedEarnings, OrdinarySharesNumber, OperatingCashFlow,
+    CapitalExpenditure and FreeCashFlow.
+  - A line Yahoo doesn't have for a period is absent, never 0.
+- `currency`, `source` and `fetched_at` give the provenance.
+- Yahoo serves about four years of annual figures and five quarters free.
+- An index, fund or currency comes back with empty lists and a `note`. An answer Yahoo sends that
+  can't be read is a 503 carrying the start of the body, never an empty list.
+- Kept in memory for a day.
+
 ## Analysis Endpoint
 
 `GET /api/v1/desk` is the market news desk: `{sources, stories, leans, reader, as_of}`.
