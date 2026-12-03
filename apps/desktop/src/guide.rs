@@ -58,6 +58,16 @@ const SECTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Your setup in numbers (the partner's 5-Star Setup)",
+        &[
+            "The setup, from the book The Power of One Setup: a stock above its 50- and 200-day averages builds a base of 4 to 8 months under one high, falls 25% or less, goes quiet on the right side, shows a big green candle with a smaller one inside it (or touches the high twice), and trades more on up days than down days. You buy as it closes above the high, with the stop under the right side's low.",
+            "Risk to reward on its own gives no edge. If a share's moves can't be told in advance, a trade aiming for 3 times its risk reaches the target before the stop 25% of the time (1 ÷ (1 + 3)), and a 1:2 trade 33% of the time (1 ÷ (1 + 2)). That comes from the maths of random paths (Bachelier, Feller, Doob). A setup has an edge only if it wins more often than that after costs.",
+            "We tested it on every NSE share from 2016 to 2026, delisted ones included: 2,918 breakouts, of which 141 passed the whole checklist, about 13 a year. With NIFTY and the Smallcap 100 above their 10-day averages, a 1:3 target won 36% of 105 trades and made 0.34 times the risk a trade after costs. Random shares bought on the same days with the same stop made 0.20: less, but not by more than chance, and the edge shrank in the second half of the decade. The market's mood did most of the work, not the pattern.",
+            "The book's exit (half at 3 times the risk, the rest on a close under the 10-day average) and the call's +10% in two days did worst of the nine exits tried: the 10-day average is crossed soon after a breakout, so winners are cut early. The market filter is right that falls get bigger when NIFTY is under its 10-day average, so risking less then (the book's 0.25%) is sound.",
+            "So the app makes no call on this setup. Instrument shows the checklist on any share with its numbers, the size the stop allows for ₹10 lakh, the odds and the tested record. Explore's 5-Star watch lists today's matches. Every step, with its maths, sources and results, is in docs/CHART-TO-QUANT.md.",
+        ],
+    ),
+    (
         "The maths, with sources",
         &[
             "Returns: r(t) = ln(S(t) / S(t−1)), the log change of the closing price S. Numbers in [brackets] are entries in docs/REFERENCES.md.",

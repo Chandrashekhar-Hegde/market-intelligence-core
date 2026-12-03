@@ -8,6 +8,9 @@
   already claimed and in progress; otherwise take the first `agent-ready` ROADMAP row whose
   blockers are closed. With the owner's access, also keep the private board in step:
   `gh project item-list 3 --owner Chandrashekhar-Hegde --format json`.
+- **Standing rules** are AGENTS.md principles 7–10: Rust only (the one exception is
+  `scripts/gen_reference.py`), the writing rules in `docs/WRITING.md`, a `docs/CHART-TO-QUANT.md`
+  entry before any trading idea drives a call, and `audit_live` after analysis changes.
 - **Skills.** The project ships a Rust skill (`.claude/skills/rust`, mirrored in `.agents/skills`).
   Railway work goes through the `use-railway` skill.
 - **Long commands.** Run `scripts/check.sh` in the foreground with a long timeout; a full run takes

@@ -40,6 +40,24 @@ out of sample on that instrument (Phase 0.6).
    Providers fetch, the API passes data in, and Monte Carlo uses seeded ChaCha8 (same seed gives
    byte-identical output).
 6. **No live order placement.** `ExecutionMode::Live` stays disabled.
+7. **Rust only, forever** (owner, 3 Dec 2026). App, API, domain, studies and audits are all Rust,
+   and new studies are `gm-api` binaries (like `bin/five_star.rs`).
+   - The old `scripts/research/*.py` are a frozen record; their results are quoted. Port one to
+     Rust when it is next re-run.
+   - **One exception, with its reason:** `scripts/gen_reference.py` stays Python. A maths check
+     is only independent if a different implementation (scipy, statsmodels, arch) produces the
+     reference. It makes test data, never shipped code.
+   - The gate's shell scripts stay.
+8. **Words people can read.** Every number on screen says what happened in rupees or %, out of
+   what, how sure we are, and what to do. Jargon appears only under "How this is worked out".
+   Rules: [docs/WRITING.md](docs/WRITING.md). Gemini words an answer (`POST /api/v1/explain`), the
+   app's own sentences are the fallback, and every number Gemini writes must come from the facts.
+9. **Chart to quant.** A trading idea from a person or a book gets an entry in
+   [docs/CHART-TO-QUANT.md](docs/CHART-TO-QUANT.md) before it can drive a call. The entry has six
+   headings: original idea, what we did, the maths, who it comes from, references, and the result
+   on NSE. References go in `docs/REFERENCES.md` only after their DOI or source is checked.
+10. **Verify for real.** After any change to the analysis, run `audit_live` against production
+    and check Settings → "Is it working?" (`/api/v1/health/detail`). Report what wasn't verified.
 
 ## Repo map
 
@@ -49,6 +67,8 @@ crates/
     src/analysis/     the engine: distribution, predictability, volatility (EWMA, GARCH-t),
                       montecarlo, risk, validation (walk-forward), multi (comparison),
                       numeric (OLS, Nelder–Mead)
+    src/analysis/setup.rs   the partner's 5-Star Setup: checklist, honest fills, exits, deflated Sharpe
+    src/analysis/sizing.rs  position size, target-before-stop odds, Kelly, chance of a fall
     src/quality.rs    data-quality report for bar series
     src/{features,stochastic,indicators,event_study,model,...}.rs   older decision path (its /decide route is retired: 410)
     tests/fixtures/   5y real adjusted closes (AAPL, ^GSPC, ^NSEI) + reference.json
@@ -60,6 +80,11 @@ crates/
     tests/fixtures/     recorded Yahoo responses and stream frames
   gm-api/             Axum HTTP: /api/v1/{instruments/search,bars,quote,stream,analyze,compare},
                       access gate, CORS, legacy fixture routes (/events, /payments/*; /decide answers 410)
+    src/setup.rs        /api/v1/setup: the 5-Star check on one share (record: five_star.json)
+    src/explain.rs      /api/v1/explain: Gemini words an answer; numbers checked, template fallback
+    src/exchange.rs     NSE daily-file store, the screen, the momentum lean and the 5-Star watch
+    src/bin/            five_star (the setup study), audit_live (recompute production),
+                        wording_review (Gemini reads the UI's sentences), backfill_news, replay_plan
   gm-persistence/     Postgres (optional; nothing in the market path needs it yet)
   gm-worker/          migration CLI
 apps/desktop/         THE app, desktop and web (Rust, GPUI via gpui-kit 0.11, Longbridge's
@@ -130,6 +155,7 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 | Measure NSE stream lag (09:15–15:30 IST) | `LIVE_STREAM_SYMBOL=RELIANCE.NS cargo test -p gm-integrations -- --ignored live_stream --nocapture` |
 | Backfill news history, then load it into production | `cargo run --release -p gm-api --bin backfill_news -- <dir>`, then `backfill_news read <dir>` (needs `GM_LLM_*`), then `BASE_URL=… GM_ACCESS_TOKEN=… scripts/upload_backfill.sh <dir>` |
 | Does the app's wording make sense? (Gemini review, suggestions only) | `GM_LLM_BASE_URL=… GM_LLM_MODEL=… GM_LLM_API_KEY=… cargo run --release -p gm-api --bin wording_review -- out.md`, then apply by hand per `docs/WRITING.md` |
+| Test the partner's 5-Star Setup on every NSE listing (writes `target/five_star/results.md`; copy `results.json` to `crates/gm-api/src/five_star.json` to update the app) | `cargo run --release -p gm-api --bin five_star` (about 30 min the first time, then seconds) |
 | Is production really doing the maths? | `GM_ACCESS_TOKEN=… cargo run --release -p gm-api --bin audit_live` (recomputes 5 instruments from production's own bars; every number must match) |
 | Run the Mac app against production | `make app` (token from `GM_ACCESS_TOKEN` or Railway; never printed) |
 | Run the Mac app against a local API | `make app-local` (starts the API, no token) |
@@ -148,7 +174,9 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 3. Build with tests at every layer you touch (see "Testing rules"). Update docs in the same change:
    - `docs/STATUS.md` when what works changes;
    - `docs/METHODOLOGY.md` for any new statistic;
-   - `docs/API.md` and the `/openapi.json` handler for any route.
+   - `docs/API.md` and the `/openapi.json` handler for any route;
+   - `docs/CHART-TO-QUANT.md` and `docs/REFERENCES.md` for any trading idea (principle 9);
+   - `docs/CONSTANTS.md` for any constant.
 4. `git push` runs the full gate through the pre-push hook. Don't bypass it with `--no-verify`.
 5. Open a PR with "Closes #N". CI (`.github/workflows/ci.yml`) must be green.
 6. Merge with a merge commit. **Railway deploys `main` automatically.** Wait for that deployment
@@ -190,7 +218,7 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 - **Environment variables:** `GM_ACCESS_TOKEN` (the beta gate) and `RUST_LOG`. Optional:
   `GM_LLM_BASE_URL`, `GM_LLM_MODEL`, `GM_LLM_API_KEY` turn on a model that reads news headlines
   (any OpenAI-compatible endpoint; production uses Gemini `gemini-3.1-flash-lite` at
-  `https://generativelanguage.googleapis.com/v1beta/openai`, keys in Railway only; `GM_LLM_API_KEY` may list several separated by commas, used in turn as each reaches its daily limit); without them the built-in reader is used. `GM_DATA_DIR`
+  `https://generativelanguage.googleapis.com/v1beta/openai`, keys in Railway only; `GM_LLM_API_KEY` lists three keys from three Google projects (about 1,500 requests a day in all), separated by commas, used in turn as each reaches its daily limit); without them the built-in reader is used. `GM_DATA_DIR`
   turns on the news recorder (Phase 0.8). In production it points at a Railway volume mounted at
   `/data`, with `RAILWAY_RUN_UID=0` so `docker-entrypoint.sh` can give the volume to the `gm`
   user before dropping root. The server itself never runs as root. The Dockerfile sets

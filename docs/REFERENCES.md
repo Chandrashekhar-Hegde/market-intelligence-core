@@ -36,6 +36,20 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R28 | SEBI interim order (2026): social-media pump-and-dump in 82 SME stocks. *As reported; the order is to be checked on sebi.gov.in.* | sebi.gov.in |
 | R29 | Gigerenzer, G. (2011). What are natural frequencies? *BMJ* 343, d6386. | doi:10.1136/bmj.d6386 |
 | R30 | Spiegelhalter, D. (2017). Risk and uncertainty communication. *Annual Review of Statistics and Its Application* 4, 31–60. | doi:10.1146/annurev-statistics-010814-020148 |
+| R31 | Lo, A. W., Mamaysky, H. & Wang, J. (2000). Foundations of technical analysis: computational algorithms, statistical inference, and empirical implementation. *Journal of Finance* 55(4), 1705–1765. | doi:10.1111/0022-1082.00265 |
+| R32 | Bailey, D. H. & López de Prado, M. (2014). The deflated Sharpe ratio: correcting for selection bias, backtest overfitting and non-normality. *Journal of Portfolio Management* 40(5), 94–107. | doi:10.3905/jpm.2014.40.5.094 |
+| R33 | Moreira, A. & Muir, T. (2017). Volatility-managed portfolios. *Journal of Finance* 72(4), 1611–1644. | doi:10.1111/jofi.12513 |
+| R34 | Jegadeesh, N. & Titman, S. (1993). Returns to buying winners and selling losers: implications for stock market efficiency. *Journal of Finance* 48(1), 65–91. | doi:10.1111/j.1540-6261.1993.tb04702.x |
+| R35 | George, T. J. & Hwang, C.-Y. (2004). The 52-week high and momentum investing. *Journal of Finance* 59(5), 2145–2176. | doi:10.1111/j.1540-6261.2004.00695.x |
+| R36 | Kelly, J. L. (1956). A new interpretation of information rate. *Bell System Technical Journal* 35(4), 917–926. | doi:10.1002/j.1538-7305.1956.tb03809.x |
+| R37 | Thorp, E. O. (2006). The Kelly criterion in blackjack, sports betting, and the stock market. *Handbook of Asset and Liability Management* 1, ch. 9. | doi:10.1016/S1872-0978(06)01009-X |
+| R38 | Feller, W. (1968). *An Introduction to Probability Theory and Its Applications*, vol. 1, 3rd ed., ch. XIV (random walk and ruin problems). Wiley. | book |
+| R39 | Karatzas, I. & Shreve, S. E. (1991, corrected 1998). *Brownian Motion and Stochastic Calculus*, 2nd ed. Springer (optional stopping, scale functions). | doi:10.1007/978-1-4612-0949-2 |
+| R40 | Engle, R. F. (1982). Autoregressive conditional heteroscedasticity with estimates of the variance of United Kingdom inflation. *Econometrica* 50(4), 987–1007. | doi:10.2307/1912773 |
+| R41 | Brock, W., Lakonishok, J. & LeBaron, B. (1992). Simple technical trading rules and the stochastic properties of stock returns. *Journal of Finance* 47(5), 1731–1764. | doi:10.1111/j.1540-6261.1992.tb04681.x |
+| R42 | Harvey, C. R., Liu, Y. & Zhu, H. (2016). … and the cross-section of expected returns. *Review of Financial Studies* 29(1), 5–68. | doi:10.1093/rfs/hhv059 |
+| R43 | Jiang, J., Kelly, B. & Xiu, D. (2023). (Re-)Imag(in)ing price trends. *Journal of Finance* 78(6), 3193–3249. | doi:10.1111/jofi.13268 |
+| R44 | Bachelier, L. (1900). Théorie de la spéculation. *Annales scientifiques de l'École Normale Supérieure* 17, 21–86. | doi:10.24033/asens.476 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

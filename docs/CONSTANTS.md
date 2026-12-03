@@ -210,6 +210,7 @@ study reports how much each choice matters.
 | `MAX_HOLD` | 250 sessions | Convention | A trade still open after a year is valued at that close |
 | `COST` | 0.25% a round trip | Market fact | NSE delivery: STT, stamp duty, exchange and SEBI fees, GST, DP charge, spread (as `plain.rs`) |
 | `EULER_GAMMA` | 0.5772… | Convention | Euler–Mascheroni constant, in the expected maximum of normals (Bailey & López de Prado 2014) |
+| `WATCH_NEAR` (`gm-api` `exchange.rs`, #231) | 5% | Partner's rule | The 5-Star watch lists stocks within 5% under the base's high: the book's "close to resistance" |
 
 ## Sizing (`sizing.rs`, #230)
 | Constant | Value | Kind | Basis |
