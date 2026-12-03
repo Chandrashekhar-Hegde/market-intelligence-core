@@ -41,7 +41,11 @@ pub async fn setup(
     State(state): State<AppState>,
     Query(q): Query<SetupQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    if !(q.capital > 0.0) || q.risk.is_some_and(|r| !(r > 0.0 && r <= 0.05)) {
+    if !q.capital.is_finite()
+        || q.capital <= 0.0
+        || q.risk
+            .is_some_and(|r| !(0.0..=0.05).contains(&r) || r == 0.0)
+    {
         return Err(ApiError::bad_request(
             "capital must be positive and risk between 0 and 5% (0.05)",
         ));
