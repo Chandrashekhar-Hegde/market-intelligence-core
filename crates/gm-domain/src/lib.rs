@@ -1,4 +1,5 @@
 pub mod analysis;
+pub mod asset;
 pub mod context;
 pub mod event_study;
 pub mod features;

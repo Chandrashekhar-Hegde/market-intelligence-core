@@ -610,3 +610,10 @@ The owner: "The compare feature is broken."
   - The price chart ignored live trades for up to a minute after opening an instrument, and kept
     the old instrument's 1-minute bars when another was opened on 1D. Both are fixed, and a US
     session past IST midnight is one bar again.
+- **3 Dec (night): forex, gold, metals and energy begin (0.18, #257).**
+  - The owner asked for forex, gold and metals. The app opened them but treated them as Indian
+    shares: share costs, a "live" label on 10-minute-old CME prices, split adjustment of futures
+    rolls, and company cards on GOLDBEES.
+  - Each instrument now has a class, costs through its Indian route (from a broker's published
+    schedule), and a line saying how a resident can hold it, following RBI's rules for forex.
+  - WTI crude no longer fails to analyse on its −$37.63 day.

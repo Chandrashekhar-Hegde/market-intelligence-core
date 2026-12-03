@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{numeric, plain::DP_CHARGE, signals::ROUND_TRIP_COST};
+use super::numeric;
 
 /// The periods asked about: the same as the profit-or-loss ranges.
 pub const GOAL_HORIZONS: [usize; 5] = [1, 3, 5, 21, 63];
@@ -42,8 +42,9 @@ pub fn goal_odds(
     amount: f64,
     goal: f64,
     max_loss: f64,
+    costs: crate::asset::Costs,
 ) -> Vec<GoalRow> {
-    let costs = amount * ROUND_TRIP_COST + DP_CHARGE;
+    let costs = costs.on(amount);
     let mut cum = Vec::with_capacity(returns.len() + 1);
     cum.push(0.0);
     for r in returns {
@@ -124,7 +125,7 @@ mod tests {
     #[test]
     fn a_steady_rise_always_reaches_a_modest_goal() {
         let rise = vec![0.01; 300];
-        let rows = goal_odds(&rise, &[21], 10_000.0, 500.0, 500.0);
+        let rows = goal_odds(&rise, &[21], 10_000.0, 500.0, 500.0, Default::default());
         let r = &rows[0];
         assert_eq!(r.ends_at_goal, 1.0);
         assert_eq!(r.touches_goal, 1.0);
@@ -137,7 +138,14 @@ mod tests {
     #[test]
     fn touching_is_never_less_likely_than_ending_and_the_race_adds_up() {
         for goal in [0.0, 100.0, 300.0, 1_000.0] {
-            for row in goal_odds(&choppy(), &GOAL_HORIZONS, 10_000.0, goal, 400.0) {
+            for row in goal_odds(
+                &choppy(),
+                &GOAL_HORIZONS,
+                10_000.0,
+                goal,
+                400.0,
+                Default::default(),
+            ) {
                 assert!(row.touches_goal >= row.ends_at_goal, "{goal}: {row:?}");
                 let total = row.goal_first + row.limit_first + row.neither;
                 assert!((total - 1.0).abs() < 1e-12, "{goal}: {row:?}");
@@ -149,11 +157,11 @@ mod tests {
 
     #[test]
     fn a_bigger_goal_is_touched_less_often_and_costs_count() {
-        let small = &goal_odds(&choppy(), &[5], 10_000.0, 50.0, 400.0)[0];
-        let big = &goal_odds(&choppy(), &[5], 10_000.0, 400.0, 400.0)[0];
+        let small = &goal_odds(&choppy(), &[5], 10_000.0, 50.0, 400.0, Default::default())[0];
+        let big = &goal_odds(&choppy(), &[5], 10_000.0, 400.0, 400.0, Default::default())[0];
         assert!(big.touches_goal < small.touches_goal);
         // After ₹41 of costs a +0.5% day (₹50 gross) doesn't make ₹50.
-        let one_day = &goal_odds(&choppy(), &[1], 10_000.0, 50.0, 400.0)[0];
+        let one_day = &goal_odds(&choppy(), &[1], 10_000.0, 50.0, 400.0, Default::default())[0];
         assert!(
             (one_day.touches_goal - 1.0 / 3.0).abs() < 0.01,
             "{one_day:?}"
@@ -163,7 +171,15 @@ mod tests {
     #[test]
     fn periods_longer_than_the_history_are_left_out() {
         assert_eq!(
-            goal_odds(&[0.01; 10], &[1, 21], 10_000.0, 100.0, 100.0).len(),
+            goal_odds(
+                &[0.01; 10],
+                &[1, 21],
+                10_000.0,
+                100.0,
+                100.0,
+                Default::default()
+            )
+            .len(),
             1
         );
     }

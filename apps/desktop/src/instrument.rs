@@ -258,10 +258,23 @@ impl InstrumentView {
 
     /// The 5-Star Setup check, for shares only (indices, FX, gold and crypto have no base to
     /// break out of in the book's sense).
+    /// The instrument shown is one company's shares: the company and 5-Star cards are for those
+    /// only (not ETFs such as GOLDBEES, indices, currencies, futures or coins).
+    fn is_share(&self) -> bool {
+        let Load::Ready(i) = &self.state else {
+            return false;
+        };
+        match i.class() {
+            Some(c) => c == gm_domain::asset::AssetClass::Share,
+            // An answer saved before 0.18 has no class: judge by the symbol, as before.
+            None => !(i.symbol.starts_with('^') || i.symbol.contains('=')),
+        }
+    }
+
     fn ask_setup(&mut self, cx: &mut Context<Self>) {
         let Load::Ready(i) = &self.state else { return };
         let symbol = i.symbol.clone();
-        if symbol.starts_with('^') || symbol.contains('=') || symbol.contains('-') {
+        if !self.is_share() {
             self.setup = None;
             return;
         }
@@ -797,7 +810,7 @@ impl InstrumentView {
     /// The company's last four years in plain rows; nothing for indices, currencies and coins.
     /// Fixed minimum height while it loads, so the page doesn't move.
     fn company_card(&self, symbol: &str, cx: &App) -> Option<gpui_kit::Div> {
-        if symbol.starts_with('^') || symbol.contains('=') || symbol.contains('-') {
+        if !self.is_share() {
             return None;
         }
         let t = cx.theme();
@@ -867,7 +880,7 @@ impl InstrumentView {
     /// The card: the checklist with its numbers, the size, the odds and the tested record.
     /// Drawn at a fixed minimum height from the start, so the page doesn't move when it arrives.
     fn setup_card(&self, symbol: &str, cx: &App) -> Option<gpui_kit::Div> {
-        if symbol.starts_with('^') || symbol.contains('=') || symbol.contains('-') {
+        if !self.is_share() {
             return None;
         }
         let t = cx.theme();
@@ -1142,7 +1155,7 @@ fn explain_facts(i: &api::Instrument) -> serde_json::Value {
             "question": a.question, "answer": a.verdict, "why": a.why,
         })).collect::<Vec<_>>(),
         "profit_or_loss_on_10000_after_costs": p.ranges.iter().map(|r| {
-            let x = pnl(r, AMOUNT);
+            let x = pnl(r, AMOUNT, i.costs());
             serde_json::json!({
                 "period": r.label,
                 "range_90_percent_of_past_cases": format!("{} to {}", money(x.low), money(x.high)),
@@ -1191,12 +1204,13 @@ fn heading(text: &'static str) -> gpui_kit::Div {
 fn pnl_rows(
     rows: &[RangeRow],
     amount: f64,
+    costs: gm_domain::asset::Costs,
     selected: usize,
     cx: &mut Context<InstrumentView>,
 ) -> gpui_kit::Div {
     let t = cx.theme().clone();
     let pal = crate::tokens::palette(cx);
-    let all: Vec<Pnl> = rows.iter().map(|r| pnl(r, amount)).collect();
+    let all: Vec<Pnl> = rows.iter().map(|r| pnl(r, amount, costs)).collect();
     let lo = all
         .iter()
         .map(|p| p.low.min(p.dip_1_in_20))
@@ -1277,11 +1291,30 @@ fn pnl_rows(
     }))
 }
 
+/// The live line's first words: live only when the last trade is under a minute old. BSE comes
+/// about 15 minutes late and CME futures about 10, and a share nobody is trading has no fresh
+/// price either; both are said as they are.
+pub fn live_words(open: bool, behind_secs: Option<i64>) -> String {
+    match (open, behind_secs) {
+        (false, _) => "Market closed".into(),
+        (true, Some(s)) if s > 60 => format!(
+            "Market open, but this price is {} min old (a delayed feed, or no trades since)",
+            (s + 30) / 60
+        ),
+        (true, _) => "Market open, live (checked every 2 s)".into(),
+    }
+}
+
 /// The probability mountain for one period: how many futures in 100 land in each rupee band
 /// after costs; red loses, green makes money, the darker bar is the most likely band.
-fn mountain_view(row: &RangeRow, amount: f64, cx: &App) -> gpui_kit::Div {
+fn mountain_view(
+    row: &RangeRow,
+    amount: f64,
+    costs: gm_domain::asset::Costs,
+    cx: &App,
+) -> gpui_kit::Div {
     let t = cx.theme();
-    let bins = mountain(row, amount, 25);
+    let bins = mountain(row, amount, 25, costs);
     let rs = |v: f64| {
         format!(
             "{}{}",
@@ -1290,7 +1323,7 @@ fn mountain_view(row: &RangeRow, amount: f64, cx: &App) -> gpui_kit::Div {
         )
     };
     // The same count as the row above (all 101 percentiles), so the two never disagree.
-    let profit = pnl(row, amount).profit_chance;
+    let profit = pnl(row, amount, costs).profit_chance;
     let peak = bins.iter().find(|b| b.peak).cloned();
     let pal = crate::tokens::palette(cx);
     let (red, green, red_l, green_l, muted) = (
@@ -1395,11 +1428,7 @@ impl Render for InstrumentView {
                 let when = live.map(|q| {
                     format!(
                         "{} · last trade {}{}",
-                        if q.market_open {
-                            "Market open, live (checked every 2 s)"
-                        } else {
-                            "Market closed"
-                        },
+                        live_words(q.market_open, q.behind_secs),
                         q.last_trade_at.as_deref().map(fmt::ist).unwrap_or_default(),
                         q.close_range.map_or(String::new(), |[lo, hi]| format!(
                             " · today's close: 90% chance between {} and {}",
@@ -1471,6 +1500,12 @@ impl Render for InstrumentView {
                             .child(div().text_xs().text_color(muted).child(by))
                             .child(div().child(text))
                     })
+                    .children(i.route().map(|r| {
+                        div()
+                            .mt_2()
+                            .text_sm()
+                            .child(format!("How to hold this in India: {r}"))
+                    }))
                     .child(v_flex().mt_3().gap_2().children(p.answers.iter().map(|a| {
                         // The verdict and its first sentence; the full reasoning is under the maths.
                         let first = a
@@ -1538,12 +1573,18 @@ impl Render for InstrumentView {
                                         .child(Input::new(&self.amount)),
                                 ),
                         )
-                        .child(pnl_rows(&p.ranges, amount.max(1.0), self.selected, cx))
+                        .child(pnl_rows(
+                            &p.ranges,
+                            amount.max(1.0),
+                            i.costs(),
+                            self.selected,
+                            cx,
+                        ))
                         .children(
                             p.ranges
                                 .iter()
                                 .find(|r| r.horizon_days == self.selected)
-                                .map(|row| mountain_view(row, amount.max(1.0), cx)),
+                                .map(|row| mountain_view(row, amount.max(1.0), i.costs(), cx)),
                         )
                         .children(
                             p.drag
@@ -1704,6 +1745,22 @@ use gpui_kit::prelude::FluentBuilder as _;
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_price_minutes_old_is_never_called_live() {
+        use super::live_words;
+        assert_eq!(
+            live_words(true, Some(2)),
+            "Market open, live (checked every 2 s)"
+        );
+        assert_eq!(
+            live_words(true, None),
+            "Market open, live (checked every 2 s)"
+        );
+        // BSE: 15 minutes behind.
+        assert!(live_words(true, Some(15 * 60 + 4)).contains("this price is 15 min old"));
+        assert_eq!(live_words(false, Some(900)), "Market closed");
+    }
+
+    #[test]
     fn the_company_card_reads_in_crores_and_plain_words() {
         let v = serde_json::json!({
             "currency": "INR",
@@ -1817,6 +1874,7 @@ mod tests {
             last_trade_at: None,
             market_open: open,
             close_range: None,
+            behind_secs: None,
         };
         let shown = "RELIANCE.NS";
         assert_eq!(poll_wait(&None, shown), LIVE_POLL);

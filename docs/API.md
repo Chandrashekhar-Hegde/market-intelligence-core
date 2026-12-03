@@ -388,6 +388,17 @@ gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
 the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mean_cash`,
 `beat_cash`, `beat_nifty`, `beat_third`, `breach`, `picks`, and a plain `line`.
 
+`GET /api/v1/analyze` also returns `asset` (0.18, #257):
+- `class`: share | etf | index | currency | metal | energy | future | crypto;
+- `route`: how a resident of India can hold it, in one sentence, or `null` for shares, ETFs and
+  indices;
+- `costs`: `{rate, fixed}`, the round trip through that route, used by every rupee result. The
+  goal route and the rule test use the same costs.
+
+`GET /api/v1/quote` returns `behind_secs` (0.18): seconds since the last trade while the market
+is open, `null` when it is closed. `delayed` is now true only when that is over 60 s (a delayed
+feed such as BSE or CME, or no trades). Before, it meant "not from the stream".
+
 `GET /api/v1/plan` also returns, since 3 Dec 2026:
 - `skipped_picks`: each pick left out, with why (no longer trades on NSE, or not listed).
 - `prices_as_of`: the close the prices come from.

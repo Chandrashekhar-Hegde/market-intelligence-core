@@ -302,6 +302,22 @@ pub struct Instrument {
     pub quality: Value,
 }
 
+impl Instrument {
+    /// What a round trip costs through its Indian route (NSE delivery for shares and ETFs).
+    pub fn costs(&self) -> gm_domain::asset::Costs {
+        serde_json::from_value(self.analysis["asset"]["costs"].clone()).unwrap_or_default()
+    }
+
+    pub fn class(&self) -> Option<gm_domain::asset::AssetClass> {
+        serde_json::from_value(self.analysis["asset"]["class"].clone()).ok()
+    }
+
+    /// How a resident of India can hold it; None for shares, ETFs and indices.
+    pub fn route(&self) -> Option<String> {
+        self.analysis["asset"]["route"].as_str().map(str::to_string)
+    }
+}
+
 /// A typed name ("reliance") or a symbol ("RELIANCE.NS", "^NSEI") to a symbol.
 pub async fn resolve(text: &str) -> Result<String, String> {
     let t = text.trim();
@@ -710,6 +726,9 @@ pub struct Quote {
     /// While the session runs: where today's close is likely to land (9 in 10).
     #[serde(skip)]
     pub close_range: Option<[f64; 2]>,
+    /// Seconds since the last trade while the market is open (the server's clock).
+    #[serde(skip)]
+    pub behind_secs: Option<i64>,
 }
 
 /// Intraday bars (start, open, high, low, close) for "1d" (1-minute), "5d" (5-minute) or
@@ -745,6 +764,7 @@ pub async fn quote(symbol: &str) -> Result<Quote, String> {
     q.close_range = serde_json::from_value(v["close_range"].clone())
         .ok()
         .flatten();
+    q.behind_secs = v["behind_secs"].as_i64();
     Ok(q)
 }
 

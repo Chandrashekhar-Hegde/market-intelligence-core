@@ -415,7 +415,18 @@ pub fn parse_chart(body: &str, now: DateTime<Utc>) -> Result<ChartData, Provider
     let mut bars = by_date.into_values().collect::<Vec<_>>();
     let bad_prints_removed = gm_domain::quality::bad_prints(&bars);
     bars.retain(|b| !bad_prints_removed.contains(&b.date));
-    let splits_inferred = gm_domain::quality::unrecorded_splits(&bars);
+    // Only shares and funds split; a jump in a currency, futures (a contract roll) or index
+    // series is a real move.
+    let class = gm_domain::asset::classify(
+        &meta.symbol,
+        meta.instrument_type.as_deref(),
+        meta.long_name.as_deref().or(meta.short_name.as_deref()),
+    );
+    let splits_inferred = if gm_domain::asset::can_split(class) {
+        gm_domain::quality::unrecorded_splits(&bars)
+    } else {
+        Vec::new()
+    };
     gm_domain::quality::apply_splits(&mut bars, &splits_inferred);
 
     let session = regular_session(meta);
@@ -1096,6 +1107,40 @@ mod tests {
                 ..
             }]
         ));
+    }
+
+    #[test]
+    fn only_shares_and_funds_are_split_adjusted() {
+        // 60 days at 100, then 60 at 50: a 2-for-1 split on a share, a real halving elsewhere.
+        let chart = |symbol: &str, kind: &str| {
+            let ts: Vec<i64> = (0..120).map(|i| 1_700_000_000 + i * 86_400).collect();
+            let px: Vec<f64> = (0..120)
+                .map(|i| if i < 60 { 100.0 } else { 50.0 })
+                .collect();
+            serde_json::json!({"chart": {"result": [{
+                "meta": {"symbol": symbol, "instrumentType": kind, "gmtoffset": 0},
+                "timestamp": ts,
+                "indicators": {"quote": [{"open": px, "high": px, "low": px, "close": px,
+                    "volume": vec![1000; 120]}]},
+            }], "error": null}})
+            .to_string()
+        };
+        let share = parse_chart(&chart("X.NS", "EQUITY"), after_close()).unwrap();
+        assert_eq!(
+            share.splits_inferred.len(),
+            1,
+            "a share's halving is a split"
+        );
+        assert_eq!(share.bars[0].close, 50.0, "and the history is adjusted");
+        for (sym, kind) in [
+            ("GC=F", "FUTURE"),
+            ("INR=X", "CURRENCY"),
+            ("^NSEI", "INDEX"),
+        ] {
+            let d = parse_chart(&chart(sym, kind), after_close()).unwrap();
+            assert!(d.splits_inferred.is_empty(), "{sym}");
+            assert_eq!(d.bars[0].close, 100.0, "{sym} keeps its prices");
+        }
     }
 
     #[test]

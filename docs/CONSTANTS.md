@@ -161,6 +161,19 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MAX_HOLDINGS` | 10 | Judgement | As Compare and Your mix |
 | `MIN_COMMON_DAYS` | 60 shared days | Judgement | About three months: the least for a volatility worth quoting |
 
+## Asset classes and costs (`asset.rs`, 0.18)
+Charges from a discount broker's published schedule (zerodha.com/charges, read 3 Dec 2026). Each
+round trip is buy plus sell; GST is 18% on brokerage, exchange and SEBI fees.
+
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `EQUITY_DELIVERY` | 0.25% + ₹15.93 | Market fact | NSE delivery round trip (`ROUND_TRIP_COST`) and the DP charge (`DP_CHARGE`). Shares, ETFs, and gold and silver held through ETFs. The schedule now shows DP ₹15.34; `DP_CHARGE` still uses the earlier ₹15.93 |
+| `CURRENCY_FUTURES` | 0.072% | Market fact | NSE currency futures: brokerage 0.03% a side (capped at ₹20 an order), exchange 0.00035% a side, SEBI ₹10/crore a side, stamp 0.0001% on the buy, GST; no STT. 0.06 + 0.0007 + 0.0002 + 0.0001 + 18% × 0.0609 = 0.072% |
+| `MCX_FUTURES` | 0.088% | Market fact | MCX non-agri futures: brokerage 0.03% a side, CTT 0.01% on the sell, exchange 0.0021% a side, SEBI ₹10/crore a side, stamp 0.002% on the buy, GST. 0.06 + 0.01 + 0.0042 + 0.0002 + 0.002 + 18% × 0.0644 = 0.088% |
+| `INDIAN_PAIRS` | 7 pairs | Regulation | The pairs on NSE and BSE currency derivatives: USD, EUR, GBP and JPY against INR, and EUR-USD, GBP-USD, USD-JPY. RBI lets residents deal in forex only with authorised persons and on RBI-authorised platforms or recognised exchanges (RBI Alert List, updated 19 Nov 2025) |
+| `METALS`, `ENERGY` | futures codes | Convention | Yahoo's `=F` codes: COMEX/NYMEX gold, micro gold, silver, platinum, palladium, copper, aluminium; NYMEX WTI, ICE Brent, natural gas, RBOB petrol, heating oil |
+| `LIVE_WITHIN_SECS` (`gm-api`) | 60 s | Measured | NSE and crypto ticks arrive every 1–3 s (25 Nov 2026); a minute without one while the market is open means a delayed feed or no trading |
+
 ## Planner (`planner.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

@@ -1130,6 +1130,18 @@ struct AnalyzeQuery {
     fd: Option<f64>,
 }
 
+/// What the instrument is and what a round trip through its Indian route costs.
+fn asset_of(
+    meta: &gm_integrations::yahoo::InstrumentMeta,
+) -> (gm_domain::asset::AssetClass, gm_domain::asset::Costs) {
+    let class = gm_domain::asset::classify(
+        &meta.symbol,
+        meta.instrument_type.as_deref(),
+        meta.name.as_deref(),
+    );
+    (class, gm_domain::asset::costs(&meta.symbol, class))
+}
+
 /// How the plain-words module should treat an instrument.
 fn plain_kind(
     instrument_type: Option<&str>,
@@ -1325,7 +1337,13 @@ async fn analyze_instrument(
         fd,
         plain_kind(meta.instrument_type.as_deref(), meta.name.as_deref()),
     );
+    let (class, costs) = asset_of(meta);
     Ok(Json(serde_json::json!({
+        "asset": {
+            "class": class,
+            "route": gm_domain::asset::route(&meta.symbol, class),
+            "costs": costs,
+        },
         "report": report,
         "plain": plain,
         "scoreboard": gm_domain::analysis::plain::scoreboard(&report, signals.as_ref()),
@@ -1395,8 +1413,9 @@ async fn goal_odds(
             chart.meta.symbol
         )));
     }
+    let (_, costs) = asset_of(&chart.meta);
     let rows = tokio::task::spawn_blocking(move || {
-        goal_odds(&returns, &GOAL_HORIZONS, amount, goal, max_loss)
+        goal_odds(&returns, &GOAL_HORIZONS, amount, goal, max_loss, costs)
     })
     .await
     .map_err(|e| ApiError::bad_request(format!("goal task failed: {e}")))?;
@@ -1897,14 +1916,26 @@ async fn quote(
         }
     }
     let close_range = close_range(&state, &meta).await;
+    // How far behind the market the price is: a delayed feed (BSE about 15 min, CME futures
+    // about 10) or a share nobody has traded for a while. Only while the market is open.
+    let behind_secs = meta
+        .last_trade_at
+        .filter(|_| meta.market_open)
+        .map(|at| (chrono::Utc::now() - at).num_seconds().max(0));
     Ok(Json(serde_json::json!({
         "quote": meta,
         "source": if live { "yahoo stream" } else { chart.source.as_str() },
         "fetched_at": chart.fetched_at,
-        "delayed": !live,
+        "delayed": behind_secs.is_some_and(|s| s > LIVE_WITHIN_SECS),
+        "behind_secs": behind_secs,
         "close_range": close_range,
     })))
 }
+
+/// A price is "live" when its last trade is at most this old while the market is open: NSE and
+/// crypto ticks arrive every 1-3 s (measured 25 Nov 2026), so a minute without one means a
+/// delayed feed or a share nobody is trading.
+const LIVE_WITHIN_SECS: i64 = 60;
 
 /// While the session runs: where today's close is likely to land (9 in 10), from the price now,
 /// a year of open-to-close moves and the share of the session gone (the server's clock against
@@ -2661,6 +2692,7 @@ fn trading_signals(chart: &ChartData) -> Option<(gm_domain::analysis::signals::S
         dates: &dates,
         close: &closes,
         volume: has_volume.then_some(volume.as_slice()),
+        cost: asset_of(&chart.meta).1.rate,
     })?;
     Some((signals, every_day))
 }
@@ -5893,7 +5925,9 @@ mod tests {
         assert_eq!(body["quote"]["currency"], "INR");
         assert!(body["quote"]["last_price"].as_f64().unwrap() > 0.0);
         assert_eq!(body["quote"]["market_open"], false);
-        assert_eq!(body["delayed"], true);
+        // A closed market is neither live nor behind.
+        assert_eq!(body["delayed"], false);
+        assert!(body["behind_secs"].is_null());
     }
 
     #[tokio::test]
@@ -6213,6 +6247,10 @@ mod tests {
         let report = &body["report"];
         assert_eq!(report["symbol"], "RELIANCE.NS");
         assert_eq!(report["n_returns"], 247);
+        // A share: NSE delivery costs, no "how to hold it" line.
+        assert_eq!(body["asset"]["class"], "share", "{}", body["asset"]);
+        assert_eq!(body["asset"]["costs"]["rate"], 0.0025);
+        assert!(body["asset"]["route"].is_null());
         assert!(report["distribution"]["vol_annual"].as_f64().unwrap() > 0.0);
         assert!(report["predictability"]["ljung_box_returns"]["p_value"].is_number());
         assert!(!report["findings"].as_array().unwrap().is_empty());
