@@ -426,6 +426,57 @@ pub struct Brief {
     pub sections: Vec<BriefSection>,
 }
 
+/// One source on the "Is it working?" page: when it last delivered, and what it says.
+#[derive(Clone, Deserialize)]
+pub struct HealthRow {
+    pub name: String,
+    pub last_ok: Option<String>,
+    pub detail: String,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Health {
+    pub checked_at: String,
+    pub sources: Vec<HealthRow>,
+}
+
+/// When each of the server's sources last worked (`/api/v1/health/detail`).
+pub async fn health() -> Result<Health, String> {
+    serde_json::from_value(get("/api/v1/health/detail").await?).map_err(|e| format!("health: {e}"))
+}
+
+/// How long before `checked_at` a source last worked, in words. Both times come from the
+/// server, so this needs no clock here (the browser build has none to call).
+pub fn ago(checked_at: &str, last_ok: Option<&str>) -> String {
+    let parse = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok();
+    let (Some(now), Some(then)) = (parse(checked_at), last_ok.and_then(parse)) else {
+        return "no record yet".into();
+    };
+    let mins = (now - then).num_minutes();
+    match mins {
+        m if m < 1 => "just now".into(),
+        m if m < 60 => format!("{m} min ago"),
+        m if m < 48 * 60 => format!("{} h ago", m / 60),
+        m => format!("{} days ago", m / (24 * 60)),
+    }
+}
+
+/// Gemini's plain words for one part of a screen, from its facts: (text, who worded it), or
+/// None when the app's own wording stands (no model, a number that didn't check out).
+pub async fn explain(section: &str, facts: &Value) -> Result<Option<(String, String)>, String> {
+    let v = post(
+        "/api/v1/explain",
+        &serde_json::json!({ "section": section, "facts": facts }),
+    )
+    .await?;
+    Ok(v["text"].as_str().map(|t| {
+        (
+            t.to_string(),
+            v["writer"].as_str().unwrap_or("the model").to_string(),
+        )
+    }))
+}
+
 /// The morning brief: facts from the app, worded by Gemini when every number checks out.
 pub async fn brief() -> Result<Brief, String> {
     let brief: Brief =
@@ -847,5 +898,18 @@ mod tests {
             Some("01:30")
         );
         assert_eq!(super::ist("garbage"), None);
+    }
+}
+
+#[cfg(test)]
+mod ago_tests {
+    #[test]
+    fn how_long_ago_reads_in_words_from_the_servers_own_clock() {
+        let now = "2026-12-03T04:00:00Z";
+        assert_eq!(super::ago(now, Some("2026-12-03T03:59:40Z")), "just now");
+        assert_eq!(super::ago(now, Some("2026-12-03T03:45:00Z")), "15 min ago");
+        assert_eq!(super::ago(now, Some("2026-12-02T22:00:00Z")), "6 h ago");
+        assert_eq!(super::ago(now, Some("2026-11-29T04:00:00Z")), "4 days ago");
+        assert_eq!(super::ago(now, None), "no record yet");
     }
 }

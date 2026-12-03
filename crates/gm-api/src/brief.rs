@@ -272,7 +272,7 @@ pub fn numbers_traceable(sections: &[Section], facts_text: &str) -> bool {
 }
 
 /// Runs of digits, with a decimal point or thousands comma between digits ("27,000", "1.6").
-fn numbers(text: &str) -> Vec<String> {
+pub(crate) fn numbers(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -329,7 +329,7 @@ pub async fn refresh(state: &AppState) {
     let key = facts_key(&f);
     let previous = state.brief.lock().expect("brief lock").clone();
     if let Some((_, old)) = &previous
-        && old["facts_key"].as_u64() == Some(key)
+        && reuse(old, key, state.llm.is_some())
     {
         let mut body = old.clone();
         body["as_of"] = serde_json::json!(chrono::Utc::now());
@@ -377,6 +377,13 @@ pub async fn refresh(state: &AppState) {
             "facts_key": key,
         }),
     );
+}
+
+/// The last brief is kept while the facts are unchanged, unless the template wrote it only
+/// because the model failed: then the model is asked again. Otherwise one timeout right after
+/// a restart (3 Dec) left "the model was unavailable" on the brief until the facts moved.
+fn reuse(old: &Value, key: u64, has_model: bool) -> bool {
+    old["facts_key"].as_u64() == Some(key) && (!has_model || old["writer"] != "template")
 }
 
 fn store(state: &AppState, body: Value) {
@@ -472,6 +479,27 @@ mod tests {
         assert!(
             numbers_traceable(&t, &f.to_string()),
             "the template only uses the facts' numbers"
+        );
+    }
+
+    #[test]
+    fn a_template_brief_is_rewritten_once_the_model_answers_again() {
+        let old = |writer: &str| serde_json::json!({"facts_key": 7, "writer": writer});
+        assert!(
+            reuse(&old("gemini-3.1-flash-lite"), 7, true),
+            "same facts: keep"
+        );
+        assert!(
+            !reuse(&old("gemini-3.1-flash-lite"), 8, true),
+            "new facts: rewrite"
+        );
+        assert!(
+            !reuse(&old("template"), 7, true),
+            "the model failed last time: ask again"
+        );
+        assert!(
+            reuse(&old("template"), 7, false),
+            "no model configured: the template stands"
         );
     }
 

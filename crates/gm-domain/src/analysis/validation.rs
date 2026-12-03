@@ -434,13 +434,13 @@ fn score(f: &Forecasts, loss: &[f64], baseline: Option<&[f64]>, outcomes: &[f64]
     let verdict = match vs_baseline {
         None => "Baseline: what any model has to beat.".to_string(),
         Some(t) if t.reject_5pct && t.statistic < 0.0 && var_ok => {
-            "Earns its place: forecasts beat historical simulation out of sample and its VaR holds up.".into()
+            "Earns its place: on days it hadn't seen, it forecast better than simply replaying the past, and its loss limits held.".into()
         }
         Some(t) if t.reject_5pct && t.statistic < 0.0 => {
-            "Sharper than the baseline overall, but its VaR fails a backtest; don't use its tail numbers.".into()
+            "Sharper than simply replaying the past overall, but its loss limit for bad days failed a check; don't rely on its worst-case numbers.".into()
         }
-        Some(t) if t.reject_5pct => "Worse than historical simulation out of sample.".into(),
-        Some(_) => "No significant difference from historical simulation out of sample.".into(),
+        Some(t) if t.reject_5pct => "Worse than simply replaying the past, on days it hadn't seen.".into(),
+        Some(_) => "No clear difference from simply replaying the past, on days it hadn't seen.".into(),
     };
     ModelScore {
         model: f.model.into(),

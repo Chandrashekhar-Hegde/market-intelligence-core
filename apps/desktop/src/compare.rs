@@ -388,7 +388,7 @@ impl Render for CompareView {
                 .child(col(tokens::COL_NUM_L, fmt::pct(p.annual_return)))
                 .child(col(
                     tokens::COL_LABEL,
-                    format!("±{:.0}%{tag}", p.annual_vol * 100.0),
+                    format!("{:.0}% a year{tag}", p.annual_vol * 100.0),
                 ))
                 .child(col(
                     tokens::COL_NUM,
@@ -441,7 +441,7 @@ impl Render for CompareView {
         }
         if let Some((mix, alone, cut)) = equal_mix(&cmp.covariance_annual) {
             words.push(format!(
-                "Holding all {} in equal amounts swings about ±{:.0}% a year, against ±{:.0}% for a typical one alone: {}",
+                "Holding all {} in equal amounts swings about {:.0}% a year, against {:.0}% for a typical one alone: {}",
                 cmp.symbols.len(),
                 mix * 100.0,
                 alone * 100.0,

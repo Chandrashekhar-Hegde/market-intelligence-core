@@ -14,6 +14,8 @@ pub const WINDOW_W: Pixels = px(1360.);
 pub const WINDOW_H: f32 = 900.;
 pub const NEWS_DOCK_W: Pixels = px(440.);
 pub const SETTINGS_MIN_H: Pixels = px(560.);
+/// The "In plain words" box on Instrument keeps this height while Gemini's words load.
+pub const EXPLAIN_MIN_H: Pixels = px(96.);
 /// Long prose (How it works) stops growing here: longer lines are hard to read. Every other page
 /// fills its panel, so closing the news desk gives the space to the page.
 pub const PROSE_MAX: Pixels = px(1100.);
@@ -36,6 +38,8 @@ pub const FUTURES_H: Pixels = px(340.);
 /// A one-line status slot (small text) that keeps its height when empty, so loading never moves
 /// the page.
 pub const STATUS_H: Pixels = px(20.);
+/// A status line that may wrap on a narrow panel keeps two lines, so the page doesn't move.
+pub const STATUS_2_H: Pixels = px(40.);
 /// The hover read-out over a chart: two lines of small text, fixed so the chart never shifts.
 pub const HINT_H: Pixels = px(40.);
 /// Content kept on screen while its replacement loads is drawn at this opacity.
@@ -246,7 +250,7 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
-            let code = text.split("#[cfg(test)]").next().unwrap();
+            let code = text.split("\n#[cfg(test)]").next().unwrap();
             for (i, line) in code.lines().enumerate() {
                 let t = line.trim_start();
                 if t.starts_with("//") {
@@ -267,6 +271,63 @@ mod tests {
         assert!(found.is_empty(), "frequency wording:\n{}", found.join("\n"));
     }
 
+    /// The main screens speak plainly (docs/WRITING.md): technical names and ± live only in
+    /// "How it works" (guide.rs) and the numbers behind an answer (numbers.rs).
+    #[test]
+    fn main_screens_speak_plainly() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let allowed = ["guide.rs", "numbers.rs", "api.rs", "tokens.rs"];
+        let banned = [
+            "VaR",
+            "CVaR",
+            "GARCH",
+            "EWMA",
+            "Brier",
+            "quantile",
+            "σ",
+            "±",
+            "Diebold",
+            "Kupiec",
+            "Christoffersen",
+            "Holm",
+            "walk-forward",
+            "out of sample",
+            "simulation itself",
+            "p = ",
+            "regime",
+            "volatility",
+        ];
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".rs") || allowed.contains(&name.as_str()) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code = text.split("\n#[cfg(test)]").next().unwrap();
+            for (i, line) in code.lines().enumerate() {
+                if line.trim_start().starts_with("//") {
+                    continue;
+                }
+                let quoted: String = line
+                    .split('"')
+                    .skip(1)
+                    .step_by(2)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if let Some(b) = banned.iter().find(|b| quoted.contains(*b)) {
+                    found.push(format!("{name}:{}: {b}: {}", i + 1, line.trim()));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "jargon on a main screen:\n{}",
+            found.join("\n")
+        );
+    }
+
     /// Screens take sizes and colours from here and the theme, never as bare values.
     #[test]
     fn screens_use_no_bare_sizes_or_colours() {
@@ -281,7 +342,7 @@ mod tests {
             }
             let text = std::fs::read_to_string(&path).unwrap();
             // Test modules may build fixtures with literal sizes.
-            let code = text.split("#[cfg(test)]").next().unwrap();
+            let code = text.split("\n#[cfg(test)]").next().unwrap();
             for (i, line) in code.lines().enumerate() {
                 if banned.iter().any(|b| line.contains(b)) {
                     found.push(format!("{name}:{}: {}", i + 1, line.trim()));

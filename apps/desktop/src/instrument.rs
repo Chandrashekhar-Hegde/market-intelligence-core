@@ -60,6 +60,9 @@ pub struct InstrumentView {
     _goal_task: Option<Task<()>>,
     /// Today's cautions for the listing shown (NSE and BSE only): (symbol, flags, the study).
     warned: Option<(String, api::Warned, Vec<StudyRow>)>,
+    /// Gemini's plain words for the answer shown: (symbol, text, who worded it).
+    explained: Option<(String, String, String)>,
+    _explain_task: Option<Task<()>>,
     _warn_task: Option<Task<()>>,
     /// The holding period whose mountain is shown (click a row to change it).
     selected: usize,
@@ -141,6 +144,8 @@ impl InstrumentView {
             goals: None,
             warned: None,
             _warn_task: None,
+            explained: None,
+            _explain_task: None,
             _goal_task: None,
             selected: 3,
             state: Load::Home,
@@ -241,6 +246,33 @@ impl InstrumentView {
             .unwrap_or(0.0)
     }
 
+    /// Asks Gemini to put the answer shown in plain words, from the very numbers on screen
+    /// (once per instrument: the server keeps the reply for the same facts).
+    fn ask_explanation(&mut self, cx: &mut Context<Self>) {
+        let Load::Ready(i) = &self.state else { return };
+        if self
+            .explained
+            .as_ref()
+            .is_some_and(|(s, _, _)| *s == i.symbol)
+        {
+            return;
+        }
+        let symbol = i.symbol.clone();
+        let facts = explain_facts(i);
+        self._explain_task = Some(cx.spawn(async move |this, cx| {
+            let Ok(Some((text, writer))) =
+                api::explain("the answer for one instrument", &facts).await
+            else {
+                return;
+            };
+            this.update(cx, |v, cx| {
+                v.explained = Some((symbol, text, writer));
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     /// Asks for the goal odds of the instrument shown, after a pause when typing.
     /// Today's cautions for an NSE or BSE listing, from NSE's daily file.
     fn ask_warnings(&mut self, cx: &mut Context<Self>) {
@@ -313,6 +345,7 @@ impl InstrumentView {
             self.stale = Some(at);
             self.ask_goal(false, cx);
             self.ask_warnings(cx);
+            self.ask_explanation(cx);
         }
         self._task = Some(cx.spawn(async move |this, cx| {
             // Ten years once; the range tabs only move the chart's window.
@@ -346,6 +379,7 @@ impl InstrumentView {
                         view.state = Load::Ready(Box::new(i));
                         view.ask_goal(false, cx);
                         view.ask_warnings(cx);
+                        view.ask_explanation(cx);
                         return cx.notify();
                     }
                     Err(e) => Load::Failed(e),
@@ -637,7 +671,7 @@ pub(crate) fn study_line(study: &[StudyRow]) -> String {
         .iter()
         .fold((f64::MAX, 0.0f64), |(a, b), &x| (a.min(x), b.max(x)));
     format!(
-        "Tested on a year the signs weren't tuned on: after {} of these {} signs a big move within a week came {lo:.1} to {hi:.1} times as often as on an ordinary day. Which way it went was close to a coin flip, so they warn of turbulence and never say buy or sell.",
+        "Tested on a year the signs weren't tuned on: after {} of these {} signs a big move within a week came {lo:.1} to {hi:.1} times as often as on an ordinary day. Which way it went was close to a coin flip, so these signs warn of big swings and never say buy or sell.",
         lifts.len(),
         study.len()
     )
@@ -705,6 +739,36 @@ fn quality_note(q: &serde_json::Value, cx: &App) -> gpui_kit::Div {
 /// `REANCHOR_MOVE` from where they start, and `REANCHOR_EVERY_POLLS` polls have passed.
 fn should_reanchor(from: f64, live: f64, polls: usize) -> bool {
     from > 0.0 && (live / from - 1.0).abs() >= REANCHOR_MOVE && polls >= REANCHOR_EVERY_POLLS
+}
+
+/// What Gemini may use to explain the answer: exactly the words and numbers the screen shows
+/// (the profit-or-loss rows on ₹10,000 as the rows word them), nothing live, so the same day's
+/// answer is the same request.
+fn explain_facts(i: &api::Instrument) -> serde_json::Value {
+    let p = &i.plain;
+    let money = |v: f64| {
+        format!(
+            "{}{}",
+            if v >= 0.0 { "+" } else { "−" },
+            fmt::money(v.abs(), "INR")
+        )
+    };
+    serde_json::json!({
+        "instrument": i.name,
+        "what_to_do": p.headline,
+        "answers": p.answers.iter().map(|a| serde_json::json!({
+            "question": a.question, "answer": a.verdict, "why": a.why,
+        })).collect::<Vec<_>>(),
+        "profit_or_loss_on_10000_after_costs": p.ranges.iter().map(|r| {
+            let x = pnl(r, AMOUNT);
+            serde_json::json!({
+                "period": r.label,
+                "range_90_percent_of_past_cases": format!("{} to {}", money(x.low), money(x.high)),
+                "ended_in_profit": pct_of(x.profit_chance),
+            })
+        }).collect::<Vec<_>>(),
+        "can_the_direction_be_told": p.direction,
+    })
 }
 
 /// Every 2 s, or every 30 s once the last quote for the symbol shown said its market is closed.
@@ -808,20 +872,20 @@ fn pnl_rows(
                     .flex_1()
                     .min_w_0()
                     .child(div().child(format!(
-                        "{} to {} in 90% of past cases · ended in profit in {}",
+                        "{} to {} in 90% of past cases; {} of them ended in profit after costs",
                         rs(p.low),
                         rs(p.high),
                         pct_of(p.profit_chance)
                     )))
                     .child(div().text_sm().text_color(t.muted_foreground).child(format!(
-                        "worst 5% {} · dipped {} on the way (worst 5%){} · costs {} · tested: held {} of the time",
+                        "Worst 5% of cases: {} or worse at the end, and down {} at some point on the way.{} Costs {}. Checked on past periods it hadn't seen, this range held {} of the time (the aim is 90%).",
                         rs(p.worst_1_in_20),
                         fmt::money(-p.dip_1_in_20, "INR"),
-                        // The mirror of the dip: how high it rose on the way (1 in 20).
+                        // The mirror of the dip: how high the best 5% rose on the way.
                         row.peak_percentiles
                             .get(95)
                             .map_or(String::new(), |r| format!(
-                                " · rose {} on the way (best 5%)",
+                                " Best 5%: up {} at some point.",
                                 fmt::money(amount * r, "INR")
                             )),
                         fmt::money(p.costs, "INR"),
@@ -965,7 +1029,8 @@ impl Render for InstrumentView {
                     .child(
                         h_flex()
                             .mt_4()
-                            .gap_3()
+                            .gap_x_3()
+                            .flex_wrap()
                             .items_baseline()
                             .child(
                                 div()
@@ -1003,6 +1068,26 @@ impl Render for InstrumentView {
                                     .child(p.headline.clone()),
                             ),
                     )
+                    .child({
+                        // Always drawn, at a fixed minimum height: Gemini's words replace the
+                        // app's own when they arrive, without moving the page.
+                        let (text, by) = match self.explained.as_ref().filter(|(s, _, _)| *s == i.symbol) {
+                            Some((_, text, writer)) => (text.clone(), format!("In plain words · worded by {writer} from the numbers on this page")),
+                            None => (
+                                p.answers.iter().map(|a| format!("{}: {}.", a.question, a.verdict)).collect::<Vec<_>>().join(" "),
+                                "In plain words".to_string(),
+                            ),
+                        };
+                        v_flex()
+                            .mt_3()
+                            .p_3()
+                            .gap_1()
+                            .min_h(crate::tokens::EXPLAIN_MIN_H)
+                            .rounded_md()
+                            .bg(cx.theme().muted)
+                            .child(div().text_xs().text_color(muted).child(by))
+                            .child(div().child(text))
+                    })
                     .child(v_flex().mt_3().gap_2().children(p.answers.iter().map(|a| {
                         // The verdict and its first sentence; the full reasoning is under the maths.
                         let first = a
@@ -1127,7 +1212,7 @@ impl Render for InstrumentView {
                 body.child(
                     Button::new("maths")
                         .label(format!(
-                            "Is the maths real? {real} of {} claims hold up here {}",
+                            "Is the maths real? {real} of {} checks passed on this instrument {}",
                             i.scoreboard.len(),
                             if self.show_maths {
                                 "· hide"

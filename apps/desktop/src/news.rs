@@ -96,14 +96,14 @@ impl Render for NewsView {
         // "built-in (gemini-… over its free daily limit; …)" says why the model isn't reading.
         let reader = format!(
             "Read by {}{}",
-            desk.reader.replacen("built-in", "the built-in reader", 1),
+            reader_name(&desk.reader),
             desk.as_of
                 .map(|t| format!(" · as of {} · refreshed every minute", ist(t)))
                 .unwrap_or_default()
         );
         let leaning: Vec<_> = desk.leans.iter().filter(|l| l.lean != 0).collect();
         v_flex()
-            .child(h_flex().gap_3().items_center().child(header).child(div().px_2().py_0p5().rounded_md().bg(crate::tokens::badge(cx).0).text_color(crate::tokens::badge(cx).1).text_xs().child(reader)))
+            .child(h_flex().gap_3().flex_wrap().items_center().child(header).child(div().min_w_0().px_2().py_0p5().rounded_md().bg(crate::tokens::badge(cx).0).text_color(crate::tokens::badge(cx).1).text_xs().child(reader)))
             .child(div().mt_4().font_weight(FontWeight::BOLD).child("Where today's news leans"))
             .child(if leaning.is_empty() {
                 div().text_sm().text_color(muted).child("No clear lean on any market today.")
@@ -126,8 +126,31 @@ impl Render for NewsView {
     }
 }
 
+/// "built-in (…)" alone means the model isn't reading; a model's own line already says
+/// "the rest by the built-in reader", which mustn't be rewritten again.
+fn reader_name(reader: &str) -> String {
+    match reader.strip_prefix("built-in") {
+        Some(rest) => format!("the built-in reader{rest}"),
+        None => reader.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_reader_is_named_once() {
+        assert_eq!(
+            super::reader_name(
+                "gemini-3.1-flash-lite (41 of 150 headlines so far; the rest by the built-in reader)"
+            ),
+            "gemini-3.1-flash-lite (41 of 150 headlines so far; the rest by the built-in reader)"
+        );
+        assert_eq!(
+            super::reader_name("built-in (gemini over its limit)"),
+            "the built-in reader (gemini over its limit)"
+        );
+    }
+
     use super::*;
 
     #[test]

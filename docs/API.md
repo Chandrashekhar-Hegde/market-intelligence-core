@@ -392,5 +392,23 @@ minutes after its last request.
 - **Subscription:** each symbol stays on Yahoo's stream for 2 minutes after it was last asked for.
 - **No per-symbol fetch:** nothing is fetched per symbol, so Explore asks for its visible page every 2 s.
 
+`GET /api/v1/health/detail` (0.16, behind the gate) says when each source last worked, for the
+app's Settings → "Is it working?": `{"checked_at", "sources": [{"name", "last_ok", "detail"}]}`.
+- **Sources:** Yahoo's live stream (newest tick), the Today analysis (newest and oldest entry),
+  the morning brief (who wrote it, and why the template did if it did), NSE's daily files (last
+  day read), the news recorder (last write), and Gemini (model, which key of how many is in use,
+  its last problem).
+- `last_ok` is an RFC 3339 time or `null`; `detail` is a plain sentence.
+
+`POST /api/v1/explain` (0.16, behind the gate) puts one part of a screen in plain words:
+`{"section": "...", "facts": {...}}` → `{"text", "writer", "note"?}`.
+- The model gets `docs/WRITING.md` and only the facts. Every number in its reply must appear in
+  the facts, and the reply must be short; otherwise `text` is `null`, `writer` is `"template"` and
+  `note` says why, and the app keeps its own wording.
+- Replies are kept per section and facts (memory), and at most 60 model requests an hour go to
+  explanations so the news reader keeps its share of the daily quota.
+- Facts over 8,000 bytes get 400. Instrument sends the answer, the profit-or-loss rows on ₹10,000
+  and the direction line, exactly as the screen words them.
+
 Explore's listings also carry `return_1d`, `return_3d`, `return_1w` and `return_1m` (the last 1, 3,
 5 and 21 sessions).

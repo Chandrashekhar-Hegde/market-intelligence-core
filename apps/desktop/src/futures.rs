@@ -178,14 +178,17 @@ pub(crate) fn answer(f: &api::Futures, price: f64) -> Vec<String> {
         .find(|h| h.horizon_days == f.days)
         .or(p.horizons.last())
         .map_or(0.5, |h| h.prob_gain);
+    let (lo, hi) = (
+        ((gain - p.chance_error) * 100.0).max(0.0),
+        ((gain + p.chance_error) * 100.0).min(100.0),
+    );
     let mut out = vec![format!(
-        "{:.0}% chance it ends above today's {} in {} ({} of {} simulated futures did; ±{:.0} points from the simulation itself).",
+        "{:.0}% chance it ends above today's {} in {}: {} of {} simulated futures did (running the simulation again would give {lo:.0}–{hi:.0}%).",
         gain * 100.0,
         fmt::price(price),
         label(f.days),
         fmt::count((gain * p.n_paths as f64).round() as usize),
         fmt::count(p.n_paths),
-        p.chance_error * 100.0
     )];
     if let Some(end) = p.fan.last() {
         out.push(format!(
@@ -206,7 +209,7 @@ pub(crate) fn answer(f: &api::Futures, price: f64) -> Vec<String> {
 pub(crate) fn regime_line(f: &api::Futures) -> String {
     use gm_domain::analysis::regime::State;
     let Some(g) = &f.regime else {
-        return "Today's regime: too little history to tell.".into();
+        return "Today's trend: too little history to tell.".into();
     };
     let state = match g.state {
         State::Uptrend => "Uptrend",
@@ -233,7 +236,7 @@ pub(crate) fn regime_line(f: &api::Futures) -> String {
         None => " Its effect isn't tested beyond 3 months, so it doesn't tilt this forecast."
             .to_string(),
         Some(c) => format!(
-            " In past {}s the price ended {} higher {:.0}% of the time, against {:.0}% for all periods. Tested on {} periods it hadn't seen, knowing the regime {} (p = {:.2}), so {}.",
+            " In past {}s the price ended {} higher {:.0}% of the time, against {:.0}% for all periods. Tested on {} periods it hadn't seen, knowing the trend {}, so {}.",
             state.to_lowercase(),
             label(c.horizon_days),
             c.ends_higher_in_state * 100.0,
@@ -241,10 +244,11 @@ pub(crate) fn regime_line(f: &api::Futures) -> String {
             c.n_test,
             if c.used {
                 "forecast better than ignoring it"
+            } else if c.p_holm < 0.2 {
+                "did no better than ignoring it (close, but not enough to rely on)"
             } else {
                 "did no better than ignoring it"
             },
-            c.p_holm,
             if c.used {
                 "this forecast's growth is set from past days like today's"
             } else {
@@ -259,18 +263,18 @@ pub(crate) fn regime_line(f: &api::Futures) -> String {
 pub(crate) fn swings_line(f: &api::Futures) -> String {
     match &f.filtered {
         Some(c) if f.projection.model == "filtered" => format!(
-            "Swings follow today's volatility (each past day rescaled to it, Barone-Adesi et al. 1999): on {} past periods its 90% range held {:.0}% of the time, against {:.0}% for replaying the past as it was.",
+            "Swings are sized to how much it is moving today (each past day resized to today's level): on {} past periods its 90% range held {:.0}% of the time, against {:.0}% for replaying the past unchanged.",
             c.n,
             c.held_filtered * 100.0,
             c.held_past * 100.0
         ),
         Some(c) => format!(
-            "Swings replay the past as it was: on {} past periods its 90% range held {:.0}% of the time, against {:.0}% when rescaled to today's volatility, which isn't better here.",
+            "Swings replay the past unchanged: on {} past periods its 90% range held {:.0}% of the time, against {:.0}% when sized to today's moves, which isn't better here.",
             c.n,
             c.held_past * 100.0,
             c.held_filtered * 100.0
         ),
-        None => "Swings replay the past as it was (rescaling to today's volatility is tested only up to 3 months).".to_string(),
+        None => "Swings replay the past unchanged (sizing them to today's moves is tested only up to 3 months).".to_string(),
     }
 }
 
@@ -288,7 +292,7 @@ pub(crate) fn made_from(f: &api::Futures, tested: &[(usize, f64, usize)]) -> Vec
     )];
     out.push(match p.block_length {
         Some(b) => format!(
-            "Each future replays real past days from that history in runs averaging {b:.0} days (a stationary bootstrap, Politis and Romano 1994; the run length is set from the data by the Politis–White rule), so calm and stormy spells stay together the way they happened."
+            "Each future replays real past days from that history in runs averaging {b:.0} days, so calm and stormy spells stay together the way they happened. (Method: the stationary bootstrap, Politis and Romano 1994, with the run length set from the data.)"
         ),
         None => format!(
             "The history is too short to replay, so each future is drawn from a fitted model ({}).",
@@ -303,12 +307,12 @@ pub(crate) fn made_from(f: &api::Futures, tested: &[(usize, f64, usize)]) -> Vec
         format!("Its average growth is its own past rate{rate}.")
     } else {
         format!(
-            "Its average growth is set to {}'s long-run rate{rate}; its swings stay its own. Over ten years one company's own growth can't be told apart from its market's, so its own past rate would be a guess.",
+            "Its average growth is set to {}'s long-run rate{rate}; its swings stay its own. Over ten years one company's growth can't be told apart from its market's, so using its own past rate would be a guess.",
             f.drift_from
         )
     });
     out.push(format!(
-        "{} futures, so each percentage is good to about ±{:.0} points from the simulation itself (95% confidence).",
+        "{} simulated futures: running them again would move each percentage by up to about {:.0} points either way (95% of reruns stay within that). How much history there is matters more; see the check below.",
         fmt::count(p.n_paths),
         p.chance_error * 100.0
     ));
@@ -846,6 +850,11 @@ mod tests {
             "{answer}"
         );
         assert!(answer.contains("of 200 simulated futures did"), "{answer}");
+        assert!(
+            answer.contains("running the simulation again would give"),
+            "{answer}"
+        );
+        assert!(!answer.contains('±'), "{answer}");
         assert!(answer.contains("90% of futures end between"), "{answer}");
         assert!(answer.contains("the most likely area"), "{answer}");
 
@@ -873,7 +882,8 @@ mod tests {
             "{down}"
         );
         assert!(
-            down.contains("did no better than ignoring it (p = 0.41)")
+            down.contains("did no better than ignoring it")
+                && !down.contains("p = ")
                 && down.contains("isn't tilted"),
             "{down}"
         );
@@ -892,11 +902,11 @@ mod tests {
         });
         f.projection.model = "filtered".into();
         assert!(
-            swings_line(&f).contains("follow today's volatility")
+            swings_line(&f).contains("sized to how much it is moving today")
                 && swings_line(&f).contains("held 90%")
         );
         f.projection.model = "bootstrap".into();
-        assert!(swings_line(&f).starts_with("Swings replay the past as it was"));
+        assert!(swings_line(&f).starts_with("Swings replay the past unchanged"));
     }
 
     #[test]
@@ -909,7 +919,10 @@ mod tests {
         assert!(all.contains("2016-11-28 to 2026-11-27"), "{all}");
         assert!(all.contains("runs averaging 17 days"), "{all}");
         assert!(all.contains("its own past rate, +8.33% a year"), "{all}");
-        assert!(all.contains("200 futures") && all.contains("±7"), "{all}");
+        assert!(
+            all.contains("200 simulated futures") && all.contains("about 7 points either way"),
+            "{all}"
+        );
         assert!(
             all.contains("earlier 1-month periods held 84% of the time on 93"),
             "{all}"

@@ -223,7 +223,7 @@ impl Shell {
         let compare = cx.new(|cx| crate::compare::CompareView::new(window, cx));
         let guide = cx.new(|_| crate::guide::GuideView);
         let shell = cx.weak_entity();
-        let prefs = cx.new(|_| SettingsView { shell });
+        let prefs = cx.new(|cx| SettingsView::new(shell, cx));
         cx.subscribe_in(&today, window, |this, _, open: &today::Open, window, cx| {
             this.show_instrument(open.0.clone(), window, cx)
         })
@@ -613,6 +613,38 @@ impl Render for Shell {
 /// The Settings page: every choice is saved the moment it changes.
 pub struct SettingsView {
     shell: WeakEntity<Shell>,
+    health: Option<Result<api::Health, String>>,
+    _poll: Task<()>,
+}
+
+/// The "Is it working?" page asks the server this often.
+const HEALTH_POLL: Duration = Duration::from_secs(30);
+
+impl SettingsView {
+    fn new(shell: WeakEntity<Shell>, cx: &mut Context<Self>) -> Self {
+        Self {
+            shell,
+            health: None,
+            _poll: cx.spawn(async move |this, cx| {
+                loop {
+                    let h = api::health().await;
+                    if this
+                        .update(cx, |v, cx| {
+                            // A failed check keeps the last good answer, with the error noted.
+                            if h.is_ok() || v.health.is_none() {
+                                v.health = Some(h);
+                            }
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    cx.background_executor().timer(HEALTH_POLL).await;
+                }
+            }),
+        }
+    }
 }
 
 impl Render for SettingsView {
@@ -758,7 +790,47 @@ impl Render for SettingsView {
                 )),
         );
 
-        let mut pages = vec![look, planner];
+        let mut working = SettingGroup::new()
+            .title("When each part last worked")
+            .description(format!(
+                "Connected to {}. Checked every 30 seconds. On a Mac, `make app` in the project folder starts this app.",
+                api::base()
+            ));
+        match &self.health {
+            None => {
+                working = working.item(SettingItem::render(|_, _, _| {
+                    div().child("Asking the server…")
+                }))
+            }
+            Some(Err(e)) => {
+                let e = e.clone();
+                working = working.item(SettingItem::render(move |_, _, _| {
+                    div().child(SharedString::from(format!("The server didn't answer: {e}")))
+                }))
+            }
+            Some(Ok(h)) => {
+                for row in h.sources.clone() {
+                    let when = api::ago(&h.checked_at, row.last_ok.as_deref());
+                    working = working.item(SettingItem::render(move |_, _, _| {
+                        v_flex()
+                            .py_1()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(row.name.clone()),
+                                    )
+                                    .child(div().child(SharedString::from(format!("· {when}")))),
+                            )
+                            .child(div().text_sm().child(row.detail.clone()))
+                    }));
+                }
+            }
+        }
+        let status = SettingPage::new("Is it working?").group(working);
+        let mut pages = vec![look, planner, status];
         if !cfg!(target_family = "wasm") {
             pages.push(
                 SettingPage::new("Server").group(

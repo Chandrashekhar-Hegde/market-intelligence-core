@@ -256,7 +256,7 @@ impl Render for ExploreView {
         let header = v_flex()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Explore the markets"))
             .child(div().w_full().text_sm().text_color(muted).child(
-                "Pick an exchange. India's NSE is complete (every stock and ETF from NSE's own daily files); elsewhere the main index's members. Nothing here picks winners (no tested method does); the screen keeps you out of what is costly to sell, too new to judge or too jumpy.",
+                "Pick an exchange. For India's NSE every stock and ETF is here (from NSE's own daily files); elsewhere, the main index's members. Nothing here picks winners, because no tested method does. The screen keeps you out of what is costly to sell, too new to judge, or swings too much.",
             ))
             .child(
                 h_flex()
@@ -512,7 +512,8 @@ impl Render for ExploreView {
                                 cx.notify();
                             })),
                     );
-                let mut list = v_flex()
+                // The words stay as wide as the panel; only the table scrolls sideways.
+                let intro = v_flex()
                     .mt_3()
                     .children(
                         u.note
@@ -524,7 +525,7 @@ impl Render for ExploreView {
                         div()
                             .id("explore-live")
                             .test_support()
-                            .h(crate::tokens::STATUS_H)
+                            .h(crate::tokens::STATUS_2_H)
                             .text_sm()
                             .text_color(muted)
                             .child(match &newest {
@@ -538,28 +539,79 @@ impl Render for ExploreView {
                                 ),
                             }),
                     )
-                    .child(pager)
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .mt_2()
-                            .py_1()
-                            .border_b_1()
-                            .border_color(border)
-                            .text_xs()
-                            .text_color(muted)
-                            .child(div().w(crate::tokens::COL_LABEL).child("Symbol"))
-                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child("Price"))
-                            .child(sort_head("sort-1d", "Today", crate::tokens::COL_NUM, self, cx))
-                            .child(sort_head("sort-3d", "3 days", crate::tokens::COL_NUM, self, cx))
-                            .child(sort_head("sort-1w", "1 week", crate::tokens::COL_NUM, self, cx))
-                            .child(sort_head("sort-1m", "1 month", crate::tokens::COL_NUM, self, cx))
-                            .child(sort_head("sort-1y", "1 year", crate::tokens::COL_NUM, self, cx))
-                            .child(sort_head("sort-vol", "Swings/yr", crate::tokens::COL_NUM, self, cx))
-                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child("Worst fall"))
-                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child("Traded a day"))
-                            .child(div().flex_1().pl_4().child("Why")),
-                    );
+                    .child(pager);
+                let mut list = v_flex().child(
+                    h_flex()
+                        .w_full()
+                        .mt_2()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(border)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(div().w(crate::tokens::COL_LABEL).child("Symbol"))
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_NUM_L)
+                                .text_right()
+                                .child("Price"),
+                        )
+                        .child(sort_head(
+                            "sort-1d",
+                            "Today",
+                            crate::tokens::COL_NUM,
+                            self,
+                            cx,
+                        ))
+                        .child(sort_head(
+                            "sort-3d",
+                            "3 days",
+                            crate::tokens::COL_NUM,
+                            self,
+                            cx,
+                        ))
+                        .child(sort_head(
+                            "sort-1w",
+                            "1 week",
+                            crate::tokens::COL_NUM,
+                            self,
+                            cx,
+                        ))
+                        .child(sort_head(
+                            "sort-1m",
+                            "1 month",
+                            crate::tokens::COL_NUM,
+                            self,
+                            cx,
+                        ))
+                        .child(sort_head(
+                            "sort-1y",
+                            "1 year",
+                            crate::tokens::COL_NUM,
+                            self,
+                            cx,
+                        ))
+                        .child(sort_head(
+                            "sort-vol",
+                            "Swings/yr",
+                            crate::tokens::COL_NUM,
+                            self,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_NUM_L)
+                                .text_right()
+                                .child("Worst fall"),
+                        )
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_NUM_L)
+                                .text_right()
+                                .child("Traded a day"),
+                        )
+                        .child(div().flex_1().pl_4().child("Why")),
+                );
                 for (k, l) in rows.iter().enumerate() {
                     let symbol = format!("{}{}", l.symbol, u.suffix);
                     let tick = self.live.get(&symbol);
@@ -609,14 +661,16 @@ impl Render for ExploreView {
                             })),
                     );
                 }
-                list
+                v_flex()
+                    .child(intro)
+                    .child(crate::tokens::wide_table("stocks-table", list))
             }
         };
         v_flex().w_full().child(header).child(
             div()
                 .w_full()
                 .when(self.loading, |d| d.opacity(crate::tokens::STALE_OPACITY))
-                .child(crate::tokens::wide_table("stocks-table", body)),
+                .child(body),
         )
     }
 }

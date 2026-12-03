@@ -266,7 +266,7 @@ impl Render for TodayView {
         let mut list = v_flex().child(header).child(self.brief_card(cx));
         if !index_only.is_empty() {
             list = list.child(div().mt_4().p_3().rounded_md().bg(cx.theme().muted).child(format!(
-                "{} single stocks are calm and say the same thing: for new money, their market's index fund (NIFTY 50 or S&P 500) has the same expected growth with less risk; if you own them, keep them.",
+                "{} single stocks are calm and say the same thing. For new money, their market's index fund (NIFTY 50 or S&P 500) is expected to grow as much with less risk. If you own them, keep them.",
                 index_only.len()
             )));
         }
