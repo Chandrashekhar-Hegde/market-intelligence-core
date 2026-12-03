@@ -1337,7 +1337,7 @@ async fn analyze_instrument(
         fd,
         plain_kind(meta.instrument_type.as_deref(), meta.name.as_deref()),
     );
-    let (class, costs) = asset_of(&meta);
+    let (class, costs) = asset_of(meta);
     Ok(Json(serde_json::json!({
         "asset": {
             "class": class,
