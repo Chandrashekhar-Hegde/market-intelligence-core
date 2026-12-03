@@ -900,7 +900,10 @@ impl InstrumentView {
 }
 
 /// The company card: a lead sentence, the year headings, and (label, one cell a year) rows.
-pub fn company_rows(v: &serde_json::Value) -> (String, Vec<String>, Vec<(String, Vec<String>)>) {
+/// (lead sentence, year headings, rows of a label and one cell a year).
+type CompanyTable = (String, Vec<String>, Vec<(String, Vec<String>)>);
+
+pub fn company_rows(v: &serde_json::Value) -> CompanyTable {
     let cur = v["currency"].as_str().unwrap_or("INR");
     let annual = v["annual"].as_array().cloned().unwrap_or_default();
     let quality = v["quality"].as_array().cloned().unwrap_or_default();
