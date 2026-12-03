@@ -763,7 +763,11 @@ pub async fn universe(
             "n_listings": screened.len(),
             "n_consider": screened.iter().filter(|s| s.verdict == Verdict::Consider).count(),
             "n_avoid": screened.iter().filter(|s| s.verdict == Verdict::Avoid).count(),
-            "note": FIVE_STAR_NOTE,
+            "note": if m.is_empty() {
+                format!("No stock matches the whole checklist today; most days only a few do (about 12 breakouts a year passed it since 2016). {FIVE_STAR_NOTE}")
+            } else {
+                FIVE_STAR_NOTE.to_string()
+            },
             "source": "NSE bhavcopy (nsearchives)",
             "market": market,
             "markets": list,
