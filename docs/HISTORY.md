@@ -597,6 +597,6 @@ The owner: "The compare feature is broken."
   where NSE's file says 3,785.30. Diwali's Muhurat session (Sunday 8 Nov) had been skipped, so the
   next day's previous close read as a split. The store and the study now fetch weekends too. Only a
   404 means no session: NSE answers 403 when a client fetches too fast, and an early version that
-  took a weekend 403 as "no session" lost real sessions (2020-02-01, 2023-11-12, 2025-02-01). Rerun with the 5 weekend sessions, the 5-Star study's
-  filtered 1:3 row rose from +0.22R to +0.39R (random +0.16R) and the best deflated Sharpe from 20%
-  to 39%: still within chance, so still no call.
+  took a weekend 403 as "no session" lost real sessions (2020-02-01, 2023-11-12, 2025-02-01). Rerun with all 12 weekend sessions, the 5-Star study
+  finds 141 passing breakouts. The filtered 1:3 row makes +0.34R against random entries' +0.20R,
+  and the best deflated Sharpe is 16%: still within chance, so still no call.
