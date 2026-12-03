@@ -1224,3 +1224,80 @@ Nothing is stored.
   - In that example Apple is 50% of the money and 72.5% of the risk.
   - On live data (30 Nov), Reliance 50, HDFC Bank 40, GOLDBEES 500 and Apple 10: Apple was 68%
     of the money and 93% of the risk.
+
+## The partner's 5-Star Setup, tested on every NSE listing (0.16, #229)
+
+`cargo run --release -p gm-api --bin five_star` (about 30 minutes the first time, while it
+downloads NSE's daily files; seconds after that). The results are saved in
+`crates/gm-api/src/five_star.json`, which the app quotes. Run on 3 Dec 2026.
+
+- **Data:** NSE's own daily file for each of 2,941 trading days (1 Jan 2015 – 2 Dec 2026), all
+  2,816 EQ listings that traded for at least 400 days, including those later delisted, so there
+  is no survivorship bias.
+  - Prices are adjusted backwards for splits and bonuses wherever the file's previous close
+    differs from the last close.
+  - NIFTY 50 and NIFTY Smallcap 100 closes come from NSE's daily index file, under all three
+    names NSE has used for the Smallcap 100.
+- **The setup** is `analysis/setup.rs`, the same code as the app's check. The rules are listed in
+  CONSTANTS.md:
+  - the trend above the 50- and 200-day EMAs;
+  - a 4–8 month base under one high, at most 25% deep;
+  - a right side no wider than the base;
+  - a mother candle and its inside bar, or a second touch of the high;
+  - more volume on up days.
+  Only the first close above a base's high counts, only on listings trading at least ₹1 crore a
+  day, and only from 2016.
+- **Exits:**
+  - the book's: half at 3R, breakeven after +3.5%, the rest on a close under the 10-day EMA;
+  - the call's: +10% within 2 days, else a close under the 10-day average;
+  - fixed targets from 1:1 to 1:8.
+  - In every exit, a gap fills at the open, a day touching both stop and target counts as the
+    stop, and 0.25% is taken off each round trip.
+- **Benchmark:** for each trade, 20 listings drawn at random from those trading that day (seeded),
+  bought at the same open with the same stop distance and exit.
+- **Luck:** the deflated Sharpe ratio (Bailey & López de Prado 2014) over all 27 exit and filter
+  combinations, and the two halves of the sample (split at 2020-12-01).
+
+**Results.** 2,888 first breakouts on liquid listings; 131 pass the whole checklist, about 12 a
+year across the exchange.
+
+| Filter | Exit | Trades | Won | No-edge win | Mean R | Random entries | Setup minus random (±2 SE) | Deflated Sharpe |
+|---|---|---|---|---|---|---|---|---|
+| none | book | 131 | 23% | – | −0.41 | −0.07 | −0.34 (±0.40) | 0% |
+| none | 1:3 | 131 | 31% | 25% | −0.11 | +0.01 | −0.12 (±0.49) | 0% |
+| NIFTY > 10 EMA | 1:3 | 104 | 35% | 25% | +0.17 | +0.07 | +0.10 (±0.45) | 13% |
+| NIFTY and Smallcap > 10 EMA | book | 94 | 26% | – | −0.24 | +0.04 | −0.28 (±0.35) | 0% |
+| NIFTY and Smallcap > 10 EMA | 1:2 | 94 | 43% | 33% | +0.11 | +0.09 | +0.02 (±0.42) | 10% |
+| NIFTY and Smallcap > 10 EMA | 1:3 | 94 | 36% | 25% | +0.22 | +0.15 | +0.06 (±0.48) | 20% |
+
+- **No edge from the pattern.**
+  - With the book's market filter, the fixed targets win more often than the no-edge line
+    1/(1+R) and make money after costs.
+  - Random listings bought on the same days with the same stops do about as well, so the gain is
+    the market filter's timing, not the stock picked.
+  - No combination beats random entries by more than its noise, and the best deflated Sharpe
+    ratio is 20%, far below the 95% a finding needs.
+- **The book's exit is the worst tested.** A close under the 10-day EMA comes soon after a
+  breakout and cuts winners before 3R; fixed targets do better under every filter.
+- **The market filter:**
+  - Breakouts with NIFTY under its 10 EMA failed (stopped before ever being up 1R) 59% of the
+    time against 47% above it, which is the book's direction, but z = 1.1 on 27 trades is not
+    enough.
+  - Random entries also did better on filtered days, so the filter's value, if real, is about
+    the market, not the setup.
+- **Sensitivity** (book exit, no filter):
+  - Shallower bases did no better: 15% deep gave 12 trades, mean R +0.16; 25% gave −0.41;
+    35% gave −0.23.
+  - Tighter right sides did worse: the tightest tenth gave 35 trades, mean R −1.22; no tightness
+    rule gave 405 trades, −0.21.
+- **Minimum R:R (the call's question).** Under the filter, every target from 1:1.5 to 1:8 clears
+  its break-even win rate, but none beats random entries. The R:R choice sets how often a trade
+  wins, not whether there is an edge.
+- **What the app does with this.** The Setup check (#230) and the 5-Star watch (#231) show the
+  checklist and these numbers. They give no Buy call, because the setup has no proven edge on NSE
+  (principle 1).
+- **Limits:**
+  - "Shallow" and "tight" are our readings of chart words; the sensitivity rows show how much
+    they matter.
+  - The book's relative-strength and fundamentals checks are not in the scan yet (#86, #176).
+  - 131 trades is a small sample, which is why each answer carries its ±2 standard errors.
