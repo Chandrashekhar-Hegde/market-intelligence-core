@@ -22,6 +22,10 @@ const KEEP_DAYS: usize = 520;
 /// A pause between archive requests, to be a polite client.
 const PACE: Duration = Duration::from_millis(700);
 const SNAPSHOT: &str = "exchange.json";
+/// The 5-Star watch lists stocks within this distance under the base's high (the book's
+/// "close to resistance").
+const WATCH_NEAR: f64 = 0.05;
+const FIVE_STAR_NOTE: &str = "Stocks that match the partner's 5-Star checklist at the latest close: above their 50- and 200-day averages, a base of 4 to 8 months that fell 25% or less, a quiet right side, more volume on up days, and within 5% of the base's high. Breakouts first. Tested on every NSE listing since 2016, this setup did no better than random stocks bought the same day with the same stop, so this is a watch list, not a call.";
 
 /// One listing's day: index into `Store::days`, close, log return from the exchange's previous
 /// close (split-adjusted by NSE), and traded value in rupees.
@@ -131,6 +135,42 @@ impl Store {
         self.full_days.retain(|d| kept.contains(d));
         let series = &self.series;
         self.names.retain(|s, _| series.contains_key(s));
+    }
+
+    /// One listing's daily bars, split-adjusted backwards from NSE's adjusted returns (the
+    /// close the day before a split is rescaled, so a split is not a fall). Days without the
+    /// full file use the close for open, high and low.
+    pub fn ohlcv(&self, symbol: &str) -> Vec<gm_domain::analysis::setup::Ohlcv> {
+        let Some(p) = self.series.get(symbol) else {
+            return Vec::new();
+        };
+        let extra: HashMap<u32, &Extra> = self
+            .extra
+            .get(symbol)
+            .map(|e| e.iter().map(|x| (x.0, x)).collect())
+            .unwrap_or_default();
+        let mut scale = vec![1.0; p.len()];
+        for k in (1..p.len()).rev() {
+            // The exchange's previous close is close[k] / e^ret; any gap to the close held is a split.
+            let prev = p[k].1 as f64 / (p[k].2 as f64).exp();
+            scale[k - 1] = scale[k] * prev / p[k - 1].1 as f64;
+        }
+        p.iter()
+            .zip(scale)
+            .map(|(x, f)| {
+                let c = x.1 as f64;
+                let (o, h, l) = extra
+                    .get(&x.0)
+                    .map_or((c, c, c), |e| (e.1 as f64, e.2 as f64, e.3 as f64));
+                gm_domain::analysis::setup::Ohlcv {
+                    open: o * f,
+                    high: h * f,
+                    low: l * f,
+                    close: c * f,
+                    volume: if c > 0.0 { x.3 as f64 / c / f } else { 0.0 },
+                }
+            })
+            .collect()
     }
 
     pub fn screen(&self) -> Vec<Screened> {
@@ -682,6 +722,57 @@ pub async fn universe(
     } else {
         (".NS", None)
     };
+    if view == "five_star" {
+        // The partner's 5-Star Setup: liquid stocks whose checklist holds at the latest close
+        // and that sit within 5% of the base's high (or have broken it). No call: the study
+        // found no edge (five_star.json).
+        let mut m: Vec<(Screened, f64)> = screened
+            .iter()
+            .filter(|s| s.verdict == Verdict::Consider && !s.etf)
+            .filter_map(|s| {
+                let bars = store.ohlcv(&s.symbol);
+                let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
+                let c = gm_domain::analysis::setup::check(
+                    &bars,
+                    &gm_domain::indicators::ema_series(&closes, gm_domain::analysis::setup::TREND_FAST),
+                    &gm_domain::indicators::ema_series(&closes, gm_domain::analysis::setup::TREND_SLOW),
+                    bars.len().checked_sub(1)?,
+                )?;
+                (c.passes && c.from_resistance >= -WATCH_NEAR).then(|| {
+                    let mut row = s.clone();
+                    row.reasons = vec![format!(
+                        "{} weeks under its high of {:.2}, now {:.1}% {} it; fell {:.0}% at most; last two weeks {:.2} times the base's daily move; {:.1} times the volume on up days.",
+                        (c.base_days as f64 / 5.0).round(),
+                        c.resistance,
+                        c.from_resistance.abs() * 100.0,
+                        if c.from_resistance > 0.0 { "above" } else { "below" },
+                        c.depth * 100.0,
+                        c.tightness,
+                        c.volume_ratio
+                    )];
+                    (row, c.from_resistance)
+                })
+            })
+            .collect();
+        // Breakouts first, then the nearest to breaking out.
+        m.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let m: Vec<&Screened> = m.iter().map(|(s, _)| s).collect();
+        return Json(serde_json::json!({
+            "as_of": store.days.iter().max(),
+            "days_of_history": store.days.len(),
+            "n_listings": screened.len(),
+            "n_consider": screened.iter().filter(|s| s.verdict == Verdict::Consider).count(),
+            "n_avoid": screened.iter().filter(|s| s.verdict == Verdict::Avoid).count(),
+            "note": FIVE_STAR_NOTE,
+            "source": "NSE bhavcopy (nsearchives)",
+            "market": market,
+            "markets": list,
+            "suffix": suffix,
+            "currency": "INR",
+            "names": names_of(&store.names, &m),
+            "items": m,
+        }));
+    }
     if view == "momentum" {
         // The momentum lean: the strongest 12-1 month movers among stocks fit to consider.
         let mut m: Vec<&Screened> = screened
@@ -826,5 +917,24 @@ mod tests {
         let screened = s.screen();
         assert_eq!(screened.len(), 1);
         assert_eq!(screened[0].symbol, "AAA");
+    }
+
+    #[test]
+    fn a_split_is_not_a_fall_in_the_bars() {
+        let mut s = Store::default();
+        let d0 = NaiveDate::from_ymd_opt(2026, 11, 2).unwrap();
+        // 200 on day 0, 202 on day 1, then a 1:2 split: 101 against an adjusted previous close of 101.
+        s.add(d0, &[row("AAA", 200.0, 200.0, 1e6)]);
+        s.add(d0 + chrono::Days::new(1), &[row("AAA", 202.0, 200.0, 1e6)]);
+        s.add(d0 + chrono::Days::new(2), &[row("AAA", 101.0, 101.0, 2e6)]);
+        let b = s.ohlcv("AAA");
+        let closes: Vec<f64> = b
+            .iter()
+            .map(|x| (x.close * 100.0).round() / 100.0)
+            .collect();
+        assert_eq!(closes, [100.0, 101.0, 101.0]);
+        // Volume in today's shares: the 1e6 shares before the split are 2e6 now.
+        assert!((b[0].volume - 2e6).abs() < 1.0, "{}", b[0].volume);
+        assert!(s.ohlcv("NONE").is_empty());
     }
 }

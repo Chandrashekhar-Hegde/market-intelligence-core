@@ -3469,7 +3469,7 @@ async fn openapi() -> Json<serde_json::Value> {
                     "summary": "An exchange screened: NSE whole, BSE as the BSE listings of NSE's shares, elsewhere the main index's members. What to consider and what to avoid, each with its reason",
                     "parameters": [
                         { "name": "market", "in": "query", "required": false, "schema": { "type": "string", "enum": ["nse", "bse", "us", "uk", "de", "eu", "jp", "hk", "cn", "sg"], "default": "nse" } },
-                        { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "momentum", "all"], "default": "consider" } },
+                        { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "momentum", "five_star", "all"], "default": "consider" } },
                         { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["stock", "etf", "all"], "default": "all" } },
                         { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
                         { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "default": 200, "maximum": 2000 } }

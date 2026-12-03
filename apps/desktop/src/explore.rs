@@ -214,7 +214,7 @@ impl ExploreView {
         if !self.india() {
             // Funds, ETFs and the momentum lean are India's (the lean was tested on NSE only).
             self.kind = "all";
-            if self.view == "momentum" {
+            if matches!(self.view, "momentum" | "five_star") {
                 self.view = "consider";
             }
         }
@@ -294,6 +294,7 @@ impl Render for ExploreView {
                     .child(self.tab("v-avoid", "Avoid", Some("avoid"), None, cx))
                     .when(india, |r| {
                         r.child(self.tab("v-momentum", "Momentum lean", Some("momentum"), None, cx))
+                            .child(self.tab("v-five-star", "5-Star watch", Some("five_star"), None, cx))
                             .child(div().w(crate::tokens::GAP))
                             .child(self.tab("k-all", "All", None, Some("all"), cx))
                             .child(self.tab("k-stock", "Stocks", None, Some("stock"), cx))
@@ -735,6 +736,7 @@ mod tests {
             });
             window.render_frame(cx);
             assert!(window.find("v-momentum").visible());
+            assert!(window.find("v-five-star").visible());
             window.click("m-jp", cx);
             let v = view.read(cx);
             assert_eq!(v.market, "jp");

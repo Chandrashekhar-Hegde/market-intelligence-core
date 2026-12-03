@@ -583,3 +583,13 @@ The owner: "The compare feature is broken."
   - NSE's Smallcap 100 had three names in the index files;
   - "tight" as first written (0.6 of the base's range) held for 10 breakouts in ten years, so it
     is now set by frequency, not returns.
+- **3 Dec (session): the setup on screen, and the rules (#230–#232).**
+  - Instrument has a "5-Star Setup, checked" card (`/api/v1/setup`): each checklist item with its
+    number, the size the stop allows, the no-edge odds, the record, the chance of a 10% fall and
+    the Kelly ceiling. It always says "No call".
+  - Explore's "5-Star watch" lists today's matches from the NSE store.
+  - `docs/CHART-TO-QUANT.md` takes each idea from chart words to maths, with its sources (R31–R44,
+    DOIs checked) and the NSE result.
+  - AGENTS.md gained principles 7–10: Rust only, words people can read, chart to quant, and
+    verify for real.
+  - Production's smoke test caught a missing adjusted close on the latest day (fixed in #235).
