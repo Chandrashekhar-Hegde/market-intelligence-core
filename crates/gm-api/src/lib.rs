@@ -5405,9 +5405,14 @@ mod tests {
                 .map(|i| serde_json::json!([i, price, moves[i % 7], 1e8]))
                 .collect()
         };
+        let old = series(200.0)[..100].to_vec();
         let store = serde_json::json!({
             "days": days, "holidays": [],
-            "series": { "NIFTYBEES": series(280.0), "GOLDBEES": series(110.0) },
+            "series": {
+                "NIFTYBEES": series(280.0), "GOLDBEES": series(110.0), "RELIANCE": series(1300.0),
+                // A listing that stopped trading on its 100th day (as ZOMATO became ETERNAL).
+                "OLDNAME": old,
+            },
         });
         std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
         let funds = serde_json::json!({ "as_of": "2026-11-27", "items": [{
@@ -5465,6 +5470,40 @@ mod tests {
             }
             assert!(o["cash_left"].as_f64().unwrap() >= 0.0);
         }
+        // A pick that no longer trades, or was never listed, is named and left out; it doesn't
+        // cut the shared history to its old days. The sell-by date counts weekdays.
+        let (status, body) = get_json(
+            app.clone(),
+            "/api/v1/plan?amount=100000&days=21&picks=reliance,OLDNAME,NOPE",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let skipped: Vec<&str> = body["skipped_picks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["symbol"].as_str().unwrap())
+            .collect();
+        assert_eq!(skipped, ["OLDNAME", "NOPE"], "{body}");
+        assert!(
+            body["skipped_picks"][0]["why"]
+                .as_str()
+                .unwrap()
+                .contains("no longer trades")
+        );
+        assert!(body["history_days"].as_u64().unwrap() > 200, "{body}");
+        let names: Vec<&str> = body["plan"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["name"].as_str().unwrap())
+            .collect();
+        assert!(
+            names.contains(&"Your picks (RELIANCE), equal risk"),
+            "{names:?}"
+        );
+        // The store's last day is 2024-10-26 (a Saturday in this fixture): 21 weekdays on.
+        assert_eq!(body["sell_by"], "2024-11-25");
         // Bad input is refused plainly.
         let (status, _) = get_json(app, "/api/v1/plan?amount=10&days=3").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);

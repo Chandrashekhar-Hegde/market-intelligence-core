@@ -378,6 +378,8 @@ impl InstrumentView {
             let bars = i.bars.clone();
             let n = sessions(self.range);
             self.chart.update(cx, |c, cx| c.set(bars, n, cx));
+            // Today's bar at the next live poll, not a minute later: new bars drop it.
+            self.polls_since_refetch = REFETCH_POLLS;
             let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
             let tested = tested_ranges(&i.plain.ranges);
             self.futures
@@ -412,6 +414,7 @@ impl InstrumentView {
                         let sessions = sessions(view.range);
                         let bars = i.bars.clone();
                         view.chart.update(cx, |c, cx| c.set(bars, sessions, cx));
+                        view.polls_since_refetch = REFETCH_POLLS;
                         let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
                         let tested = tested_ranges(&i.plain.ranges);
                         view.futures

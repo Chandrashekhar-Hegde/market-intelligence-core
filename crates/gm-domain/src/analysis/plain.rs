@@ -456,12 +456,16 @@ pub struct Bin {
 /// from its 1st to 99th percentile, read from the period's percentiles (each step between two
 /// percentiles holds 1 in 100 futures).
 pub fn mountain(row: &RangeRow, amount: f64, bins: usize) -> Vec<Bin> {
-    let p = &row.percentiles;
-    if p.len() < 101 || bins == 0 {
+    let costs = amount * super::signals::ROUND_TRIP_COST + DP_CHARGE;
+    let net: Vec<f64> = row.percentiles.iter().map(|r| amount * r - costs).collect();
+    mountain_of(&net, bins)
+}
+
+/// The mountain of any result in rupees, from its 101 percentiles (0th to 100th).
+pub fn mountain_of(net: &[f64], bins: usize) -> Vec<Bin> {
+    if net.len() < 101 || bins == 0 {
         return Vec::new();
     }
-    let costs = amount * super::signals::ROUND_TRIP_COST + DP_CHARGE;
-    let net: Vec<f64> = p.iter().map(|r| amount * r - costs).collect();
     let (lo, hi) = (net[1], net[99]);
     let width = ((hi - lo) / bins as f64).max(1e-9);
     let mut out: Vec<Bin> = (0..bins)

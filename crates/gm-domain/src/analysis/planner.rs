@@ -2,8 +2,15 @@
 //! hold it?" Each option (a cash-like fund, one ETF, a spread of holdings) is simulated over the
 //! period by block-bootstrapping the holdings' joint daily returns (keeping how they move
 //! together and their fat tails), bought in whole units, with Indian costs per holding. The pick
-//! is the option with the best typical result after costs whose average loss in the worst 5 of
-//! 100 futures (CVaR, Rockafellar & Uryasev 2000) stays within the limit.
+//! is the option with the best typical result after costs whose average loss in the worst 5% of
+//! futures (CVaR, Rockafellar & Uryasev 2000) stays within the limit.
+//!
+//! An option that breaks the limit when simply held is tried again with a stop-loss: each traded
+//! holding is sold at the first day's close at or below `1 − stop` of its buy price (a gap past
+//! the stop is taken in full), the money then waits in cash. The stop is the widest that keeps the
+//! worst 5% within the limit, found by bisection. A stop adds no edge (optional stopping: a
+//! stopping rule can't make a driftless price pay); it caps the loss the person said they can
+//! stand, which is what turns most choices from "too risky" into an order they can place.
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
@@ -19,6 +26,14 @@ pub const PATHS: usize = 10_000;
 pub const BLOCK: usize = 5;
 /// Trading days in a year, for a cash-like fund's daily accrual.
 const DAYS_A_YEAR: f64 = 250.0;
+/// The tightest stop tried: about a third of a quiet NIFTY day's move (0.8% a day over 2024-26,
+/// the app's own analysis); tighter only sells on the day's noise.
+pub const STOP_MIN: f64 = 0.003;
+/// The widest stop tried: half the price. Wider is no stop.
+pub const STOP_MAX: f64 = 0.5;
+/// Bisection steps: 8 halvings of the 0.3-50% range pin the stop to within 0.2 points. Each runs
+/// all `PATHS` futures, so the stop found is the one whose answer is shown.
+pub const STOP_STEPS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Holding {
@@ -63,6 +78,13 @@ pub struct Outcome {
     /// With a profit goal: the share of futures that end at or above it, after costs.
     #[serde(default)]
     pub goal_chance: Option<f64>,
+    /// The stop-loss this choice needs to stay within the limit, as a fall from each holding's
+    /// buy price (0.042 = sell if it closes 4.2% below); None when holding to the end is within it.
+    #[serde(default)]
+    pub stop: Option<f64>,
+    /// With a stop: the share of futures in which it sold something before the end.
+    #[serde(default)]
+    pub stopped_chance: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,7 +121,8 @@ fn buy(holdings: &[Holding], spec: &OptionSpec, amount: f64) -> (Vec<(usize, f64
 }
 
 /// Simulates `spec` over `days` from `returns[i]` (aligned daily log returns of holding i; empty
-/// for cash-like funds), and reports its results after costs.
+/// for cash-like funds), and reports its results after costs. Held to the end when that keeps
+/// the worst 5% within `max_loss`; otherwise with the widest stop-loss that does, if one does.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate(
     holdings: &[Holding],
@@ -110,6 +133,50 @@ pub fn simulate(
     max_loss: f64,
     goal: Option<f64>,
     seed: u64,
+) -> Outcome {
+    let run = |stop: Option<f64>, paths: usize| {
+        run(
+            holdings, returns, spec, amount, days, max_loss, goal, seed, stop, paths,
+        )
+    };
+    let hold = run(None, PATHS);
+    let traded = spec
+        .weights
+        .iter()
+        .any(|(i, _)| holdings[*i].cash_yield.is_none());
+    // A one-day plan sells at the first close anyway: a stop changes nothing.
+    if hold.within_limit || !traded || days < 2 {
+        return hold;
+    }
+    let mut best = run(Some(STOP_MIN), PATHS);
+    if !best.within_limit {
+        return hold;
+    }
+    let (mut lo, mut hi) = (STOP_MIN, STOP_MAX);
+    for _ in 0..STOP_STEPS {
+        let mid = (lo + hi) / 2.0;
+        let o = run(Some(mid), PATHS);
+        if o.within_limit {
+            (lo, best) = (mid, o);
+        } else {
+            hi = mid;
+        }
+    }
+    best
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run(
+    holdings: &[Holding],
+    returns: &[Vec<f64>],
+    spec: &OptionSpec,
+    amount: f64,
+    days: usize,
+    max_loss: f64,
+    goal: Option<f64>,
+    seed: u64,
+    stop: Option<f64>,
+    paths: usize,
 ) -> Outcome {
     let (units, cash_left) = buy(holdings, spec, amount);
     let traded: Vec<&(usize, f64)> = units
@@ -125,7 +192,8 @@ pub fn simulate(
         .min()
         .unwrap_or(0);
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let mut results: Vec<f64> = (0..PATHS)
+    let mut stopped = 0usize;
+    let mut results: Vec<f64> = (0..paths)
         .map(|_| {
             // One joint path: the same days for every holding (blocks of BLOCK days).
             let mut path_days = Vec::with_capacity(days);
@@ -140,20 +208,35 @@ pub fn simulate(
                 }
             }
             let mut value = cash_left;
+            let mut hit = false;
             for (i, u) in &units {
                 let h = &holdings[*i];
-                let growth = match h.cash_yield {
-                    Some(y) => (1.0 + y).powf(days as f64 / DAYS_A_YEAR),
-                    None => path_days.iter().map(|&d| returns[*i][d]).sum::<f64>().exp(),
+                let growth = match (h.cash_yield, stop) {
+                    (Some(y), _) => (1.0 + y).powf(days as f64 / DAYS_A_YEAR),
+                    (None, None) => path_days.iter().map(|&d| returns[*i][d]).sum::<f64>().exp(),
+                    (None, Some(s)) => {
+                        // Sold at the first close at or below the stop, gap and all.
+                        let floor = (1.0 - s).ln();
+                        let mut cum = 0.0;
+                        for &d in &path_days {
+                            cum += returns[*i][d];
+                            if cum <= floor {
+                                hit = true;
+                                break;
+                            }
+                        }
+                        cum.exp()
+                    }
                 };
                 value += u * h.price * growth;
             }
+            stopped += hit as usize;
             value - amount - costs
         })
         .collect();
     results.sort_by(f64::total_cmp);
-    let q = |p: f64| results[((p * (PATHS - 1) as f64).round() as usize).min(PATHS - 1)];
-    let tail = PATHS / 20;
+    let q = |p: f64| results[((p * (paths - 1) as f64).round() as usize).min(paths - 1)];
+    let tail = paths / 20;
     let worst_5_avg = results[..tail.max(1)].iter().sum::<f64>() / tail.max(1) as f64;
     Outcome {
         name: spec.name.clone(),
@@ -172,11 +255,13 @@ pub fn simulate(
         low: q(0.05),
         high: q(0.95),
         worst_5_avg,
-        profit_chance: results.iter().filter(|r| **r > 0.0).count() as f64 / PATHS as f64,
+        profit_chance: results.iter().filter(|r| **r > 0.0).count() as f64 / paths as f64,
         percentiles: (0..=100).map(|p| q(p as f64 / 100.0)).collect(),
         within_limit: worst_5_avg >= -max_loss,
         goal_chance: goal
-            .map(|g| results.iter().filter(|r| **r >= g).count() as f64 / PATHS as f64),
+            .map(|g| results.iter().filter(|r| **r >= g).count() as f64 / paths as f64),
+        stop,
+        stopped_chance: stop.map(|_| stopped as f64 / paths as f64),
     }
 }
 
@@ -272,6 +357,13 @@ pub fn plan(
             rs(p.median),
             pct(p.profit_chance),
         ),
+    };
+    let why = match p.stop {
+        Some(st) => format!(
+            "{why} It stays within your limit only with a stop-loss: sell a holding if it closes {:.1}% below what you paid.",
+            st * 100.0
+        ),
+        None => why,
     };
     Plan {
         amount,
@@ -404,6 +496,59 @@ mod tests {
             );
             assert!(o.low <= o.median && o.median <= o.high && o.percentiles.len() == 101);
         }
+    }
+
+    #[test]
+    fn a_stop_brings_a_too_risky_choice_within_the_limit_and_is_kept_tight_enough() {
+        let (h, r, s) = setup();
+        // ₹10,000 for a month losing at most ₹500: the index held to the end breaks that.
+        let held = run(&h, &r, &s[1], 10_000.0, 21, 500.0, None, 7, None, PATHS);
+        assert!(!held.within_limit, "{}", held.worst_5_avg);
+        let o = simulate(&h, &r, &s[1], 10_000.0, 21, 500.0, None, 7);
+        let stop = o.stop.expect("a stop is needed");
+        assert!((STOP_MIN..STOP_MAX).contains(&stop), "{stop}");
+        assert!(
+            o.within_limit && o.worst_5_avg >= -500.0,
+            "{}",
+            o.worst_5_avg
+        );
+        assert!(o.stopped_chance.unwrap() > 0.0 && o.stopped_chance.unwrap() < 1.0);
+        // A plan whose pick needs the stop says so.
+        let p = plan(&h, &r, &s[..2], 10_000.0, 21, 500.0, Some(800.0), 7);
+        assert!(p.options[p.pick].stop.is_some(), "{}", p.why);
+        assert!(p.why.contains("only with a stop-loss"), "{}", p.why);
+        // The widest such stop, to the search's precision: one 0.5 point wider breaks the limit.
+        let wider = Some(stop + 0.005);
+        let wider = run(&h, &r, &s[1], 10_000.0, 21, 500.0, None, 7, wider, PATHS);
+        assert!(!wider.within_limit, "{} at {stop}", wider.worst_5_avg);
+        // Within the limit already: no stop. Cash never gets one.
+        let easy = simulate(&h, &r, &s[1], 10_000.0, 21, 5_000.0, None, 7);
+        assert_eq!((easy.stop, easy.stopped_chance), (None, None));
+        assert_eq!(
+            simulate(&h, &r, &s[0], 10_000.0, 21, 1.0, None, 7).stop,
+            None
+        );
+    }
+
+    #[test]
+    fn a_gap_through_the_stop_is_taken_in_full() {
+        // One holding that falls 10% on its first day, then nothing: a 5% stop can't sell at 5%.
+        let h = vec![Holding {
+            symbol: "X".into(),
+            name: "X".into(),
+            price: 100.0,
+            cash_yield: None,
+        }];
+        let r = vec![vec![(0.9f64).ln(); 400]];
+        let spec = OptionSpec {
+            name: "x".into(),
+            weights: vec![(0, 1.0)],
+        };
+        let o = run(&h, &r, &spec, 10_000.0, 5, 100.0, None, 1, Some(0.05), 200);
+        // Every future: sold after day one at −10%, less costs.
+        let want = -1_000.0 - 10_000.0 * ROUND_TRIP_COST - DP_CHARGE;
+        assert!((o.median - want).abs() < 1e-6, "{} vs {want}", o.median);
+        assert_eq!(o.stopped_chance, Some(1.0));
     }
 
     #[test]

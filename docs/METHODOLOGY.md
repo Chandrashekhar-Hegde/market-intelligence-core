@@ -944,6 +944,35 @@ momentum stocks were chosen for theirs). The pick is the choice with the best me
 costs among those whose average loss in the worst 5% of futures (CVaR, Rockafellar & Uryasev
 2000) is within the limit; if none is, the overnight fund.
 
+**Stop-losses (3 Dec 2026, after the live test).** Held to the end, almost no market choice
+fits an ordinary limit (₹5,000 on ₹1 lakh over a month), so the planner used to say "park it"
+nearly every time.
+- **How it is applied.** A choice that breaks the limit when held to the end is simulated again
+  with a stop-loss. Each traded holding is sold at the first day's close at or below `1 − s` of
+  its buy price. A gap past the stop is taken in full, and the money then waits in cash.
+- **How it is chosen.** `s` is the widest stop that keeps the average of the worst 5% within the
+  limit, found by bisection between 0.3% and 50% (8 halvings, each on all 10,000 futures).
+  - If even 0.3% can't keep it within the limit, the choice stays "too risky".
+  - A one-day plan gets no stop, because it sells at the first close anyway.
+- **What it changes.** A stop adds no edge: by optional stopping, no stopping rule makes a
+  driftless price pay (Karatzas & Shreve [R39]). It caps the loss the person said they can stand,
+  and the typical result usually falls a little, because a stop also sells futures that would
+  have come back.
+  - Example: ₹1 lakh for a month with a ₹5,000 limit. NIFTY held to the end averaged −₹5,196 in
+    its worst 5%, which is too risky. With a stop 3.2% below, it is −₹4,944, typical +₹235.
+- **What is shown.** The stop is in the table, in the pick's sentence and in the orders:
+  - buy N units at about the last close;
+  - a stop-loss at ₹P × (1 − s), which at most brokers is a GTT stop-loss order;
+  - sell around the day N trading days on.
+  The app never places an order (principle 6).
+- **Picks** must have traded in the last 5 sessions. A renamed or delisted symbol (ZOMATO, which
+  became ETERNAL; TATAMOTORS) keeps its old days in the store. It used to price the order at an
+  old close and cut the whole simulation to its old dates. It is now named and left out.
+- **Limits.**
+  - Tested on daily closes. A broker's stop triggers during the day and usually sells nearer its
+    price, so the real worst 5% is usually a little smaller.
+  - The replayed track record (#163) was made without stops.
+
 Diversification shows up in the numbers: over 3 years, NIFTY and gold at equal risk had a
 narrower 90% range (−₹130 to +₹9,945 on ₹10,000) and a smaller worst 5% (−₹903) than
 either alone (−₹1,413 and −₹3,884), for about the same typical result, because they rarely fall

@@ -388,6 +388,14 @@ gate. Old `/app` and `/app/...` links answer 308 to `/`. CORS is off by default
 the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mean_cash`,
 `beat_cash`, `beat_nifty`, `beat_third`, `breach`, `picks`, and a plain `line`.
 
+`GET /api/v1/plan` also returns, since 3 Dec 2026:
+- `skipped_picks`: each pick left out, with why (no longer trades on NSE, or not listed).
+- `prices_as_of`: the close the prices come from.
+- `sell_by`: that many weekdays after the next session; exchange holidays aren't known.
+- `stop` and `stopped_chance` on every option: the stop-loss as a fall from the buy price that
+  keeps the worst 5% within the limit, or `null` when holding to the end already does; and the
+  share of futures in which it sold early.
+
 `GET /api/v1/plan` also returns `choices_why` (0.14, #175). Single stocks (the momentum lean) are offered only from 126 trading days. Their number is set by the amount, so selling charges stay within 0.5% of it (₹10k: 3 stocks, ₹1 lakh: 10).
 
 `POST /api/v1/portfolio/analyze` (0.14, #91), body `{"holdings": [{"symbol": "RELIANCE.NS", "quantity": 10}, …]}` (1–10):
