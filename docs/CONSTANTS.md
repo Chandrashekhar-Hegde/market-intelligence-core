@@ -189,6 +189,38 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `FAMILY_ALPHA` | 0.05 | Convention | Holm (1979) across the six detectors |
 | `ALL` (`Detector::ALL`) | the six detectors | Definition | The list the study runs over |
 
+## The partner's 5-Star Setup (`setup.rs`, #229)
+Each rule is the book's (R. Magajikondi, *The Power of One Setup*), turned into a number before any
+test; docs/CHART-TO-QUANT.md gives the page. Where the book gives a range we take its middle, and the
+study reports how much each choice matters.
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `TREND_FAST`, `TREND_SLOW` | 50, 200 sessions | Partner's rule | "Above the 50 and 200 EMA" |
+| `BASE_MIN`, `BASE_MAX` | 80, 170 sessions | Partner's rule | A 4–8 month base, at about 21 sessions a month |
+| `MAX_DEPTH` | 25% | Judgement | The book says "shallow" without a number; 25% is the common chart-trader limit. The study also runs 15% and 35% |
+| `RIGHT_SIDE` | 10 sessions | Judgement | "The right side": the last two weeks of the base |
+| `TIGHT_RATIO` | 1.0 | Fitted (by frequency, not returns) | "Tight, smaller candles". The first guess, 0.6 of the base's daily range, held for 10 of 2,888 NSE breakouts (2016–26): at a breakout the last two weeks are usually wider than the base (median 1.12). 1.0 keeps the tightest third; the study also reports the tightest tenth (0.84) and no tightness rule |
+| `MOTHER_BODY`, `BODY_AVG` | 1.5×, 50 sessions | Judgement | "A big mother candle": a body well above the usual |
+| `TOUCH_BAND`, `TOUCH_GAP` | 1%, 10 sessions | Judgement | Separate touches of the same resistance |
+| `MAX_STOP` | 4% | Partner's rule | The book's widest stop |
+| `BREAKEVEN_AT` | 3.5% | Partner's rule | "Breakeven after +3–4%" (the middle) |
+| `PARTIAL_R` | 3 | Partner's rule | "Sell half at 1:3" |
+| `TRAIL` | 10 sessions | Partner's rule | The book trails on the 10 EMA; the call on the 10 MA |
+| `QUICK_GAIN`, `QUICK_DAYS` | 10%, 2 sessions | Partner's rule | The call: "book +10% in 1–2 days" |
+| `MAX_HOLD` | 250 sessions | Convention | A trade still open after a year is valued at that close |
+| `COST` | 0.25% a round trip | Market fact | NSE delivery: STT, stamp duty, exchange and SEBI fees, GST, DP charge, spread (as `plain.rs`) |
+| `EULER_GAMMA` | 0.5772… | Convention | Euler–Mascheroni constant, in the expected maximum of normals (Bailey & López de Prado 2014) |
+
+## Sizing (`sizing.rs`, #230)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `RISK_NORMAL` | 0.6% of capital | Partner's rule | The book's normal risk per trade (the call said 2–4%; the written rule is kept, and the user can change it) |
+| `RISK_AFTER_LOSSES` | 0.3% | Partner's rule | The book: halve risk after consecutive losses |
+| `RISK_BAD_MARKET` | 0.25% | Partner's rule | The book: NIFTY under its 10 EMA |
+| `LOSSES_IN_A_ROW` | 2 | Judgement | "Consecutive losses": two in a row |
+| `ACCOUNT_FALL` | 10% | Product | A fall of the account worth a warning |
+| `STREAK_PATHS` | 10,000 | Engineering | Simulation error under ±1 point at 95% |
+
 ## Legacy and numerical
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

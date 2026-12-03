@@ -100,3 +100,20 @@ $$\min_{\theta, s}\ \sum_{t=1}^{T} \lVert x_t - \theta_{s_t} \rVert^2 + \lambda 
 3. **The news reader:** a masked-name test [R23].
 4. **Warnings:** grounded in NSE's own surveillance research [R25, R26].
 5. **Rejected, with the reason recorded:** foundation models for returns [R10, R11] and complexity for its own sake [R8].
+
+## 11. Chart patterns, tested by computer (0.16)
+
+The partner trades a chart setup (a base, a tight right side, a breakout). Testing it follows
+three lines of work:
+- Lo, Mamaysky & Wang (2000), *Journal of Finance* 55(4), 1705–1765,
+  doi:10.1111/0022-1082.00265, turned chart patterns into kernel-smoothed rules a computer can
+  find, and found some carry a little information about the next day's distribution on US stocks.
+- Bailey & López de Prado (2014), *Journal of Portfolio Management* 40(5), 94–107,
+  doi:10.3905/jpm.2014.40.5.094: after many rules and exits are tried, the best one's Sharpe
+  ratio must clear the maximum expected from luck (the deflated Sharpe ratio).
+- Moreira & Muir (2017), *Journal of Finance* 72(4), 1611–1644, doi:10.1111/jofi.12513: cutting
+  exposure when volatility is high improves risk-adjusted returns. This is what the 10 EMA market
+  filter does on NIFTY: volatility is 35% higher below it, while forward returns are the same.
+
+Our NSE test is in METHODOLOGY ("The partner's 5-Star Setup"). The translation of each idea into
+maths is in CHART-TO-QUANT.md.

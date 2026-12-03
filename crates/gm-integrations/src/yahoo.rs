@@ -404,7 +404,9 @@ pub fn parse_chart(body: &str, now: DateTime<Utc>) -> Result<ChartData, Provider
                 high,
                 low,
                 close,
-                adj_close: at(adj, i),
+                // A close taken from the last price is also the adjusted one: adjustments only
+                // ever rescale the days before a dividend or split, never the latest.
+                adj_close: at(adj, i).or_else(|| at(&quote.close, i).is_none().then_some(close)),
                 volume: quote.volume.get(i).copied().flatten().unwrap_or(0),
                 source: SOURCE.to_string(),
             },
@@ -989,6 +991,7 @@ mod tests {
         let data = parse_chart(&v.to_string(), after_close()).unwrap();
         assert_eq!(data.bars.len(), 248, "the day is kept");
         assert_eq!(data.bars.last().unwrap().close, 1349.1);
+        assert_eq!(data.bars.last().unwrap().adj_close, Some(1349.1));
         // A last price from another day doesn't stand in for this one.
         let r = &mut v["chart"]["result"][0];
         r["meta"]["regularMarketTime"] = (last_ts + 3 * 86_400).into();

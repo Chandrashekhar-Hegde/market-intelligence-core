@@ -575,3 +575,11 @@ The owner: "The compare feature is broken."
 - **Settings → "Is it working?"** shows when each source last delivered (live stream, Today
   analysis, brief, NSE files, news recorder, Gemini key in use), from `/api/v1/health/detail`,
   and how to start the Mac app.
+- **3 Dec (session): the 5-Star Setup in numbers (#229).** The partner's book turned into rules
+  (`analysis/setup.rs`) and tested on every NSE listing since 2016 (`bin/five_star.rs`). Of 2,888
+  breakouts, 131 pass the checklist. Under the market filter, fixed targets beat the no-edge win
+  rate, but random stocks bought on the same days do as well (best deflated Sharpe 20%). So the
+  app shows the setup's checklist and its record, never a Buy call from it. Along the way:
+  - NSE's Smallcap 100 had three names in the index files;
+  - "tight" as first written (0.6 of the base's range) held for 10 breakouts in ten years, so it
+    is now set by frequency, not returns.
