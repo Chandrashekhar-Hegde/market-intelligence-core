@@ -171,6 +171,65 @@ pub async fn fetch(
     Ok(Vec::new())
 }
 
+/// The indices the book's market filter reads, as NSE's daily index file names them, with
+/// NSE's earlier names for the same indices: "CNX Nifty" and "CNX Smallcap" before 9 Nov 2015,
+/// then "Nifty Free Float Smallcap 100" until the free-float version became the Smallcap 100.
+pub const MARKET_INDICES: [&[&str]; 2] = [
+    &["nifty 50", "cnx nifty"],
+    &[
+        "nifty smallcap 100",
+        "cnx smallcap",
+        "nifty free float smallcap 100",
+    ],
+];
+
+/// NIFTY 50 and NIFTY Smallcap 100 closes from one day's index file (`ind_close_all`).
+pub fn parse_indices(text: &str) -> Option<[f64; 2]> {
+    let close = |names: &[&str]| {
+        text.lines().find_map(|l| {
+            let f: Vec<&str> = l.split(',').collect();
+            let name = f.first()?.trim().to_lowercase();
+            names
+                .contains(&name.as_str())
+                .then(|| f.get(5)?.trim().parse().ok())?
+        })
+    };
+    Some([close(MARKET_INDICES[0])?, close(MARKET_INDICES[1])?])
+}
+
+pub fn indices_url(base: &str, d: NaiveDate) -> String {
+    format!(
+        "{base}/content/indices/ind_close_all_{}.csv",
+        d.format("%d%m%Y")
+    )
+}
+
+/// One day's index file as text; empty on a holiday (404).
+pub async fn fetch_indices(
+    http: &reqwest::Client,
+    base: &str,
+    d: NaiveDate,
+) -> Result<String, ProviderError> {
+    let resp = http
+        .get(indices_url(base, d))
+        .header("User-Agent", "Mozilla/5.0 (end-of-day files only)")
+        .send()
+        .await
+        .map_err(|e| ProviderError::Unavailable(format!("index file: {e}")))?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(String::new());
+    }
+    if !resp.status().is_success() {
+        return Err(ProviderError::Unavailable(format!(
+            "index file: status {}",
+            resp.status()
+        )));
+    }
+    resp.text()
+        .await
+        .map_err(|e| ProviderError::Unavailable(format!("index file: {e}")))
+}
+
 /// One EQ listing's day from NSE's full daily file (`sec_bhavdata_full`), which adds the
 /// delivered quantity to the usual prices: the share of the day's volume that was taken home
 /// rather than bought and sold within the day.
@@ -264,6 +323,18 @@ pub async fn fetch_full(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn index_closes_are_read_by_name() {
+        let csv = "Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value\n\
+Nifty 50,04-01-2016,7924.55,7937.55,7781.1,7791.3\nNifty Smallcap 100,04-01-2016,5711.25,5758.15,5608.9,5648.6\n";
+        assert_eq!(super::parse_indices(csv), Some([7791.3, 5648.6]));
+        assert_eq!(super::parse_indices(""), None);
+        let old = "Index Name,Index Date,Open,High,Low,Closing Index Value\nCNX Nifty,01-01-2015,1,1,1,8284\nCNX Smallcap,01-01-2015,1,1,1,5339.1\n";
+        assert_eq!(super::parse_indices(old), Some([8284.0, 5339.1]));
+        let mid = "Index Name,Index Date,Open,High,Low,Closing Index Value\nNifty 50,15-03-2017,1,1,1,9084.8\nNifty Free Float Smallcap 100,15-03-2017,1,1,1,6727\nNifty Full Smallcap 100,15-03-2017,-,-,-,3550.11\n";
+        assert_eq!(super::parse_indices(mid), Some([9084.8, 6727.0]));
+    }
+
     #[test]
     fn the_full_file_gives_delivery_and_skips_other_series() {
         // Rows as published for 27 Nov 2026 (spaces after commas included).

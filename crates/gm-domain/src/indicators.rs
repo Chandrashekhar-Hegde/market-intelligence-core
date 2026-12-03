@@ -26,6 +26,42 @@ pub fn ema(prices: &[f64], window: usize) -> Option<f64> {
     Some(value)
 }
 
+/// The EMA at every point, seeded with the simple mean of the first `window` values; NaN
+/// before that (same seeding as [`ema`], so the last value equals `ema(values, window)`).
+pub fn ema_series(values: &[f64], window: usize) -> Vec<f64> {
+    let mut out = vec![f64::NAN; values.len()];
+    if window == 0 || values.len() < window {
+        return out;
+    }
+    let alpha = 2.0 / (window as f64 + 1.0);
+    let mut value = values[..window].iter().sum::<f64>() / window as f64;
+    out[window - 1] = value;
+    for (i, v) in values.iter().enumerate().skip(window) {
+        value = alpha * v + (1.0 - alpha) * value;
+        out[i] = value;
+    }
+    out
+}
+
+/// The simple moving average at every point; NaN until `window` values exist.
+pub fn sma_series(values: &[f64], window: usize) -> Vec<f64> {
+    let mut out = vec![f64::NAN; values.len()];
+    if window == 0 {
+        return out;
+    }
+    let mut sum = 0.0;
+    for (i, v) in values.iter().enumerate() {
+        sum += v;
+        if i >= window {
+            sum -= values[i - window];
+        }
+        if i + 1 >= window {
+            out[i] = sum / window as f64;
+        }
+    }
+    out
+}
+
 pub fn momentum(prices: &[f64], window: usize) -> Option<f64> {
     if prices.len() < window + 1 {
         return None;

@@ -858,6 +858,15 @@ pub struct Warnings {
 }
 
 /// Today's cautions across NSE, or one symbol's (RELIANCE.NS or RELIANCE.BO).
+/// The partner's 5-Star Setup check on one instrument, for `capital` rupees (`/api/v1/setup`).
+pub async fn setup(symbol: &str, capital: f64) -> Result<Value, String> {
+    get(&format!(
+        "/api/v1/setup?symbol={}&capital={capital}",
+        enc(symbol)
+    ))
+    .await
+}
+
 pub async fn warnings(symbol: Option<&str>) -> Result<Warnings, String> {
     let url = match symbol {
         Some(s) => format!("/api/v1/warnings?symbol={}", enc(s)),

@@ -400,6 +400,21 @@ app's Settings → "Is it working?": `{"checked_at", "sources": [{"name", "last_
   its last problem).
 - `last_ok` is an RFC 3339 time or `null`; `detail` is a plain sentence.
 
+`GET /api/v1/setup?symbol=…&capital=…[&risk=0.006][&target=3][&stop=…]` (0.16, #230): the
+partner's 5-Star Setup on one instrument today. It never makes a call.
+- `check`: each checklist item with its number (`gm_domain::analysis::setup::Check`), or
+  `null` when there is no base (the high of the last 170 sessions is under 80 sessions old).
+- `market`: the home index against its 10-day EMA. The book also reads the Smallcap 100; the
+  study found adding it changed little, so the live check reads the home index only.
+- `stop`, with `stop_from`: yours, the right side's low, or the book's widest (4% under).
+- `risk` and `risk_from`: yours, or the book's rule (0.6%, or 0.25% under the 10-day EMA).
+- `position`: whole shares, the money, and the loss at the stop with costs.
+- `no_edge_win` = 1/(1+R); `breakeven_win` after costs.
+- `record`: the study's row for this market filter and the nearest fixed target
+  (`five_star.json`), plus `record_book_exit` and `record_summary`.
+- `kelly` on that record, and `chance_of_10pct_fall` over the next 50 trades at this risk.
+- `verdict`: the study's finding in one sentence.
+
 `POST /api/v1/explain` (0.16, behind the gate) puts one part of a screen in plain words:
 `{"section": "...", "facts": {...}}` → `{"text", "writer", "note"?}`.
 - The model gets `docs/WRITING.md` and only the facts. Every number in its reply must appear in
