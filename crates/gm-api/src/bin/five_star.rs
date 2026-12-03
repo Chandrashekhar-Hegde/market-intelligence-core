@@ -378,14 +378,11 @@ async fn one_day(
                 std::fs::write(&file, text)?;
                 return Ok(rows);
             }
-            // NSE's archive refuses (403) some weekend paths instead of answering 404.
-            Err(_) if gm_integrations::bhavcopy::weekend(d) => {
-                std::fs::write(&file, "")?;
-                return Ok(Vec::new());
-            }
+            // A 403 is NSE throttling a fast client, not a missing file (that is a 404, which
+            // `fetch` turns into an empty day): wait and try again.
             Err(e) => {
                 last = Some(e);
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
             }
         }
     }
