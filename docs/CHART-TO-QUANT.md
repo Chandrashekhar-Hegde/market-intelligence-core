@@ -1,0 +1,240 @@
+# From chart to quant
+
+This page is for traders who read charts. It takes each idea from the partner's book,
+*The Power of One Setup* (R. Magajikondi), and from the partner's call. For each idea it gives
+what the idea is as a number, the maths behind it, who worked that maths out, the research, and
+what happened when we tested it on every NSE listing from 2016 to 2026.
+
+Every idea has the same six headings:
+1. **Original idea**: the book's or the call's own words, with the page where we have it.
+2. **What we did**: the code, the test, and the PR.
+3. **The maths**: the formula, and the model of prices behind it.
+4. **Who it comes from**: the mathematicians and economists.
+5. **References**: numbered `[R#]` in [REFERENCES.md](REFERENCES.md). "DOI checked" means doi.org
+   and Crossref confirm the paper and its title (3 Dec 2026). Nobody here has read the full text
+   yet unless the entry says so.
+6. **Result on NSE, in plain words**: the study's numbers ([METHODOLOGY](METHODOLOGY.md), "The
+   partner's 5-Star Setup"), and how sure we are.
+
+The rule (AGENTS.md): a trading idea from a person or a book gets an entry here, with all six
+headings, before it can drive a call in the app.
+
+**The one-line summary for the partner.** On NSE since 2016, the 5-Star Setup won more often than
+a coin would allow at 1:3 when the market was above its 10-day average. Random stocks bought on the same
+days, with the same stop, did less well, but not by more than chance. Most of the gain is the
+market's mood, not the pattern. So the app shows the checklist and the numbers, and makes no call.
+
+---
+
+## The model of prices we use throughout
+
+A stock's log price is modelled as Brownian motion with drift: over a short time *dt* it moves
+by *μ dt + σ dW*.
+- *μ* is the drift, the edge: how much it tends to rise a day.
+- *σ* is the volatility: how much it shakes.
+- *W* is a Wiener process: pure noise, which no one can predict.
+
+Itô's calculus is the arithmetic of such paths. One fact from it matters to every trader: an
+average daily gain of *m* grows money only at about *m − σ²/2*, because losses hurt more than
+equal gains help. A fall of 10% needs a rise of 11% to get back.
+
+A chart pattern is a claim that, after the pattern, *μ* is above zero, or that the stop and
+target are hit in a better order than noise would give. Each entry below asks that question
+with numbers.
+
+---
+
+## 1. Trend: above the 50- and 200-day averages
+
+1. **Original idea.** Buy only stocks in an uptrend, above their 50- and 200-day exponential
+   moving averages (EMAs). This is the book's 5-Star checklist.
+2. **What we did.** `gm_domain::indicators::ema_series` and `analysis::setup::check`
+   (`above_trend`), PR #235. It is the first item on the app's Setup card.
+3. **The maths.** An EMA with window *n* weights each past close by *(1 − α)^k*, with
+   *α = 2/(n+1)*. "Price above its EMA" is a time-series momentum signal: it bets that recent
+   drift continues.
+4. **Who.** Moving-average rules were tested by Brock, Lakonishok & LeBaron. Time-series
+   momentum as a factor comes from Moskowitz, Ooi & Pedersen.
+5. **References.** [R41] Brock, Lakonishok & LeBaron 1992 (DOI checked); [R4] Moskowitz, Ooi &
+   Pedersen 2012; [R5] Huang et al. 2020 (who find the effect weaker than claimed); [R34]
+   Jegadeesh & Titman 1993 on cross-sectional momentum, the book's "relative strength" (DOI
+   checked).
+6. **Result on NSE.** This is one item of the checklist, so it is tested inside the whole setup
+   (entry 10). Separately, the app's momentum lean (12-month winners on NSE) earned about
+   +0.67% a month, about 63% likely to be real: a lean, not a proven edge.
+
+## 2. The base: 4 to 8 months, shallow, under one high
+
+1. **Original idea.** A stock builds a base of 4–8 months under a resistance (its high). The
+   base is shallow, and the stock is bought as it breaks above that high.
+2. **What we did.** `setup::check`: `base_days` (80–170 sessions since the high), `depth` (the
+   deepest fall from the high, at most 25%), and `from_resistance` (how far the close is from the
+   high). Constants are in [CONSTANTS.md](CONSTANTS.md). PR #235.
+3. **The maths.** The running maximum *M_t = max(P_s, s ≤ t)* and the drawdown *1 − P_t / M_t*.
+   A base is a stretch where the drawdown stays under 25% for 80–170 sessions. For a driftless
+   random walk the time between new highs is heavy-tailed, so long bases happen by chance; the
+   question is whether a breakout *after* one has *μ > 0*.
+4. **Who.** George & Hwang showed that stocks near their 52-week high tend to keep rising; that
+   is the academic version of "buy near resistance".
+5. **References.** [R35] George & Hwang 2004 (DOI checked).
+6. **Result on NSE.** 2,918 first breakouts on liquid listings; 141 passed the whole checklist,
+   about 13 a year. Shallower bases did no better (15% deep: 15 trades, +0.01R; 25%: −0.19R;
+   35%: −0.04R, with the book's exit and no filter).
+
+## 3. A tight right side: smaller candles before the breakout
+
+1. **Original idea.** On the right side of the base the candles get smaller: the stock goes
+   quiet before it breaks out.
+2. **What we did.** `tightness`: the average daily range of the last 10 sessions divided by the
+   base's own. Our first threshold (0.6) let only 10 of 2,888 breakouts through, so it was set to
+   1.0 (a right side no wider than the base). That keeps the tightest third and was chosen by how
+   often it occurs, not by returns. PR #235.
+3. **The maths.** Volatility clusters: quiet days follow quiet days. GARCH models this as
+   *σ²_t = ω + α ε²_{t−1} + β σ²_{t−1}*. A tight right side says *σ* is low now. That predicts
+   the *size* of the next moves, not their *direction*.
+4. **Who.** Engle (ARCH) and Bollerslev (GARCH).
+5. **References.** [R40] Engle 1982 (DOI checked); [R16] Bollerslev 1986.
+6. **Result on NSE.** Tighter was worse: the tightest tenth gave 34 trades at −0.28R, and with no
+   tightness rule at all, 419 trades gave −0.03R (book exit, no filter). Quiet before a breakout
+   didn't predict a better breakout.
+
+## 4. The mother candle and its inside bar, or a second touch
+
+1. **Original idea.** A big green "mother" candle followed by a smaller candle inside its range,
+   or the high touched twice: signs that buyers are absorbing supply at resistance.
+2. **What we did.** `mother_low` (a green body at least 1.5 times the 50-day average body, with
+   the next bar inside it) or `touches` (at least 2 touches within 1% of the high, 10 sessions
+   apart). The stop goes under the right side's low. PR #235.
+3. **The maths.** These are shapes in the path. Lo, Mamaysky & Wang smoothed prices with a kernel
+   regression and tested whether shapes like head-and-shoulders change the distribution of later
+   returns. A 2023 study fed chart images to a convolutional neural network.
+4. **Who.** Lo, Mamaysky & Wang (2000); Jiang, Kelly & Xiu (2023).
+5. **References.** [R31] Lo, Mamaysky & Wang 2000 (DOI checked); [R43] Jiang, Kelly & Xiu 2023
+   (DOI checked).
+6. **Result on NSE.** Not tested on its own; it is part of the checklist (entry 10).
+
+## 5. Quiet selling: less volume on down days
+
+1. **Original idea.** In a good base, volume dries up on down days and rises on up days.
+2. **What we did.** `volume_ratio`: total volume on up days divided by total volume on down days,
+   over the base. It must be above 1. PR #235.
+3. **The maths.** A ratio of two sums, a crude measure of order-flow imbalance.
+4. **Who.** Volume as information goes back to the market-microstructure literature. We have not
+   yet picked a primary source for this exact ratio.
+5. **References.** None yet; to find.
+6. **Result on NSE.** Part of the checklist (entry 10).
+
+## 6. The market filter: NIFTY and the Smallcap 100 above their 10-day EMA
+
+1. **Original idea.** Trade breakouts only when NIFTY and the Smallcap 100 are above their 10-day
+   EMA. Below it, be careful: volatility rises and breakouts fail (book, p. 60).
+2. **What we did.** The study reads both indices from NSE's daily index file. The app's Setup card
+   reads the home index (`/api/v1/setup`, `market`). PR #235.
+3. **The maths.** Two separate claims:
+   - Below the EMA, volatility is higher. That is volatility clustering again (entry 3).
+   - Below the EMA, returns are lower. That would be a drift claim.
+4. **Who.** Moreira & Muir showed that cutting exposure when volatility is high improves
+   risk-adjusted returns, because returns don't rise enough to pay for the extra risk.
+5. **References.** [R33] Moreira & Muir 2017 (DOI checked).
+6. **Result on NSE.**
+   - Over 5 years of NIFTY, days below the 10 EMA were 35% more volatile, but the following 1, 5,
+     10 and 21 days did not return less. The book is right about volatility, not about direction.
+   - Breakouts failed 59% of the time with NIFTY below its 10 EMA against 46% above it: the book's
+     direction, but z = 1.2 on 27 trades, so not proven.
+   - Random stocks also did better on the filtered days. The filter is about the market, not the
+     setup.
+   - So the filter is useful as a **size** rule: risk less when the market is below its average,
+     as the book's 0.25% rule does (entry 8).
+
+## 7. Risk to reward: 1:2, 1:3
+
+1. **Original idea.** Take trades with a reward at least 3 times the risk (book; the call asked
+   what the minimum should be).
+2. **What we did.** `setup::no_edge_win`, `setup::breakeven_win` and `sizing::target_first`. The
+   Setup card prints the no-edge odds next to the setup's record. PR #235.
+3. **The maths.** Stop at 1 risk unit below, target at *R* units above.
+   - **No edge** (*μ = 0*): the price is a martingale, and Doob's optional stopping theorem gives
+     *P(target first) = 1/(1+R)*. That is 33% at 1:2 and 25% at 1:3. This is the gambler's-ruin
+     result.
+   - **With drift:** the scale function *s(x) = e^{−2μx/σ²}* makes *s(X_t)* a martingale (Itô's
+     lemma). Optional stopping then gives, for a stop *a* below and a target *b* above,
+     *P = (1 − e^{2μa/σ²}) / (e^{−2μb/σ²} − e^{2μa/σ²})*.
+   - **After costs** *c* (as a share of the risk), break-even needs a win rate of
+     *(1 + c)/(1 + R)*.
+   - So 1:3 does not create an edge. It only changes how often you win. An edge means winning more
+     often than 1/(1+R).
+4. **Who.** Bachelier (Brownian motion in markets, 1900); Feller (random walks and ruin); Doob
+   (optional stopping); Itô (the calculus).
+5. **References.** [R44] Bachelier 1900 (DOI checked); [R38] Feller 1968; [R39] Karatzas & Shreve
+   (the textbook proof; DOI checked).
+6. **Result on NSE.** Under the book's filter, 1:3 won 36% of 105 trades against the no-edge 25%
+   and made +0.34 times the risk a trade after costs. Random entries made +0.20. Every target from
+   1:1.5 to 1:8 cleared its break-even rate under the filter; none beat random entries.
+
+## 8. Risk per trade: 0.25% to 1%, less after losses
+
+1. **Original idea.** Risk 0.6% of the account a trade; 0.3% after losing trades in a row; 0.25%
+   when the market is below its 10-day EMA (book, p. 61). The call mentioned 2–4%.
+2. **What we did.** `sizing::position` (whole shares, costs included, capped at the capital),
+   `sizing::book_risk`, `sizing::kelly` and `sizing::chance_of_fall`. The card shows the size,
+   the loss at the stop, and the chance the account is down 10% at some point in the next 50
+   trades. PR #235.
+3. **The maths.**
+   - Shares = (capital × risk) / (entry − stop + costs).
+   - Kelly's growth-best fraction for win rate *p* and payoff *R*: *f\* = p − (1 − p)/R*. Betting
+     more than *f\** lowers long-run growth; betting twice *f\** gives zero growth.
+   - The chance of a 10% fall is a seeded Monte Carlo of 10,000 streaks of 50 trades.
+4. **Who.** Kelly (1956), and Thorp, who applied it to blackjack and markets.
+5. **References.** [R36] Kelly 1956 (DOI checked); [R37] Thorp 2006 (DOI checked).
+6. **Result on NSE.** On the filtered 1:3 record (36% won), Kelly's ceiling is about 15% a trade.
+   That record is 105 trades whose edge came from the market, not the setup, so treat it as a
+   ceiling, not a target. The book's 0.6% is far below it; the call's 2–4% is still below it, but
+   the chance of a 10% fall over 50 trades rises sharply.
+
+## 9. Exits: half at 3R, breakeven at +3–4%, trail the rest; or +10% in 2 days
+
+1. **Original idea.** Sell half at 1:3, move the stop to breakeven after +3–4%, and sell the rest
+   on a close under the 10-day EMA (book, pp. 63–66). The call: take +10% if it comes within 1–2
+   days, otherwise trail the 10-day average.
+2. **What we did.** `setup::simulate` with `Exit::Book`, `Exit::Quick` and `Exit::Fixed(R)`. Fills
+   are honest: a gap fills at the open, and a day touching both stop and target counts as the
+   stop. PR #235.
+3. **The maths.** An exit rule is a stopping time: a rule that decides to stop using only the past.
+   Under no edge, optional stopping says no stopping time can turn a zero-drift price into an
+   expected profit, so exits can change the *shape* of the results (many small wins, or few large
+   ones) but not their average.
+4. **Who.** Doob (stopping times and martingales).
+5. **References.** [R39] Karatzas & Shreve.
+6. **Result on NSE.** The book's exit and the call's were the two worst of the nine tested. The
+   book's made −0.19R a trade with no filter and −0.14R under the filter; the call's, −0.25R and
+   −0.18R. A close under the 10-day EMA comes soon after a breakout and
+   cuts winners before 3R. Fixed targets did better under every filter.
+
+## 10. The whole setup, and how many things were tried
+
+1. **Original idea.** The 5-Star Setup: entries 1 to 6 together, with the exits of entry 9.
+2. **What we did.** `cargo run --release -p gm-api --bin five_star`, the same code as the app's
+   check. It ran on 2,953 NSE days and 2,819 listings, including delisted ones. Each trade was
+   compared with 20 random stocks bought the same day with the same stop and exit. PR #235,
+   issue #229.
+3. **The maths.**
+   - Trying 27 variants and reporting the best is a multiple-testing problem: the best of 27
+     coin-flips looks skilled.
+   - The deflated Sharpe ratio asks how likely the best Sharpe ratio is to be real, given how
+     many were tried, and the skew and fat tails of the results.
+4. **Who.** Bailey & López de Prado; Harvey, Liu & Zhu on the "factor zoo".
+5. **References.** [R32] Bailey & López de Prado 2014 (DOI checked); [R42] Harvey, Liu & Zhu
+   2016 (DOI checked); [R6] Jensen, Kelly & Pedersen 2023.
+6. **Result on NSE.** The best of the 27 had a deflated Sharpe of 16%, against the 95% a finding
+   needs. No combination beat random entries by more than its noise: the widest gap, NIFTY's
+   filter at 1:3, was +0.23R ± 0.37. **No proven edge, so no Buy
+   call** (principle 1). The app shows the checklist on any share (the Setup card) and lists
+   today's matches (Explore, "5-Star watch"), with the record beside them.
+
+---
+
+## Not covered yet
+- **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
+  added once the partner sends the rules in words.
+- **Relative strength rank and improving earnings and sales.** These are in the book's checklist
+  but not in the scan; they come with fundamentals (#86, #176).

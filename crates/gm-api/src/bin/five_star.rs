@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::{Datelike, NaiveDate};
 use gm_domain::analysis::setup::{
     COST, Exit, MAX_DEPTH, Ohlcv, TIGHT_RATIO, Trade, breakeven_win, breakouts, deflated_sharpe,
     no_edge_win, simulate,
@@ -298,7 +298,7 @@ struct Listing {
     bars: Vec<Ohlcv>,
 }
 
-/// Every weekday's file from `FIRST_DAY` to yesterday, from the cache or NSE (4 at a time).
+/// Every day's file (weekends answer 404 unless NSE traded) from `FIRST_DAY` to yesterday, from the cache or NSE (4 at a time).
 type Day = (NaiveDate, Vec<bhavcopy::Row>, Option<[f64; 2]>);
 
 async fn load_days(cache: &Path) -> anyhow::Result<Vec<Day>> {
@@ -307,9 +307,8 @@ async fn load_days(cache: &Path) -> anyhow::Result<Vec<Day>> {
     let today = chrono::Utc::now().date_naive();
     let mut wanted = Vec::new();
     while day < today {
-        if !matches!(day.weekday(), Weekday::Sat | Weekday::Sun) {
-            wanted.push(day);
-        }
+        // Weekends too: a missed Muhurat or Budget-day session would read as a split.
+        wanted.push(day);
         day += chrono::Duration::days(1);
     }
     let http = bhavcopy::client();
@@ -379,9 +378,11 @@ async fn one_day(
                 std::fs::write(&file, text)?;
                 return Ok(rows);
             }
+            // A 403 is NSE throttling a fast client, not a missing file (that is a 404, which
+            // `fetch` turns into an empty day): wait and try again.
             Err(e) => {
                 last = Some(e);
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
             }
         }
     }

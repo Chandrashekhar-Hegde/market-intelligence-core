@@ -1734,7 +1734,7 @@ mod tests {
     #[test]
     fn the_setup_card_leads_with_no_call_and_says_each_number() {
         let v = serde_json::json!({
-            "verdict": "No call: on NSE since 2016 this setup did no better than random stocks bought the same day with the same stop.",
+            "verdict": "No call: on NSE since 2016 this setup didn't beat random stocks bought the same day with the same stop by more than chance.",
             "check": { "above_trend": true, "base_days": 100, "resistance": 1500.0, "depth": 0.18,
                 "from_resistance": -0.02, "tightness": 0.9, "mother_low": null, "touches": 2, "volume_ratio": 1.3 },
             "market": { "index": "NIFTY 50", "above_10ema": false },

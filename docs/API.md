@@ -173,6 +173,14 @@ EQ-series listing screened from NSE's daily files: `items[]` with `symbol`, `etf
 (`consider` | `avoid`) and `reasons`. The store fills itself on start (about 10 minutes for two years)
 and tops up after 18:45 IST.
 
+`view=five_star` (0.16, #231, NSE and BSE only) is the partner's 5-Star watch. It lists liquid
+stocks (verdict `consider`, not ETFs) whose 5-Star checklist holds at the latest close and that
+are within 5% under the base's high, or above it. Breakouts come first. Each item's `reasons` gives
+the setup's numbers.
+- The bars are rebuilt from the store: closes adjusted backwards for splits, and open, high and low
+  from the full daily file.
+- `note` gives the tested record. It is a watch list, never a call.
+
 Since 0.14 (#192) `market=` picks the exchange: `nse` (default), `bse` (the BSE listings of NSE's
 screened shares: `suffix` is `.BO`; BSE's own file isn't fetched because its terms couldn't be
 confirmed), or `us` (S&P 500), `uk` (FTSE 100), `de` (DAX 40), `eu` (Euro Stoxx 50 and CAC 40), `jp`

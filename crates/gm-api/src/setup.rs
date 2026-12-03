@@ -167,6 +167,6 @@ pub async fn setup(
         "kelly": sizing::kelly(win, target),
         "chance_of_10pct_fall": sizing::chance_of_fall(win, target, risk, NEXT_TRADES, 42),
         "next_trades": NEXT_TRADES,
-        "verdict": "No call: on NSE since 2016 this setup did no better than random stocks bought the same day with the same stop.",
+        "verdict": "No call: on NSE since 2016 this setup didn't beat random stocks bought the same day with the same stop by more than chance.",
     })))
 }
