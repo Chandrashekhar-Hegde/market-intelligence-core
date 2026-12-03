@@ -67,6 +67,7 @@ crates/
     src/analysis/     the engine: distribution, predictability, volatility (EWMA, GARCH-t),
                       montecarlo, risk, validation (walk-forward), multi (comparison),
                       numeric (OLS, Nelder–Mead)
+    src/asset.rs      asset classes, costs by Indian route, how a resident can hold each (0.18)
     src/analysis/setup.rs   the partner's 5-Star Setup: checklist, honest fills, exits, deflated Sharpe
     src/analysis/sizing.rs  position size, target-before-stop odds, Kelly, chance of a fall
     src/quality.rs    data-quality report for bar series
@@ -276,6 +277,13 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
     day.
   - Only a 404 means no session. A 403 is NSE throttling a client that fetches too fast; retry it
     later and never record it as a holiday.
+- **Futures and currencies on Yahoo.**
+  - Currency pairs (`=X`) report zero volume every day, so screens that need traded value must
+    skip them.
+  - Futures (`=F`) are continuous front-month series: a contract roll is a jump, not a split.
+  - A futures day is dated by its session's start (Sunday evening in New York for Monday).
+  - WTI crude's 20 Apr 2020 close was negative (−$37.63); it is left out as a bad print.
+  - CME prices come about 10 minutes late.
 - **TradingView has no data API.** We only embed its widget for display.
 - **Analysis on short histories.**
   - Under 60 returns the request is rejected with 400.

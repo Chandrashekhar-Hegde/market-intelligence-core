@@ -1370,3 +1370,38 @@ year across the exchange.
     they matter.
   - The book's relative-strength and fundamentals checks are not in the scan yet (#86, #176).
   - 131 trades is a small sample, which is why each answer carries its ±2 standard errors.
+
+## Asset classes and real costs (0.18, #257)
+
+`gm_domain::asset::classify` sorts every instrument into a share, an ETF or fund, an index, a
+currency, a metal, energy, another futures contract, or crypto. It uses Yahoo's instrument type,
+the symbol (`=X`, `=F` with a table of metal and energy codes, `^`) and the name (Indian ETFs
+are typed "EQUITY" by Yahoo).
+
+**Costs follow the way a resident of India would hold it.** Every rupee result uses the class's
+own round trip (`asset::costs`): profit or loss, the mountain, goals, and the "does a rule beat
+its costs" test. Sources and arithmetic are in CONSTANTS.md.
+- **Shares, ETFs, and gold and silver** (held through NSE ETFs): NSE delivery, 0.25% plus the DP
+  charge.
+- **Currencies:** NSE currency futures, 0.072% (no STT).
+- **Copper, aluminium, WTI crude and natural gas:** MCX futures, 0.088%.
+- **Crypto** keeps the share rate until an Indian exchange's fee schedule is confirmed.
+
+**What a resident may hold.** RBI lets residents deal in forex only with authorised persons and
+on RBI-authorised platforms or the recognised exchanges. So only the pairs listed on NSE and BSE
+are "tradable in India":
+- the rupee against the dollar, euro, pound and yen;
+- euro-dollar, pound-dollar and dollar-yen.
+
+The rest are "watch only". Each instrument page says how it can be held: a pair, an ETF route,
+MCX futures, or watch only.
+
+**Data.**
+- Only shares and funds split, so a jump in a currency, futures or index series is never "split
+  adjusted". A futures contract roll stays as the move it is.
+- A price at or below zero (WTI crude, −$37.63 on 20 Apr 2020) can't be taken through returns.
+  The day is left out and listed with the bad prints.
+
+**Live or not.** The quote reports how old its last trade is while the market is open. Past a
+minute the app says "this price is N min old" instead of "live": BSE comes about 15 minutes late,
+CME futures about 10, and a share nobody is trading has no fresh price either.

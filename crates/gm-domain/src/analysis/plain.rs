@@ -90,8 +90,9 @@ pub struct Pnl {
     pub dip_1_in_20: f64,
 }
 
-pub fn pnl(row: &RangeRow, amount: f64) -> Pnl {
-    let costs = amount * super::signals::ROUND_TRIP_COST + DP_CHARGE;
+/// `costs` is the instrument's round trip (`asset::costs`): NSE delivery for shares and ETFs.
+pub fn pnl(row: &RangeRow, amount: f64, costs: crate::asset::Costs) -> Pnl {
+    let costs = costs.on(amount);
     let net = |r: f64| amount * r - costs;
     let p = &row.percentiles;
     let at = |i: usize| p.get(i).copied().unwrap_or(0.0);
@@ -455,8 +456,8 @@ pub struct Bin {
 /// The spread of outcomes on `amount` after costs over one period, in `bins` equal rupee bands
 /// from its 1st to 99th percentile, read from the period's percentiles (each step between two
 /// percentiles holds 1 in 100 futures).
-pub fn mountain(row: &RangeRow, amount: f64, bins: usize) -> Vec<Bin> {
-    let costs = amount * super::signals::ROUND_TRIP_COST + DP_CHARGE;
+pub fn mountain(row: &RangeRow, amount: f64, bins: usize, costs: crate::asset::Costs) -> Vec<Bin> {
+    let costs = costs.on(amount);
     let net: Vec<f64> = row.percentiles.iter().map(|r| amount * r - costs).collect();
     mountain_of(&net, bins)
 }
@@ -770,7 +771,7 @@ mod tests {
             vec![1, 3, 5, 21, 63]
         );
         assert_eq!(p.ranges[1].label, "3 days");
-        let day = pnl(&p.ranges[0], 10_000.0);
+        let day = pnl(&p.ranges[0], 10_000.0, Default::default());
         // ₹25 of delivery costs plus the DP charge.
         assert!((day.costs - 40.93).abs() < 1e-9, "{day:?}");
         assert!(
@@ -780,7 +781,7 @@ mod tests {
         // Over one day, costs are a large share of the typical move: fewer than half profit.
         assert!(day.profit_chance < 0.5, "{day:?}");
         // A larger amount spreads the fixed DP charge thinner.
-        let big = pnl(&p.ranges[0], 1_000_000.0);
+        let big = pnl(&p.ranges[0], 1_000_000.0, Default::default());
         assert!(big.profit_chance >= day.profit_chance);
     }
 
@@ -852,7 +853,7 @@ mod tests {
     fn the_mountain_holds_the_middle_98_in_100_and_peaks_near_the_middle() {
         let r = report(1.0);
         let p = plain(&r, None, 0.07, Kind::Other);
-        let m = mountain(&p.ranges[1], 10_000.0, 25);
+        let m = mountain(&p.ranges[1], 10_000.0, 25, Default::default());
         assert_eq!(m.len(), 25);
         let total: f64 = m.iter().map(|b| b.share).sum();
         assert!((total - 0.98).abs() < 1e-6, "{total}");

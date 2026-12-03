@@ -402,6 +402,7 @@ fn signals_match_statsmodels_on_aapl() {
         dates: &dates,
         close: &closes,
         volume: Some(&volume),
+        cost: crate::analysis::signals::ROUND_TRIP_COST,
     })
     .unwrap();
     for sig in &s.signals {

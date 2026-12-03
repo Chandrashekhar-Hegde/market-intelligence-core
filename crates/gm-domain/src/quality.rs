@@ -186,11 +186,22 @@ const BAD_PRINT_MAX_RUN: usize = 5;
 /// No market does that; vendors do (Yahoo: GOLDBEES on 19–20 Dec 2019 at 1/100 of its price,
 /// MON100 on 17 Jun 2021 at 1/10). Returns their dates. A run still open at the end of the
 /// series can't be confirmed and is kept.
+///
+/// A price at or below zero is returned too. It can happen (WTI crude futures closed at −$37.63
+/// on 20 Apr 2020, when holders paid to be rid of contracts), but returns can't be taken through
+/// it, so the day is left out and listed with the rest.
 pub fn bad_prints(bars: &[PriceBar]) -> Vec<NaiveDate> {
     let valid: Vec<&PriceBar> = bars.iter().filter(|b| b.adjusted_close() > 0.0).collect();
     let prices: Vec<f64> = valid.iter().map(|b| b.adjusted_close()).collect();
     let r = indicators::log_returns(&prices);
-    let mut out = Vec::new();
+    let mut out: Vec<NaiveDate> = bars
+        .iter()
+        .filter(|b| {
+            let p = b.adjusted_close();
+            p <= 0.0 || p.is_nan()
+        })
+        .map(|b| b.date)
+        .collect();
     let mut i = 0;
     while i < r.len() {
         if r[i].abs() >= BAD_PRINT_JUMP {
@@ -429,6 +440,9 @@ mod tests {
         bars[27] = bar(28, 900.0);
         assert_eq!(bad_prints(&bars), vec![day(10), day(11)]);
         assert!(bad_prints(&bars[..5]).is_empty());
+        // A price below zero (WTI crude, 20 Apr 2020) is left out too.
+        bars[4] = bar(5, -37.63);
+        assert_eq!(bad_prints(&bars), vec![day(5), day(10), day(11)]);
     }
 
     fn day(d: u32) -> NaiveDate {

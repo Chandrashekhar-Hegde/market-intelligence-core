@@ -155,6 +155,9 @@ pub struct SignalInput<'a> {
     pub close: &'a [f64],
     /// None when the instrument has no meaningful volume (indices, FX).
     pub volume: Option<&'a [f64]>,
+    /// A round trip as a share of the amount (`asset::costs(..).rate`): a rule's edge must beat
+    /// it. NSE delivery's `ROUND_TRIP_COST` for shares and ETFs.
+    pub cost: f64,
 }
 
 struct Rule {
@@ -221,20 +224,20 @@ pub fn evaluate(input: &SignalInput) -> Option<Signals> {
         running = running.max(((m - rank) as f64 * p).min(1.0));
         let test = &mut signals[*i].tests[*j];
         test.p_holm = running;
-        (test.earns_place, test.verdict) = verdict(test, m);
+        (test.earns_place, test.verdict) = verdict(test, m, input.cost);
     }
 
     Some(Signals {
         first_date: input.dates[0],
         last_date: input.dates[n - 1],
         n_days: n,
-        round_trip_cost: ROUND_TRIP_COST,
+        round_trip_cost: input.cost,
         n_tests: m,
         signals,
     })
 }
 
-fn verdict(t: &SignalTest, m: usize) -> (bool, String) {
+fn verdict(t: &SignalTest, m: usize, cost: f64) -> (bool, String) {
     let horizon = horizon_words(t.horizon_days);
     if t.n_independent < MIN_INDEPENDENT {
         return (
@@ -254,13 +257,13 @@ fn verdict(t: &SignalTest, m: usize) -> (bool, String) {
             ),
         );
     }
-    if t.effect < ROUND_TRIP_COST {
+    if t.effect < cost {
         return (
             false,
             format!(
                 "Real but too small over {horizon}: {:.2}% per call, less than the {:.2}% cost of trading.",
                 t.effect * 100.0,
-                ROUND_TRIP_COST * 100.0
+                cost * 100.0
             ),
         );
     }
@@ -1147,7 +1150,8 @@ mod tests {
             evaluate(&SignalInput {
                 dates: &d,
                 close: &close,
-                volume: None
+                volume: None,
+                cost: ROUND_TRIP_COST,
             })
             .is_none()
         );
@@ -1173,6 +1177,7 @@ mod tests {
             dates: &d,
             close: &close,
             volume: None,
+            cost: ROUND_TRIP_COST,
         })
         .unwrap();
         let trend = s.signals.iter().find(|x| x.id == "trend_200d").unwrap();
@@ -1206,6 +1211,7 @@ mod tests {
                 dates: &d,
                 close: &close,
                 volume: Some(&volume),
+                cost: ROUND_TRIP_COST,
             })
             .unwrap();
             if s.signals
@@ -1230,12 +1236,14 @@ mod tests {
             dates: &d,
             close: &close,
             volume: None,
+            cost: ROUND_TRIP_COST,
         }))
         .unwrap();
         let b = serde_json::to_string(&evaluate(&SignalInput {
             dates: &d,
             close: &close,
             volume: None,
+            cost: ROUND_TRIP_COST,
         }))
         .unwrap();
         assert_eq!(a, b);
