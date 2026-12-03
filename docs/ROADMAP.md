@@ -51,12 +51,12 @@ Item states (GitHub labels):
 
 | Order | Issue | Goal | State | Blocked by |
 |---|---|---|---|---|
-| 1 | [#226](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/226) | 0.16 live prices keep moving; Today live; `make app` | in progress | — |
-| 2 | [#227](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/227) | 0.16 verify the analysis runs (`audit_live`) and the ops panel (pulls #9 forward) | `agent-ready` | — |
-| 3 | [#228](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/228) | 0.16 wording people can read (WRITING.md, Gemini explainer, wording test) | `agent-ready` | — |
-| 4 | [#229](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/229) | 0.16 study the 5-Star setup on every NSE stock | `agent-ready` | — |
-| 5 | [#230](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/230) | 0.16 Setup check on Instrument (size, no-edge odds, Kelly) | `blocked` | #229 (its record line) |
-| 6 | [#231](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/231) | 0.16 Explore 5-Star watch | `blocked` | #229 |
+| 1 | [#226](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/226) | 0.16 live prices keep moving; Today live; `make app` | done (#233) | — |
+| 2 | [#227](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/227) | 0.16 verify the analysis runs (`audit_live`) and the ops panel (pulls #9 forward) | done (#234) | — |
+| 3 | [#228](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/228) | 0.16 wording people can read (WRITING.md, Gemini explainer, wording test) | done (#234) | — |
+| 4 | [#229](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/229) | 0.16 study the 5-Star setup on every NSE stock | done (this PR) | — |
+| 5 | [#230](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/230) | 0.16 Setup check on Instrument (size, no-edge odds, Kelly) | done (this PR) | — |
+| 6 | [#231](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/231) | 0.16 Explore 5-Star watch | `agent-ready` | — |
 | 7 | [#232](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/232) | 0.16 CHART-TO-QUANT.md and the AGENTS.md rules | `agent-ready` | — |
 | 8 | [#173](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/173) | Constants register for `gm-api` and UI tokens | `agent-ready` | — |
 | 9 | [#86](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/86) → [#87](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/87) → [#88](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/88) | Fundamentals (Yahoo time series, decided in #85) → quality metrics → Monte Carlo DCF | `agent-ready` | — |
