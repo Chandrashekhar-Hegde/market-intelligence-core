@@ -34,6 +34,18 @@ pub fn money(v: f64, currency: &str) -> String {
     }
 }
 
+/// A company-sized amount: ₹1,05,722 crore for INR, 105.7 bn USD otherwise.
+pub fn big(v: f64, currency: &str) -> String {
+    match currency {
+        "INR" | "" => format!("{} crore", money(v / 1e7, "INR")),
+        c => format!(
+            "{}{:.1} bn {c}",
+            if v < 0.0 { "−" } else { "" },
+            v.abs() / 1e9
+        ),
+    }
+}
+
 /// A count with Indian grouping: 2,000 or 1,23,456.
 pub fn count(n: usize) -> String {
     money(n as f64, "INR").trim_start_matches('₹').to_string()

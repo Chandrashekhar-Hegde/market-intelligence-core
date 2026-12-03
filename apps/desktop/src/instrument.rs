@@ -60,6 +60,9 @@ pub struct InstrumentView {
     _goal_task: Option<Task<()>>,
     /// Today's cautions for the listing shown (NSE and BSE only): (symbol, flags, the study).
     warned: Option<(String, api::Warned, Vec<StudyRow>)>,
+    /// The company's statements and yearly ratios (`/api/v1/fundamentals`): (symbol, answer).
+    company: Option<(String, Result<serde_json::Value, String>)>,
+    _company_task: Option<Task<()>>,
     /// The partner's 5-Star Setup check for the instrument shown: (symbol, answer).
     setup: Option<(String, Result<serde_json::Value, String>)>,
     _setup_task: Option<Task<()>>,
@@ -151,6 +154,8 @@ impl InstrumentView {
             _explain_task: None,
             setup: None,
             _setup_task: None,
+            company: None,
+            _company_task: None,
             _goal_task: None,
             selected: 3,
             state: Load::Home,
@@ -263,6 +268,15 @@ impl InstrumentView {
         if self.setup.as_ref().is_some_and(|(s, _)| *s == symbol) {
             return;
         }
+        let s = symbol.clone();
+        self._company_task = Some(cx.spawn(async move |this, cx| {
+            let got = api::fundamentals(&s).await;
+            this.update(cx, |v, cx| {
+                v.company = Some((s, got));
+                cx.notify();
+            })
+            .ok();
+        }));
         self._setup_task = Some(cx.spawn(async move |this, cx| {
             let got = api::setup(&symbol, SETUP_CAPITAL).await;
             this.update(cx, |v, cx| {
@@ -777,6 +791,76 @@ const SETUP_CAPITAL: f64 = 1_000_000.0;
 const CONCENTRATED: f64 = 0.25;
 
 impl InstrumentView {
+    /// The company's last four years in plain rows; nothing for indices, currencies and coins.
+    /// Fixed minimum height while it loads, so the page doesn't move.
+    fn company_card(&self, symbol: &str, cx: &App) -> Option<gpui_kit::Div> {
+        if symbol.starts_with('^') || symbol.contains('=') || symbol.contains('-') {
+            return None;
+        }
+        let t = cx.theme();
+        let got = self.company.as_ref().filter(|(s, _)| s == symbol);
+        let card = v_flex()
+            .mt_6()
+            .p_3()
+            .gap_1()
+            .min_h(crate::tokens::COMPANY_MIN_H)
+            .rounded_md()
+            .border_1()
+            .border_color(t.border)
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .child("The company's figures"),
+            );
+        let v = match got {
+            Some((_, Ok(v))) => v,
+            Some((_, Err(e))) => {
+                return Some(
+                    card.child(
+                        div()
+                            .text_sm()
+                            .child(format!("The company's figures aren't available: {e}")),
+                    ),
+                );
+            }
+            None => {
+                return Some(card.child(div().text_sm().child("Reading the company's reports…")));
+            }
+        };
+        let (lead, years, rows) = company_rows(v);
+        let head = h_flex()
+            .text_xs()
+            .text_color(t.muted_foreground)
+            .child(div().w(crate::tokens::COL_WIDE))
+            .children(
+                years
+                    .into_iter()
+                    .map(|y| div().w(crate::tokens::COL_MONEY).text_right().child(y)),
+            );
+        let table = v_flex()
+            .child(head)
+            .children(rows.into_iter().map(|(label, cells)| {
+                h_flex()
+                    .text_sm()
+                    .py_0p5()
+                    .border_b_1()
+                    .border_color(t.border)
+                    .child(div().w(crate::tokens::COL_WIDE).child(label))
+                    .children(
+                        cells
+                            .into_iter()
+                            .map(|c| div().w(crate::tokens::COL_MONEY).text_right().child(c)),
+                    )
+            }));
+        Some(
+            card.child(div().text_sm().child(lead))
+                .child(crate::tokens::wide_table("company-table", table))
+                .child(div().text_xs().text_color(t.muted_foreground).child(
+                    "As the company reported, from Yahoo's statements. Balance-sheet figures are averaged over each year's start and end. Owner earnings take all capital spending off, so they err low.",
+                )),
+        )
+    }
+
     /// The card: the checklist with its numbers, the size, the odds and the tested record.
     /// Drawn at a fixed minimum height from the start, so the page doesn't move when it arrives.
     fn setup_card(&self, symbol: &str, cx: &App) -> Option<gpui_kit::Div> {
@@ -813,6 +897,93 @@ impl InstrumentView {
                 })),
         )
     }
+}
+
+/// The company card: a lead sentence, the year headings, and (label, one cell a year) rows.
+/// (lead sentence, year headings, rows of a label and one cell a year).
+type CompanyTable = (String, Vec<String>, Vec<(String, Vec<String>)>);
+
+pub fn company_rows(v: &serde_json::Value) -> CompanyTable {
+    let cur = v["currency"].as_str().unwrap_or("INR");
+    let annual = v["annual"].as_array().cloned().unwrap_or_default();
+    let quality = v["quality"].as_array().cloned().unwrap_or_default();
+    if annual.is_empty() {
+        let note = v["note"]
+            .as_str()
+            .unwrap_or("No statements for this instrument.");
+        return (note.to_string(), Vec::new(), Vec::new());
+    }
+    let years: Vec<String> = annual
+        .iter()
+        .map(|p| {
+            format!(
+                "Year to {}",
+                p["end"].as_str().unwrap_or("").get(..7).unwrap_or("")
+            )
+        })
+        .collect();
+    let line = |k: &str| -> Vec<String> {
+        annual
+            .iter()
+            .map(|p| {
+                p["values"][k]
+                    .as_f64()
+                    .map_or("–".into(), |x| fmt::big(x, cur))
+            })
+            .collect()
+    };
+    let ratio = |k: &str, f: &dyn Fn(f64) -> String| -> Vec<String> {
+        quality
+            .iter()
+            .map(|q| q["ratios"][k].as_f64().map_or("–".into(), f))
+            .collect()
+    };
+    let pc = |x: f64| format!("{:.1}%", x * 100.0);
+    let rows = vec![
+        ("Sales".to_string(), line("TotalRevenue")),
+        ("Profit after tax".to_string(), line("NetIncome")),
+        (
+            "Profit on shareholders' money a year".to_string(),
+            ratio("roe", &pc),
+        ),
+        (
+            "Profit on all the money invested, after tax".to_string(),
+            ratio("roic", &pc),
+        ),
+        (
+            "Operating profit, as a share of sales".to_string(),
+            ratio("operating_margin", &pc),
+        ),
+        (
+            "Debt for each ₹1 of shareholders' money".to_string(),
+            ratio("debt_to_equity", &|x| format!("₹{x:.2}")),
+        ),
+        (
+            "Times operating profit covers the interest".to_string(),
+            ratio("interest_cover", &|x| format!("{x:.1} times")),
+        ),
+        (
+            "Cash from the business for each ₹1 of profit".to_string(),
+            ratio("cash_conversion", &|x| format!("₹{x:.2}")),
+        ),
+        (
+            "Owner earnings: profit + depreciation − capital spending".to_string(),
+            ratio("owner_earnings", &|x| fmt::big(x, cur)),
+        ),
+    ];
+    let last = quality.last().map(|q| &q["ratios"]);
+    let lead = match last.and_then(|r| r["roe"].as_f64()) {
+        Some(roe) => format!(
+            "In its latest year it made ₹{:.1} on each ₹100 of shareholders' money{}.",
+            roe * 100.0,
+            last.and_then(|r| r["debt_to_equity"].as_f64())
+                .map_or(String::new(), |d| format!(
+                    ", and owed ₹{d:.2} of debt for each ₹1 of it"
+                ))
+        ),
+        None => "Its latest year's figures are incomplete.".to_string(),
+    };
+    (lead, years, rows)
 }
 
 /// The card's sentences: the verdict first, then each checklist item with its number, the size,
@@ -1413,6 +1584,9 @@ impl Render for InstrumentView {
                 if section.as_deref() == Ok("setup") {
                     body = v_flex();
                 }
+                if let Some(card) = self.company_card(&i.symbol, cx) {
+                    body = body.child(card);
+                }
                 if let Some(card) = self.setup_card(&i.symbol, cx) {
                     body = body.child(card);
                 }
@@ -1526,6 +1700,37 @@ use gpui_kit::prelude::FluentBuilder as _;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_company_card_reads_in_crores_and_plain_words() {
+        let v = serde_json::json!({
+            "currency": "INR",
+            "annual": [
+                { "end": "2025-03-31", "values": { "TotalRevenue": 9.64693e12, "NetIncome": 6.9648e11 } },
+                { "end": "2026-03-31", "values": { "TotalRevenue": 1.057219e13, "NetIncome": 8.0775e11 } },
+            ],
+            "quality": [
+                { "end": "2025-03-31", "ratios": { "roe": 0.085, "debt_to_equity": 0.44 } },
+                { "end": "2026-03-31", "ratios": { "roe": 0.09246, "debt_to_equity": 0.4403, "roic": null } },
+            ],
+        });
+        let (lead, years, rows) = super::company_rows(&v);
+        assert_eq!(years, ["Year to 2025-03", "Year to 2026-03"]);
+        assert_eq!(rows[0].1[1], "₹10,57,219 crore");
+        assert_eq!(rows[2].1[1], "9.2%");
+        assert_eq!(rows[3].1[1], "–", "a missing ratio is a dash, never 0");
+        assert!(
+            lead.contains("₹9.2 on each ₹100") && lead.contains("₹0.44 of debt"),
+            "{lead}"
+        );
+        let none = super::company_rows(
+            &serde_json::json!({ "annual": [], "note": "No statements: an index." }),
+        );
+        assert_eq!(
+            (none.0.as_str(), none.1.len()),
+            ("No statements: an index.", 0)
+        );
+    }
+
     #[test]
     fn the_setup_card_leads_with_no_call_and_says_each_number() {
         let v = serde_json::json!({

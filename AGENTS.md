@@ -269,6 +269,13 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 - **Yahoo can send odd bodies from cloud IPs.** Never default a missing upstream field to
   "empty". Surface it as an error carrying the body (see the search incident in `docs/HISTORY.md`).
   If production search or bars look empty, check `railway logs --service gm-api` for warnings.
+- **NSE trades some weekends, and throttles fast clients.**
+  - Diwali's Muhurat session, Budget-day Saturdays and Sundays, and 2024's disaster-recovery
+    Saturdays are real sessions: 12 since 2015.
+  - Skipping one makes the next day's previous close look like a split, so fetch every calendar
+    day.
+  - Only a 404 means no session. A 403 is NSE throttling a client that fetches too fast; retry it
+    later and never record it as a holiday.
 - **TradingView has no data API.** We only embed its widget for display.
 - **Analysis on short histories.**
   - Under 60 returns the request is rejected with 400.

@@ -16,6 +16,8 @@ pub const NEWS_DOCK_W: Pixels = px(440.);
 pub const SETTINGS_MIN_H: Pixels = px(560.);
 /// The "In plain words" box on Instrument keeps this height while Gemini's words load.
 pub const EXPLAIN_MIN_H: Pixels = px(96.);
+/// The company card keeps this height while it loads.
+pub const COMPANY_MIN_H: Pixels = px(330.);
 /// The 5-Star Setup card keeps this height while it loads.
 pub const SETUP_MIN_H: Pixels = px(320.);
 /// Long prose (How it works) stops growing here: longer lines are hard to read. Every other page
