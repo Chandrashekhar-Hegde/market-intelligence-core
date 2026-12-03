@@ -130,6 +130,13 @@ pub fn parse(csv: &str) -> Vec<Row> {
 }
 
 /// An HTTP client suited to the archive (30 s timeout).
+/// Saturday or Sunday. NSE trades a few (Diwali's Muhurat session, Budget-day Saturdays), so
+/// callers fetch them, but its archive refuses (403) some weekend paths instead of answering 404:
+/// a refused weekend is no session, not a failure.
+pub fn weekend(d: NaiveDate) -> bool {
+    d.weekday().num_days_from_monday() >= 5
+}
+
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))

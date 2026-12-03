@@ -284,6 +284,12 @@ pub fn spawn(state: AppState) {
                             rows = Some(r);
                             break;
                         }
+                        // NSE's archive refuses (403) some weekend paths instead of answering
+                        // 404: on a weekend that means no session, not a failure.
+                        Err(_) if gm_integrations::bhavcopy::weekend(day) => {
+                            rows = Some(Vec::new());
+                            break;
+                        }
                         Err(error) if attempt == 2 => {
                             tracing::warn!(%error, %day, "exchange: daily file not fetched; retrying later");
                             break 'days;
