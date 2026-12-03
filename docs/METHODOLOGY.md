@@ -1224,3 +1224,32 @@ Nothing is stored.
   - In that example Apple is 50% of the money and 72.5% of the risk.
   - On live data (30 Nov), Reliance 50, HDFC Bank 40, GOLDBEES 500 and Apple 10: Apple was 68%
     of the money and 93% of the risk.
+
+## A company's figures (0.16, #86, #87)
+
+`GET /api/v1/fundamentals` reads Yahoo's fundamentals time series: about four years of annual
+statements and five quarters, as the company reported them, in its own currency. For each year,
+`gm_domain::analysis::company::quality` works out the ratios below. Balance-sheet lines are
+averaged over the year's start and end; the first year uses its closing figure.
+- **Profit on shareholders' money (ROE)** = net income ÷ average shareholders' equity. This is the
+  standard definition in financial-statement analysis.
+- **Profit on all the money invested (ROIC)** = EBIT × (1 − tax rate) ÷ average invested capital.
+  - The tax rate is the year's own: tax provision ÷ pretax income, kept between 0 and 1.
+  - Invested capital = total debt + equity − cash: the money the business uses, however it was
+    raised.
+  - Definition as in Koller, Goedhart & Wessels, *Valuation* (McKinsey).
+- **Margins** = gross profit, operating income and net income, each ÷ revenue.
+- **Debt to equity** = total debt ÷ equity. **Interest cover** = EBIT ÷ interest expense.
+- **Cash conversion** = operating cash flow ÷ net income: is the profit arriving as cash?
+- **Owner earnings** (Buffett, Berkshire Hathaway letter for 1986) = net income + depreciation and
+  amortisation − capital spending.
+  - Buffett takes off only the spending needed to keep the business where it is. Statements don't
+    separate that out, so we take off all of it, and the figure errs low.
+  - Changes in working capital are left out.
+- A ratio is left blank when a line is missing or its denominator isn't positive (negative equity
+  has no meaningful ROE). It is never shown as 0.
+- **Checked:** RELIANCE.NS's year to March 2026 was worked by hand from Yahoo's figures
+  (`company::tests`). Comparing Yahoo's figures with the published annual reports of three
+  companies is still to do (#87); until then the figures are Yahoo's, not the reports'.
+- **Not yet:** the DCF in #87's scope. It needs a discount rate and a growth path, each with a
+  cited source (principle 3), and it comes with the investor formulas (#176).

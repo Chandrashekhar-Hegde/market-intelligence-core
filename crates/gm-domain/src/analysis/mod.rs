@@ -3,6 +3,7 @@
 //! crypto, FX, any exchange). A benchmark is optional and only adds the exposure section.
 
 pub mod close_range;
+pub mod company;
 pub mod distribution;
 pub mod filtered;
 pub mod goal;

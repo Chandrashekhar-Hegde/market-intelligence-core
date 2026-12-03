@@ -1842,9 +1842,23 @@ async fn fundamentals(
         .fundamentals(&query.symbol)
         .await
         .map_err(ApiError::provider)?;
+    // Each year's ratios (#87), its balance sheet averaged with the year before.
+    let quality: Vec<serde_json::Value> = f
+        .annual
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let prev = i.checked_sub(1).map(|j| &f.annual[j].values);
+            serde_json::json!({
+                "end": p.end,
+                "ratios": gm_domain::analysis::company::quality(prev, &p.values),
+            })
+        })
+        .collect();
     Ok(Json(serde_json::json!({
         "symbol": f.symbol,
         "currency": f.currency,
+        "quality": quality,
         "annual": f.annual,
         "quarterly": f.quarterly,
         "source": "Yahoo Finance fundamentals time series (as the company reported, in its currency)",
@@ -5781,6 +5795,8 @@ mod tests {
         assert_eq!(body["annual"][3]["values"]["NetIncome"], 807_750_000_000.0);
         assert!(body["source"].as_str().unwrap().contains("Yahoo"));
         assert!(body["fetched_at"].is_string());
+        let roe = body["quality"][3]["ratios"]["roe"].as_f64().unwrap();
+        assert!((roe - 0.092_46).abs() < 1e-4, "{roe}");
     }
 
     #[tokio::test]

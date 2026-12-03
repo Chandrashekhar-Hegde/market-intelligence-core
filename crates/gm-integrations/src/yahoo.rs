@@ -556,6 +556,8 @@ pub const FUNDAMENTAL_FIELDS: &[&str] = &[
     "OperatingIncome",
     "EBIT",
     "NetIncome",
+    "PretaxIncome",
+    "TaxProvision",
     "InterestExpense",
     "DepreciationAndAmortization",
     "TotalAssets",
