@@ -737,3 +737,23 @@ fn tail_fits_match_powerlaw_and_scipy_on_real_returns() {
         close(g.beta, &x["gpd"]["beta"], 1e-3, "GPD beta");
     }
 }
+
+/// Statistical mechanics (0.19): permutation entropy against `ordpy`, Vasicek entropy against
+/// scipy's `differential_entropy(method="vasicek")`.
+#[test]
+fn entropies_match_ordpy_and_scipy_on_real_returns() {
+    let reference = reference();
+    for (csv, key) in [(AAPL, "aapl"), (GSPC, "gspc"), (NSEI, "nsei")] {
+        let p = load(csv);
+        let r: Vec<f64> = p.windows(2).map(|w| (w[1].1 / w[0].1).ln()).collect();
+        let x = &reference["physics"][key];
+        let pe = statmech::permutation_entropy(&r, statmech::PE_ORDER).unwrap();
+        close(pe, &x["perm_entropy"], 1e-9, "permutation entropy");
+        close(
+            statmech::vasicek_entropy(&r).unwrap(),
+            &x["vasicek_entropy"],
+            1e-9,
+            "Vasicek entropy",
+        );
+    }
+}

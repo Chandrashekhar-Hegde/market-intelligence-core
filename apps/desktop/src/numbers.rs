@@ -315,6 +315,31 @@ pub fn groups(a: &Value, max_loss: f64) -> Vec<Group> {
         ));
     }
 
+    // Statistical mechanics: order and surprise (0.19).
+    let sm = &r["statmech"];
+    if sm.is_object() {
+        out.push(group(
+            "Order and surprise",
+            "From statistical mechanics: how random the order of moves is, and how far the spread of moves is from a bell curve's (the most random spread for its size).",
+            vec![
+                (
+                    "Order of moves (permutation entropy)".into(),
+                    format!(
+                        "{} (1 means up and down days come in no pattern at all)",
+                        sm["perm_entropy"].as_f64().map_or("–".into(), |x| format!("{x:.3}"))
+                    ),
+                ),
+                (
+                    "Structure beyond its swing size (negentropy)".into(),
+                    format!(
+                        "{} (0 for a bell curve; more means more quiet days and more extreme ones)",
+                        sm["negentropy"].as_f64().map_or("–".into(), |x| format!("{x:.2}"))
+                    ),
+                ),
+            ],
+        ));
+    }
+
     // Fat tails: power law and extreme value theory (0.19).
     let tl = &r["tails"];
     if tl.is_object() {

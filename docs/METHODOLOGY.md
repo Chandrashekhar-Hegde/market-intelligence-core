@@ -1514,3 +1514,19 @@ dropped.
 - **NSE, 1,185 liquid shares (run 4 Dec 2026):**
   - median impact 0.077% for ₹1 lakh, 0.245% for ₹10 lakh and 0.77% for ₹1 crore;
   - Spearman rank correlation of Amihud and the Corwin-Schultz spread: 0.61.
+
+### Statistical mechanics (`statmech.rs`, #267)
+- **Permutation entropy** of order 3, normalised by ln 6 (Bandt & Pompe 2002). Ranks use a stable
+  sort. Matches `ordpy.permutation_entropy(dx=3)` to 1e-9.
+- **Negentropy:** ½ ln(2πeσ²), with σ² the population variance, minus Vasicek's (1976) spacing
+  entropy with m = ⌊√n + ½⌋. Matches `scipy.stats.differential_entropy(method="vasicek")` to
+  1e-9.
+- **Temperature and herding (`bin/physics`):**
+  - on each day with 100 or more liquid shares trading: the equal-weighted mean return, the
+    cross-sectional standard deviation, and the share moving with the mean;
+  - **forecast test:** on non-overlapping 21-day months after 500 days, an OLS of the next month's
+    realised market volatility on the last month's, with and without the last month's mean
+    temperature, refitted on all earlier months (from 30); then Diebold-Mariano on the squared
+    errors.
+- **Run 4 Dec 2026:** mean temperature 2.44% a day; herding 65%; over 86 months, temperature
+  changed the squared error by +2% (p 0.49), so no edge.

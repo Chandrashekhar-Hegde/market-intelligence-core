@@ -28,6 +28,7 @@ pub mod screen;
 pub mod setup;
 pub mod signals;
 pub mod sizing;
+pub mod statmech;
 pub mod stochastic_models;
 pub mod tails;
 pub mod track_record;
@@ -125,6 +126,9 @@ pub struct AnalysisReport {
     /// Power-law tail, extreme value theory and its 99% backtest (0.19, `tails.rs`).
     #[serde(default)]
     pub tails: Option<tails::Tails>,
+    /// Permutation entropy and negentropy (0.19, `statmech.rs`).
+    #[serde(default)]
+    pub statmech: Option<statmech::StatMech>,
     /// Plain-language conclusions, each tied to a number above.
     pub findings: Vec<String>,
 }
@@ -209,8 +213,10 @@ pub fn analyze(input: &AnalysisInput) -> Result<AnalysisReport, AnalysisError> {
         lead_reason: lead_reason.into(),
         diffusion: None,
         tails: None,
+        statmech: None,
         findings: Vec::new(),
     };
+    report.statmech = statmech::statmech(&returns);
     report.tails = Some(tails::tails(&returns));
     report.diffusion = Some(diffusion::diffusion(
         &returns,

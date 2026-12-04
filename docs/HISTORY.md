@@ -642,3 +642,6 @@ The owner: "The compare feature is broken."
   at their price limit looked riskless, so still shares are now left out.
 - **4 Dec: mechanics (#266).** Orders now say how far they move their own price (the square-root
   law of impact): about 0.08% for ₹1 lakh of a typical liquid NSE share, 0.77% for ₹1 crore.
+- **4 Dec: statistical mechanics (#267).** Each instrument shows the order and the shape of its
+  moves as entropies. NSE's market "temperature" averages 2.44% a day, with 65% of shares moving
+  with the market, but it doesn't help forecast the next month, so it isn't used.

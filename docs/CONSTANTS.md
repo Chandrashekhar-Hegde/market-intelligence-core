@@ -169,6 +169,11 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `SQRT_T_HORIZONS` | 5, 21, 63 days | Convention | A week, a month and a quarter, the app's own periods |
 | `BROWNIAN_ALPHA` | 5% | Convention | Significance of the Brownian check's yes/no answers, as the tests it reads |
 
+## Statistical mechanics (`statmech.rs`, 0.19)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `PE_ORDER` | 3 days | Literature | Bandt & Pompe 2002 [R50] recommend orders 3–7 with n ≫ order!; 3 gives 6 patterns, which ten years fill hundreds of times over |
+
 ## Market impact (`impact.rs`, 0.19)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
