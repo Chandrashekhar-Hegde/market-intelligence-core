@@ -147,8 +147,39 @@ The plan is in [plans/phase-0.19.md](plans/phase-0.19.md). Topics are added as t
 ## 5. Statistical mechanics
 To come (#267): maximum entropy, the market's "temperature" and herding.
 
-## 6. Mechanics
-To come (#266): inertia (momentum, already tested) and market impact (the square-root law).
+## 6. Mechanics: inertia, force and impact
+1. **The physical idea.**
+   - **Inertia:** a moving price keeps moving (momentum).
+   - **Force and reaction:** pushing a price costs, because buying moves the price against you, and
+     it costs more the harder you push.
+   - Physicists found the push follows a square root: a hundred times the order moves the price only
+     ten times as far.
+2. **What we did.**
+   - **Inertia** was already tested: the trend and 12-1 month momentum rules (`signals.rs`) and
+     NSE's cross-sectional momentum lean (`screen.rs`). Neither earned a Buy call. Momentum is a
+     lean, about 63% likely to be real.
+   - **Impact** is new, in `analysis/impact.rs` (#266): the square-root law, Amihud illiquidity,
+     and the Corwin-Schultz spread.
+   - Plan's orders and the Setup card now say how far each order moves its own price and what that
+     costs.
+3. **The maths.**
+   - **Impact** ≈ Y·σ·√(Q/V): σ is the daily swing, Q the order, V the value traded in a day, and Y
+     is of order one (Y = 1 here, the conservative end).
+   - **Amihud illiquidity:** the average of |r_t| / value_t.
+   - **Corwin-Schultz:** the spread from two days' high-low ranges.
+4. **Who.** Newton (the metaphor); Kyle (1985, linear impact); Torre, Grinold & Kahn (the square
+   root in practice); Tóth, Lempérière, Deremble, de Lataillade, Kockelkoren & Bouchaud (2011);
+   Bouchaud, Bonart, Donier & Gould (2018); Amihud (2002); Corwin & Schultz (2012).
+5. **References.** [R60] Tóth et al. 2011; [R61] Bouchaud et al. 2018; [R62] Amihud 2002;
+   [R63] Corwin & Schultz 2012; [R34] Jegadeesh & Titman (momentum).
+6. **Result on NSE** (1,185 liquid shares, last year).
+   - For a typical liquid share, buying ₹1 lakh moves the price about 0.08%, ₹10 lakh about 0.25%,
+     and ₹1 crore about 0.77%.
+   - Amihud's illiquidity and the high-low spread estimate rank shares alike (Spearman 0.61), so
+     the ranking is not an artefact of one formula.
+   - **In plain words:** for a saver's order, the push on the price is small next to the 0.25%
+     round trip in charges. A ₹1 crore order is a different matter: it pays about 0.8% to the
+     market just by being big, and more in a thinly traded share.
 
 ## 7. Markets as a physical system
 To come (#268): aftershocks after crashes (Omori's law), and what physics can't explain.

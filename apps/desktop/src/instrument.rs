@@ -1084,14 +1084,19 @@ pub fn setup_lines(v: &serde_json::Value) -> Vec<String> {
     let r = v["target_r"].as_f64().unwrap_or(3.0);
     match v["position"].as_object() {
         Some(p) => out.push(format!(
-            "Size for ₹10 lakh at {} risk ({}): buy {} shares ({}). If the stop at {} ({}) is hit, you lose {}, costs included.",
+            "Size for ₹10 lakh at {} risk ({}): buy {} shares ({}). If the stop at {} ({}) is hit, you lose {}, costs included.{}",
             pct1(&v["risk"]),
             v["risk_from"].as_str().unwrap_or(""),
             p["shares"],
             rs(&p["notional"]),
             fmt::price(v["stop"].as_f64().unwrap_or(f64::NAN)),
             v["stop_from"].as_str().unwrap_or(""),
-            rs(&p["loss_at_stop"])
+            rs(&p["loss_at_stop"]),
+            v["impact"].as_f64().map_or(String::new(), |m| format!(
+                " Buying that much moves the price by about {:.2}% ({}).",
+                m * 100.0,
+                fmt::money(m * p["notional"].as_f64().unwrap_or(0.0), "INR")
+            ))
         )),
         None => out.push("Size: not even one share fits that risk.".into()),
     }

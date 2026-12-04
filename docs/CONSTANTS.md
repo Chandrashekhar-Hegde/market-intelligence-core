@@ -169,6 +169,11 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `SQRT_T_HORIZONS` | 5, 21, 63 days | Convention | A week, a month and a quarter, the app's own periods |
 | `BROWNIAN_ALPHA` | 5% | Convention | Significance of the Brownian check's yes/no answers, as the tests it reads |
 
+## Market impact (`impact.rs`, 0.19)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `IMPACT_Y` | 1 | Literature | Y in the square-root law is "of order one" across markets (Tóth et al. 2011 [R60]; Bouchaud et al. 2018 [R61], about 0.5–1); the top of the range, so impact is not understated |
+
 ## Fat tails (`tails.rs`, 0.19)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

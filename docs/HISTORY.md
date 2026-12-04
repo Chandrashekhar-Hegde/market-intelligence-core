@@ -640,3 +640,5 @@ The owner: "The compare feature is broken."
   only 9 stand out from a random matrix's. Clipping the rest nearly halved a lowest-risk mix's
   realised risk (11% a year against 20% raw; Ledoit-Wolf 12%). A first run said 0%: shares stuck
   at their price limit looked riskless, so still shares are now left out.
+- **4 Dec: mechanics (#266).** Orders now say how far they move their own price (the square-root
+  law of impact): about 0.08% for ₹1 lakh of a typical liquid NSE share, 0.77% for ₹1 crore.

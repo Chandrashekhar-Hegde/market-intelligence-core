@@ -7,7 +7,7 @@
 use std::{collections::HashMap, path::Path};
 
 use chrono::NaiveDate;
-use gm_domain::analysis::{diffusion, distribution, multi, predictability, rmt, tails};
+use gm_domain::analysis::{diffusion, distribution, impact, multi, predictability, rmt, tails};
 
 /// Liquid: a median of at least ₹1 crore traded a day over the last year (the screen's own rule,
 /// `screen::MIN_TRADED_VALUE`), and at least four years of days.
@@ -17,6 +17,8 @@ const MIN_DAYS: usize = 1_000;
 const POOLED_TAIL: usize = 20_000;
 
 struct Row {
+    high: f64,
+    low: f64,
     close: f64,
     prev_close: f64,
     value: f64,
@@ -44,10 +46,14 @@ fn main() -> anyhow::Result<()> {
         for line in std::fs::read_to_string(f)?.lines() {
             let v: Vec<&str> = line.split('\t').collect();
             let n = |i: usize| v.get(i).and_then(|x| x.parse::<f64>().ok());
-            if let (Some(close), Some(prev_close), Some(volume)) = (n(4), n(5), n(6)) {
+            if let (Some(high), Some(low), Some(close), Some(prev_close), Some(volume)) =
+                (n(2), n(3), n(4), n(5), n(6))
+            {
                 series.entry(v[0].to_string()).or_default().push((
                     date,
                     Row {
+                        high,
+                        low,
                         close,
                         prev_close,
                         value: close * volume,
@@ -59,6 +65,8 @@ fn main() -> anyhow::Result<()> {
     let mut stats = Vec::new();
     let mut tail_stats: Vec<tails::Tails> = Vec::new();
     let mut pooled: Vec<f64> = Vec::new();
+    // (daily swing, median daily value, Amihud, Corwin-Schultz spread) per liquid share.
+    let mut mech: Vec<(f64, f64, f64, f64)> = Vec::new();
     for (symbol, rows) in &series {
         if rows.len() < MIN_DAYS {
             continue;
@@ -89,6 +97,20 @@ fn main() -> anyhow::Result<()> {
         let sd = (returns.iter().map(|r| r * r).sum::<f64>() / returns.len() as f64).sqrt();
         pooled.extend(returns.iter().filter(|r| **r < 0.0).map(|r| -r / sd));
         tail_stats.push(tails::tails(&returns));
+        // Mechanics (#266): the last year's swing, traded value, Amihud and spread.
+        let year = &rows[rows.len() - 250..];
+        let yr: Vec<f64> = year
+            .windows(2)
+            .map(|w| (w[1].1.close / w[1].1.prev_close).ln())
+            .collect();
+        let yv: Vec<f64> = year[1..].iter().map(|r| r.1.value).collect();
+        let m = yr.iter().sum::<f64>() / yr.len() as f64;
+        let sd = (yr.iter().map(|x| (x - m).powi(2)).sum::<f64>() / yr.len() as f64).sqrt();
+        let hi: Vec<f64> = year.iter().map(|r| r.1.high).collect();
+        let lo: Vec<f64> = year.iter().map(|r| r.1.low).collect();
+        if let (Some(a), Some(c)) = (impact::amihud(&yr, &yv), impact::corwin_schultz(&hi, &lo)) {
+            mech.push((sd, values[values.len() / 2], a, c));
+        }
     }
     stats.sort_by(|a, b| a.0.cmp(&b.0));
     let n = stats.len() as f64;
@@ -158,6 +180,7 @@ fn main() -> anyhow::Result<()> {
         "h_size_p10_p50_p90": h_size,
         "sqrt_t": sqrt_t,
         "random_matrices": rmt_study(&series),
+        "mechanics": mechanics(&mech),
         "tails": {
             "zeta_p10_p50_p90": zetas,
             "pooled": pooled_fit,
@@ -213,6 +236,21 @@ fn main() -> anyhow::Result<()> {
         pct(evt_pass),
         tested.len(),
         pct(hist_pass),
+    );
+    let me = &out["mechanics"];
+    let md = format!(
+        "{md}\n**Mechanics (square-root law, Y = 1):** median impact of buying ₹1 lakh {}, ₹10 lakh {}, ₹1 crore {} across {} liquid shares; Amihud illiquidity and the high-low spread estimate rank shares alike (Spearman {:.2}).\n",
+        me["impact_median"]["1e5"]
+            .as_f64()
+            .map_or("–".into(), |x| format!("{:.3}%", x * 100.0)),
+        me["impact_median"]["1e6"]
+            .as_f64()
+            .map_or("–".into(), |x| format!("{:.3}%", x * 100.0)),
+        me["impact_median"]["1e7"]
+            .as_f64()
+            .map_or("–".into(), |x| format!("{:.2}%", x * 100.0)),
+        me["shares"],
+        me["amihud_vs_spread_spearman"].as_f64().unwrap_or(f64::NAN),
     );
     let rm = &out["random_matrices"];
     let md = format!(
@@ -343,5 +381,45 @@ fn rmt_study(series: &HashMap<String, Vec<(NaiveDate, Row)>>) -> serde_json::Val
         },
         "windows": windows,
         "realised_vol": {"raw": raw / k, "ledoit_wolf": lw / k, "clipped": clipped / k},
+    })
+}
+
+/// Ranks 1..n (ties broken by order): for a Spearman correlation.
+fn ranks(x: &[f64]) -> Vec<f64> {
+    let mut idx: Vec<usize> = (0..x.len()).collect();
+    idx.sort_by(|&a, &b| x[a].total_cmp(&x[b]));
+    let mut r = vec![0.0; x.len()];
+    for (k, &i) in idx.iter().enumerate() {
+        r[i] = k as f64;
+    }
+    r
+}
+
+fn mechanics(m: &[(f64, f64, f64, f64)]) -> serde_json::Value {
+    let median = |mut v: Vec<f64>| -> f64 {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    let at = |q: f64| {
+        median(
+            m.iter()
+                .filter_map(|(sd, v, _, _)| impact::impact(q, *v, *sd))
+                .collect(),
+        )
+    };
+    let (a, c): (Vec<f64>, Vec<f64>) = m.iter().map(|x| (x.2, x.3)).unzip();
+    let (ra, rc) = (ranks(&a), ranks(&c));
+    let n = ra.len() as f64;
+    let mean = (n - 1.0) / 2.0;
+    let cov: f64 = ra
+        .iter()
+        .zip(&rc)
+        .map(|(x, y)| (x - mean) * (y - mean))
+        .sum();
+    let var: f64 = ra.iter().map(|x| (x - mean).powi(2)).sum();
+    serde_json::json!({
+        "shares": m.len(),
+        "impact_median": {"1e5": at(1e5), "1e6": at(1e6), "1e7": at(1e7)},
+        "amihud_vs_spread_spearman": cov / var,
     })
 }

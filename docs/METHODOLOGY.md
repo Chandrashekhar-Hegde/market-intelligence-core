@@ -1502,3 +1502,15 @@ dropped.
 - **Run 4 Dec 2026:**
   - 9 of 200 eigenvalues above λ+ = 2.30, and a market mode of 28%;
   - realised risk over 42 windows: raw 20%, Ledoit-Wolf 12%, clipped 11% a year.
+
+### Mechanics: market impact (`impact.rs`, #266)
+- **Square-root law:** impact = Y·σ·√(Q/V), with Y = 1 (Tóth et al. 2011; Bouchaud et al. 2018,
+  ch. 12: Y is about 0.5 to 1).
+  - σ is the last year's daily standard deviation, and V the median daily traded value.
+  - Shown on Plan's orders, from the NSE store, and on the Setup card, from Yahoo's bars.
+- **Amihud (2002):** the mean of |r| / value, per ₹1 crore. **Corwin & Schultz (2012):** the spread
+  from two days' highs and lows, with negative estimates set to 0. Both are checked by hand in
+  tests.
+- **NSE, 1,185 liquid shares (run 4 Dec 2026):**
+  - median impact 0.077% for ₹1 lakh, 0.245% for ₹10 lakh and 0.77% for ₹1 crore;
+  - Spearman rank correlation of Amihud and the Corwin-Schultz spread: 0.61.

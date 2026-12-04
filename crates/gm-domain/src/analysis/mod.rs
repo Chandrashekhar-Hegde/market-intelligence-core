@@ -8,6 +8,7 @@ pub mod diffusion;
 pub mod distribution;
 pub mod filtered;
 pub mod goal;
+pub mod impact;
 pub mod long_run;
 pub mod macro_news;
 pub mod mix;

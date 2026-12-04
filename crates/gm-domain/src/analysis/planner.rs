@@ -58,6 +58,10 @@ pub struct Bought {
     pub name: String,
     pub units: f64,
     pub amount: f64,
+    /// How far buying this amount moves its price, as a share (square-root law, 0.19); set by
+    /// the server from the holding's own swing and daily traded value.
+    #[serde(default)]
+    pub impact: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -243,6 +247,7 @@ fn run(
         bought: units
             .iter()
             .map(|(i, u)| Bought {
+                impact: None,
                 symbol: holdings[*i].symbol.clone(),
                 name: holdings[*i].name.clone(),
                 units: *u,
