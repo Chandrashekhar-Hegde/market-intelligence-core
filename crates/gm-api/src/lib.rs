@@ -101,6 +101,7 @@ mod brief;
 mod exchange;
 mod explain;
 mod funds;
+mod lean;
 pub mod plan;
 mod portfolio;
 pub mod recorder;
@@ -1418,7 +1419,16 @@ async fn analyze_instrument(
         None => None,
     };
     let (class, costs) = asset_of(meta);
+    let lean = lean::view(
+        &meta.symbol,
+        &chart.bars,
+        single,
+        news_vote.as_ref().map(|v| v.stance),
+        advice.as_ref(),
+    );
     Ok(Json(serde_json::json!({
+        "lean": lean,
+        "spark": lean::spark(&chart.bars),
         "rupees": rupees,
         "asset": {
             "class": class,
@@ -3655,7 +3665,7 @@ async fn openapi() -> Json<serde_json::Value> {
                     "summary": "Today's list: NIFTY 50, gold, silver, the rupee, US and AI names and the given watchlist, each with its call, chances and evidence (research signals, not registered advice)",
                     "parameters": [{ "name": "extra", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated watchlist symbols (at most 20)" }],
                     "responses": {
-                        "200": { "description": "items (one per instrument, or an error entry) and a notice" },
+                        "200": { "description": "items (one per instrument, or an error entry, each with its lean and sparkline) and a notice" },
                         "400": { "description": "An invalid symbol or more than 20 extras" }
                     }
                 }
@@ -3755,7 +3765,7 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "fd", "in": "query", "required": false, "description": "Fixed-deposit rate a year that plain.answers compares with", "schema": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0.07 } }
                     ],
                     "responses": {
-                        "200": { "description": "report (distribution, predictability, volatility, projections, risk, benchmark exposure, findings), data provenance and quality, benchmark choice" },
+                        "200": { "description": "report (distribution, predictability, volatility, projections, risk, benchmark exposure, findings), data provenance and quality, benchmark choice; lean (Buy now / Wait / Avoid with its record and what to do) and spark (the last 30 closes)" },
                         "400": { "description": "Invalid input or too little history" },
                         "404": { "description": "Unknown symbol or requested benchmark" },
                         "503": { "description": "Upstream data provider unavailable" }
@@ -5454,6 +5464,9 @@ mod tests {
             (Some("nse"), Some(".NS"))
         );
         assert_eq!(nse["names"]["RELIANCE"], "RELIANCE INDUSTRIES LTD");
+        // Each listed row has its sparkline (0.20); a lean needs a year of days, so none here.
+        let row = &nse["leans"]["RELIANCE"];
+        assert!(row["spark"].is_array() && row["action"].is_null(), "{row}");
     }
 
     #[tokio::test]
@@ -6425,6 +6438,21 @@ mod tests {
             "{reliance}"
         );
         assert!(reliance["advice"]["stance"].is_string(), "{reliance}");
+        // The lean (0.20): an action, its record, never passed off as proven by default.
+        let lean = &reliance["lean"];
+        assert!(lean["action"].is_string(), "{lean}");
+        assert!(
+            lean["proven"] == true
+                || lean["headline"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Not a proven edge"),
+            "{lean}"
+        );
+        assert_eq!(
+            reliance["spark"].as_array().unwrap().len(),
+            crate::lean::SPARK_DAYS
+        );
         // Instruments the stub doesn't know are reported, not dropped.
         assert!(items.iter().any(|i| i["error"].is_string()));
         assert!(

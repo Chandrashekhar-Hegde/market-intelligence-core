@@ -241,6 +241,14 @@ limit, the reader moves to the next.
   often that range held on past dates), `direction`, `how` and `track_record`.
   `/api/v1/today` items carry the same `action`, `headline` and `answers` (FD at 7%).
 - `scoreboard` (0.12): `[{claim, result, verdict: real | not_real | too_little_data}]`, "Is the maths real?".
+- `lean` (0.20, #276): Buy now, Wait or Avoid, from `gm_domain::analysis::lean`. Null under about
+  a year of history.
+  - `{action: buy_now | wait | avoid, headline, votes[{name, state: for | against | neutral, words}], record{days, rose, low, high, any_day, any_days}, flip_level, proven, todo}`.
+  - `todo` is only set for Buy now: `{buy_near, stop, target, target_first, capital, shares, amount, loss_at_stop, impact}`, sized for ₹10 lakh at 0.6% risk.
+  - A proven call replaces the lean (`proven: true`, the call's headline).
+  - Otherwise the headline ends "Not a proven edge".
+  - `/api/v1/today` items carry the same `lean`.
+- `spark` (0.20): the last 30 adjusted closes, for a sparkline. Also on `/api/v1/today` items.
 - `plain.ranges[]` (0.12) cover 1, 3, 5, 21 and 63 sessions, each with `percentiles` and `dip_percentiles` (0–100) and `model` (`past stretches`, or `jump-diffusion` at 63); `plain.drag` states Itô's volatility drag.
 - `report.validation.chance_of_gain[]` gains `range_held`, `direction_right`, `range_now` and
   `n_stretches`.
@@ -394,6 +402,10 @@ the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mea
   indices;
 - `costs`: `{rate, fixed}`, the round trip through that route, used by every rupee result. The
   goal route and the rule test use the same costs.
+
+`/api/v1/universe` for NSE and BSE also returns `leans` (0.20, #276): per listed symbol
+`{action, headline, spark, impact_10l}`. `impact_10l` is how far a ₹10 lakh order moves the
+price (square-root law). The lean is null under a year of the store's days.
 
 `GET /api/v1/universe?market=fx|cmd` (0.18, #259): two curated markets beside the exchanges.
 - `fx`, "Currencies": the 7 pairs a resident may trade on Indian exchanges, then AUD/USD,
