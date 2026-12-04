@@ -185,6 +185,7 @@ fn main() -> anyhow::Result<()> {
         "mechanics": mechanics(&mech),
         "temperature": temperature(&series, &liquid),
         "aftershocks": aftershocks(&series, &liquid),
+        "lean": lean_study(&series, &liquid),
         "tails": {
             "zeta_p10_p50_p90": zetas,
             "pooled": pooled_fit,
@@ -286,6 +287,24 @@ fn main() -> anyhow::Result<()> {
         } else {
             "neither shape wins on both scales"
         },
+    );
+    let le = &out["lean"];
+    let line = |k: &str| {
+        let x = &le["all"][k];
+        format!(
+            "{} rose more than costs within a month on {} of {} days (average {:+.2}% after costs)",
+            k,
+            pct(x["rose"].as_f64().unwrap_or(0.0)),
+            x["days"],
+            x["mean_net"].as_f64().unwrap_or(0.0) * 100.0
+        )
+    };
+    let md = format!(
+        "{md}\n**The lean (0.20):** across liquid shares, {}; {}; {}; {}.\n",
+        line("buy_now"),
+        line("wait"),
+        line("avoid"),
+        line("any_day"),
     );
     let rm = &out["random_matrices"];
     let md = format!(
@@ -589,4 +608,71 @@ fn aftershocks(
         "power_wins": d.as_ref().map(|d| d.power_wins()),
         "exp_wins": d.as_ref().map(|d| d.exp_wins()),
     })
+}
+
+/// The lean (0.20) on every past day of every liquid share: how often the next month rose more
+/// than the round-trip cost after Buy now, Wait and Avoid days, against any day; overall, before
+/// 2021 and from 2021.
+fn lean_study(
+    series: &HashMap<String, Vec<(NaiveDate, Row)>>,
+    liquid: &[String],
+) -> serde_json::Value {
+    use gm_domain::analysis::{lean, signals::ROUND_TRIP_COST};
+    let split = NaiveDate::from_ymd_opt(2021, 1, 1).expect("date");
+    // (key, period) -> (days, rose, sum of net returns)
+    let mut acc: HashMap<(&str, &str), (usize, usize, f64)> = HashMap::new();
+    for s in liquid {
+        let rows = &series[s];
+        let mut p = 1.0;
+        let closes: Vec<f64> = rows
+            .iter()
+            .map(|(_, x)| {
+                let r = (x.close / x.prev_close).ln();
+                if r.is_finite() && r.abs() < std::f64::consts::LN_2 {
+                    p *= r.exp();
+                }
+                p
+            })
+            .collect();
+        let acts = lean::history(&closes);
+        for t in 0..closes.len().saturating_sub(lean::HORIZON) {
+            let Some(a) = acts[t] else { continue };
+            let net = closes[t + lean::HORIZON] / closes[t] - 1.0 - ROUND_TRIP_COST;
+            let key = match a {
+                lean::Action::BuyNow => "buy_now",
+                lean::Action::Wait => "wait",
+                lean::Action::Avoid => "avoid",
+            };
+            let period = if rows[t].0 < split {
+                "before_2021"
+            } else {
+                "from_2021"
+            };
+            for k in [key, "any_day"] {
+                for per in [period, "all"] {
+                    let e = acc.entry((k, per)).or_default();
+                    e.0 += 1;
+                    e.1 += usize::from(net > 0.0);
+                    e.2 += net;
+                }
+            }
+        }
+    }
+    let mut out = serde_json::Map::new();
+    for per in ["all", "before_2021", "from_2021"] {
+        let mut m = serde_json::Map::new();
+        for k in ["buy_now", "wait", "avoid", "any_day"] {
+            let (d, r, sum) = acc.get(&(k, per)).copied().unwrap_or_default();
+            m.insert(
+                k.into(),
+                serde_json::json!({
+                    "days": d,
+                    "rose": r as f64 / d.max(1) as f64,
+                    "mean_net": sum / d.max(1) as f64,
+                }),
+            );
+        }
+        out.insert(per.into(), m.into());
+    }
+    out.into()
 }

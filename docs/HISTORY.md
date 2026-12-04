@@ -648,3 +648,7 @@ The owner: "The compare feature is broken."
 - **4 Dec: aftershocks and the synthesis (#268).** After big falls NSE's moves stay larger for
   weeks, but Omori's power law and GARCH's fading fit equally well out of sample, so GARCH stays.
   This finishes 0.19: physics explains the shape of NSE's risk, not its direction.
+- **4 Dec: the lean (#275).** The owner wants the app to say when to buy and when not to. Every
+  instrument gets Buy now, Wait or Avoid with its record. On NSE the lean is small but steady
+  (53% against 51% for any day), so it is shown as a lean, never as a proven call. Principle 1
+  amended.

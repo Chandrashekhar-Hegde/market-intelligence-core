@@ -231,6 +231,43 @@ with numbers.
    call** (principle 1). The app shows the checklist on any share (the Setup card) and lists
    today's matches (Explore, "5-Star watch"), with the record beside them.
 
+## 11. "Buy it when it's going up": the lean
+
+1. **Original idea.** The owner's: "if the stock is going up, buy it now", and say when not to
+   buy. Every instrument gets a clear Buy now, Wait or Avoid (owner decision, 4 Dec 2026).
+2. **What we did.** `gm_domain::analysis::lean` (#275).
+   - **Buy now:** above its 200-day average and up over the past year (skipping the last
+     month), with calm swings and no big fall this month.
+   - **Avoid:** below its average and down over the year, or below its average after a big fall.
+   - **Wait:** anything else. Strong bad news turns a Buy now into Wait.
+   - **The record:** every lean shows how the next month went on the instrument's past days with
+     the same votes as today, against any day.
+3. **The maths.**
+   - **Trend:** P_t > (1/200) Σ P_{t−k}. **Momentum:** P_{t−21}/P_{t−252} − 1 > 0.
+   - **Swings:** EWMA σ (λ = 0.94) × 0.95 > the last three years' σ, as Trim uses.
+   - **Big fall:** a day at or below the trailing 1% quantile in the last 21 days, as
+     `aftershock` uses.
+   - **Record:** the share of matching days with P_{t+21}/P_t − 1 > 0.25%. Its Wilson range uses
+     separate months (days ÷ 21), because a month's days overlap.
+4. **Who.** Jegadeesh & Titman (cross-sectional momentum); Moskowitz, Ooi & Pedersen (time-series
+   momentum, "trend following"); Brock, Lakonishok & LeBaron (moving-average rules); Lillo &
+   Mantegna, and Petersen et al. (aftershocks).
+5. **References.** [R34] Jegadeesh & Titman 1993; [R4] Moskowitz, Ooi & Pedersen 2012 (DOI
+   checked, 10.1016/j.jfineco.2011.11.003); [R41] Brock et al. 1992; [R68] Lillo & Mantegna 2003;
+   [R69] Petersen et al. 2010.
+6. **Result on NSE** (`bin/physics`; 1,185 liquid shares, every day since 2016, 2.5 million
+   days).
+   - **Months after a Buy-now day** rose more than costs 53% of the time, with an average
+     +2.3% after costs.
+   - **Months after any day:** 51%, +1.6%. **After an Avoid day:** 50%, +1.1%.
+   - **Stable across periods:** the order is the same before 2021 (54%, 51%, 50%) and from 2021
+     (53%, 51%, 49%).
+   - **Caveats:** the shares are today's liquid survivors, which flatters every number. Days
+     overlap, and the per-instrument walk-forward tests (`signals.rs`) still find no rule that
+     beats costs reliably on one share.
+   - **Verdict:** a small, steady lean, not a proven edge. It is shown outlined, with its record,
+     never as a call.
+
 ---
 
 ## Not covered yet

@@ -31,6 +31,11 @@ out of sample on that instrument (Phase 0.6).
    call. Such a call is always labelled "based on today's news; no track record yet", its
    thresholds are documented as uncalibrated, and a proven rule pointing the other way turns it
    into Hold. The app advises; it never decides or places orders for the user.
+   Since 2026-12-04 (owner decision, `docs/plans/phase-0.20.md`) every instrument also shows a
+   **lean**: Buy now, Wait or Avoid, from trend, momentum, swings, a recent big fall, news and
+   the 5-Star check (`analysis/lean.rs`). A lean is not a call. It is drawn outlined (a proven
+   call is solid), always carries its record on that instrument ("On N days like today, X% rose
+   more than costs within a month (any day: Y%)") and says "Not a proven edge".
 2. **A model earns its place.** It must beat historical simulation out of sample (Diebold–Mariano)
    and pass VaR backtests (Kupiec, Christoffersen). Otherwise the app says "no evidence".
 3. **Cite or calibrate.** Every constant is estimated from data or cites a source, and is listed
@@ -73,6 +78,7 @@ crates/
     src/analysis/impact.rs     square-root market impact, Amihud, Corwin-Schultz (0.19)
     src/analysis/statmech.rs   permutation entropy and negentropy (0.19)
     src/analysis/aftershock.rs Omori aftershocks after big falls vs exponential fading (0.19)
+    src/analysis/lean.rs       the lean: Buy now / Wait / Avoid with the record of days like today (0.20)
     src/asset.rs      asset classes, costs by Indian route, how a resident can hold each (0.18)
     src/analysis/setup.rs   the partner's 5-Star Setup: checklist, honest fills, exits, deflated Sharpe
     src/analysis/sizing.rs  position size, target-before-stop odds, Kelly, chance of a fall

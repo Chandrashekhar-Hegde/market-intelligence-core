@@ -218,7 +218,7 @@ pub fn keep_share(report: &AnalysisReport) -> Option<(f64, f64)> {
 pub const SHORT_TERM_EVIDENCE: &str = "No tested rule beat trading costs here, from 1 day to 3 months. Across the NIFTY 50 over 10 years, buying at the open and selling at the close lost 0.17% a trade after costs. The best signal (buying stocks that opened lower) paid in 2019-21 but has earned less than its costs since 2022. News, read by Gemini or the built-in reader, predicted nothing about the next day.";
 
 /// Above this share of the usual amount, "trim" would be a rounding error: say "keep".
-const KEEP_ABOVE: f64 = 0.95;
+pub const KEEP_ABOVE: f64 = 0.95;
 /// The owner's bar for a firm long-term statement, and the softer SIP tier (27 Nov 2026).
 const FIRM: f64 = 0.8;
 const LEAN: f64 = 0.6;
