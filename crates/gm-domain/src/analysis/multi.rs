@@ -353,13 +353,15 @@ pub fn ledoit_wolf(returns: &[Vec<f64>]) -> (Vec<Vec<f64>>, f64) {
     (shrunk, shrinkage)
 }
 
-/// Eigen-decomposition of the (symmetric) correlation matrix by cyclic Jacobi rotations.
-/// ponytail: Jacobi is ~30 lines and exact enough for ≤ 10×10; nalgebra if matrices grow.
+/// Every eigenvalue (largest first) and its eigenvector (as `vecs[k]`, unit length) of a
+/// symmetric matrix, by cyclic Jacobi rotations.
+/// ponytail: Jacobi is ~30 lines and exact; O(n³) a sweep, fine to a few hundred rows (the
+/// random-matrix study uses 200). nalgebra if matrices grow past that.
 // Index loops mirror the textbook Jacobi rotation (rows and columns p, q); iterators obscure it.
 #[allow(clippy::needless_range_loop)]
-pub(crate) fn pca(corr: &[Vec<f64>]) -> Pca {
-    let k = corr.len();
-    let mut a = corr.to_vec();
+pub fn sym_eigen(m: &[Vec<f64>]) -> (Vec<f64>, Vec<Vec<f64>>) {
+    let k = m.len();
+    let mut a = m.to_vec();
     let mut v = (0..k)
         .map(|i| {
             (0..k)
@@ -367,12 +369,13 @@ pub(crate) fn pca(corr: &[Vec<f64>]) -> Pca {
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
+    let scale = (0..k).map(|i| a[i][i].abs()).sum::<f64>().max(1e-300);
     for _ in 0..100 {
         let off = (0..k)
             .flat_map(|i| (0..k).filter(move |&j| j != i).map(move |j| (i, j)))
             .map(|(i, j)| a[i][j].powi(2))
             .sum::<f64>();
-        if off < 1e-22 {
+        if off < 1e-22 * scale * scale {
             break;
         }
         for p in 0..k {
@@ -404,10 +407,20 @@ pub(crate) fn pca(corr: &[Vec<f64>]) -> Pca {
     }
     let mut order = (0..k).collect::<Vec<_>>();
     order.sort_by(|&x, &y| a[y][y].total_cmp(&a[x][x]));
-    let total = (0..k).map(|i| a[i][i]).sum::<f64>();
-    let explained = order.iter().map(|&i| a[i][i] / total).collect();
-    let first = order[0];
-    let mut loadings = (0..k).map(|r| v[r][first]).collect::<Vec<_>>();
+    let vals = order.iter().map(|&i| a[i][i]).collect();
+    let vecs = order
+        .iter()
+        .map(|&i| (0..k).map(|r| v[r][i]).collect())
+        .collect();
+    (vals, vecs)
+}
+
+/// Share of the total variance each component explains, and the first one's loadings.
+pub(crate) fn pca(corr: &[Vec<f64>]) -> Pca {
+    let (vals, vecs) = sym_eigen(corr);
+    let total = vals.iter().sum::<f64>();
+    let explained = vals.iter().map(|v| v / total).collect();
+    let mut loadings = vecs[0].clone();
     if loadings.iter().sum::<f64>() < 0.0 {
         loadings.iter_mut().for_each(|l| *l = -*l);
     }

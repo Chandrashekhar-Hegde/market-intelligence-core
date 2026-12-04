@@ -636,3 +636,7 @@ The owner: "The compare feature is broken."
   measures it well but its 1-in-100-day limit held no better than the past's own record (55%
   against 59% of shares passing), so it is shown, not used for limits. The `powerlaw` package's
   own x_min search was found to stall, so the independent check uses a fixed x_min.
+- **4 Dec: random matrices (#265).** Of the 200 most traded NSE shares' correlation patterns,
+  only 9 stand out from a random matrix's. Clipping the rest nearly halved a lowest-risk mix's
+  realised risk (11% a year against 20% raw; Ledoit-Wolf 12%). A first run said 0%: shares stuck
+  at their price limit looked riskless, so still shares are now left out.

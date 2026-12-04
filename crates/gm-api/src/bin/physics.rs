@@ -7,7 +7,7 @@
 use std::{collections::HashMap, path::Path};
 
 use chrono::NaiveDate;
-use gm_domain::analysis::{diffusion, distribution, predictability, tails};
+use gm_domain::analysis::{diffusion, distribution, multi, predictability, rmt, tails};
 
 /// Liquid: a median of at least ₹1 crore traded a day over the last year (the screen's own rule,
 /// `screen::MIN_TRADED_VALUE`), and at least four years of days.
@@ -157,6 +157,7 @@ fn main() -> anyhow::Result<()> {
         "h_returns_p10_p50_p90": h_returns,
         "h_size_p10_p50_p90": h_size,
         "sqrt_t": sqrt_t,
+        "random_matrices": rmt_study(&series),
         "tails": {
             "zeta_p10_p50_p90": zetas,
             "pooled": pooled_fit,
@@ -213,7 +214,134 @@ fn main() -> anyhow::Result<()> {
         tested.len(),
         pct(hist_pass),
     );
+    let rm = &out["random_matrices"];
+    let md = format!(
+        "{md}\n**Random matrices:** the {} most liquid shares over {} days: {} of {} correlation patterns are above the noise band (λ+ = {:.2}); the whole market moves together for {} of the variance. Lowest-risk portfolio held for a quarter after a year's estimate, {} windows: realised risk {} a year with raw correlations, {} with Ledoit-Wolf, {} with noise clipped.\n",
+        rm["spectrum"]["n"],
+        rm["spectrum"]["t"],
+        rm["spectrum"]["n_signal"],
+        rm["spectrum"]["n"],
+        rm["spectrum"]["lambda_plus"].as_f64().unwrap_or(0.0),
+        pct(rm["spectrum"]["market_share"].as_f64().unwrap_or(0.0)),
+        rm["windows"],
+        pct(rm["realised_vol"]["raw"].as_f64().unwrap_or(0.0)),
+        pct(rm["realised_vol"]["ledoit_wolf"].as_f64().unwrap_or(0.0)),
+        pct(rm["realised_vol"]["clipped"].as_f64().unwrap_or(0.0)),
+    );
     std::fs::write(dir.join("results.md"), &md)?;
     println!("{md}");
     Ok(())
+}
+
+/// Shares in the random-matrix study: the most liquid with a return on every day of the window.
+const RMT_N: usize = 200;
+/// The spectrum's window: three years of days.
+const RMT_SPECTRUM_DAYS: usize = 750;
+/// Out of sample: a year to estimate, the next quarter to hold.
+const RMT_FIT_DAYS: usize = 250;
+const RMT_HOLD_DAYS: usize = 63;
+
+/// Returns of the `RMT_N` most liquid shares with a return on every one of `days`, in the
+/// same order (rows: shares).
+fn panel(series: &HashMap<String, Vec<(NaiveDate, Row)>>, days: &[NaiveDate]) -> Vec<Vec<f64>> {
+    let mut cands: Vec<(f64, Vec<f64>)> = series
+        .values()
+        .filter_map(|rows| {
+            let by: HashMap<NaiveDate, &Row> = rows.iter().map(|(d, r)| (*d, r)).collect();
+            let r: Option<Vec<f64>> = days
+                .iter()
+                .map(|d| {
+                    by.get(d)
+                        .map(|r| (r.close / r.prev_close).ln())
+                        .filter(|x| x.is_finite() && x.abs() < std::f64::consts::LN_2)
+                })
+                .collect();
+            let mut v: Vec<f64> = days
+                .iter()
+                .filter_map(|d| by.get(d).map(|r| r.value))
+                .collect();
+            v.sort_by(f64::total_cmp);
+            // A share stuck at its price limit or suspended shows no move: a zero-variance row
+            // would look riskless to a minimum-variance portfolio. At most 5% still days.
+            r.filter(|r| r.iter().filter(|x| **x == 0.0).count() * 20 <= r.len())
+                .map(|r| (v[v.len() / 2], r))
+        })
+        .collect();
+    cands.sort_by(|a, b| b.0.total_cmp(&a.0));
+    cands.into_iter().take(RMT_N).map(|c| c.1).collect()
+}
+
+fn rmt_study(series: &HashMap<String, Vec<(NaiveDate, Row)>>) -> serde_json::Value {
+    let mut all: Vec<NaiveDate> = series
+        .values()
+        .flat_map(|r| r.iter().map(|x| x.0))
+        .collect();
+    all.sort();
+    all.dedup();
+    // Trading days: those on which at least half the largest day's listings traded.
+    let mut count: HashMap<NaiveDate, usize> = HashMap::new();
+    for rows in series.values() {
+        for (d, _) in rows {
+            *count.entry(*d).or_default() += 1;
+        }
+    }
+    let busiest = count.values().copied().max().unwrap_or(0);
+    let days: Vec<NaiveDate> = all
+        .into_iter()
+        .filter(|d| count[d] * 2 >= busiest)
+        .collect();
+    let recent = &days[days.len().saturating_sub(RMT_SPECTRUM_DAYS)..];
+    let x = panel(series, recent);
+    let spectrum = rmt::spectrum(&rmt::correlation(&x), recent.len());
+    // Rolling out of sample.
+    let sd = |r: &[f64]| {
+        let m = r.iter().sum::<f64>() / r.len() as f64;
+        (r.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (r.len() - 1) as f64).sqrt()
+    };
+    let (mut raw, mut lw, mut clipped, mut windows) = (0.0, 0.0, 0.0, 0usize);
+    let mut start = 0;
+    while start + RMT_FIT_DAYS + RMT_HOLD_DAYS <= days.len() {
+        let w = &days[start..start + RMT_FIT_DAYS + RMT_HOLD_DAYS];
+        let x = panel(series, w);
+        start += RMT_HOLD_DAYS;
+        if x.len() < RMT_N {
+            continue;
+        }
+        let fit: Vec<Vec<f64>> = x.iter().map(|r| r[..RMT_FIT_DAYS].to_vec()).collect();
+        let hold: Vec<Vec<f64>> = x.iter().map(|r| r[RMT_FIT_DAYS..].to_vec()).collect();
+        let sds: Vec<f64> = fit.iter().map(|r| sd(r)).collect();
+        let corr = rmt::correlation(&fit);
+        let realised = |cov: &[Vec<f64>]| -> Option<f64> {
+            let wts = rmt::min_variance(cov)?;
+            let port: Vec<f64> = (0..RMT_HOLD_DAYS)
+                .map(|t| wts.iter().zip(&hold).map(|(w, r)| w * r[t]).sum())
+                .collect();
+            Some(sd(&port) * 250f64.sqrt())
+        };
+        let (Some(a), Some(b), Some(c)) = (
+            realised(&rmt::covariance(&corr, &sds)),
+            realised(&multi::ledoit_wolf(&fit).0),
+            realised(&rmt::covariance(&rmt::clip(&corr, RMT_FIT_DAYS), &sds)),
+        ) else {
+            continue;
+        };
+        raw += a;
+        lw += b;
+        clipped += c;
+        windows += 1;
+    }
+    let k = windows.max(1) as f64;
+    serde_json::json!({
+        "spectrum": {
+            "n": spectrum.n,
+            "t": spectrum.t,
+            "n_signal": spectrum.n_signal,
+            "lambda_plus": spectrum.lambda_plus,
+            "market_share": spectrum.market_share,
+            "top_eigenvalues": spectrum.eigenvalues.iter().take(10).collect::<Vec<_>>(),
+            "ipr": spectrum.ipr,
+        },
+        "windows": windows,
+        "realised_vol": {"raw": raw / k, "ledoit_wolf": lw / k, "clipped": clipped / k},
+    })
 }

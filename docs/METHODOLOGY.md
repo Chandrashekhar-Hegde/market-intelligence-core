@@ -1483,3 +1483,22 @@ dropped.
     largest 20,000): ζ = 3.19 above 3.3, on 9,408 points.
   - The 99% limit passed for 55% of shares with EVT and 59% with replaying the past. EVT doesn't
     earn a place in the limits.
+
+### Random matrices (`rmt.rs`, #265)
+- **Spectrum:**
+  - the correlation's eigenvalues, from `multi::sym_eigen`, the Jacobi solver already checked
+    against numpy through the compare reference;
+  - the Marchenko-Pastur bounds (1 ± √(N/T))²;
+  - the count above λ+, the largest eigenvalue's share of the trace, and each real pattern's
+    inverse participation ratio Σv⁴.
+- **Clipping:** eigenvalues at or below λ+ are replaced by their average, the matrix is rebuilt
+  and its diagonal reset to 1 (Laloux et al. 1999).
+- **NSE study (`bin/physics`):**
+  - the 200 most liquid shares with a return on every day of the window, leaving out shares with
+    more than 5% still days (price-limit or suspended);
+  - a spectrum over the last 750 trading days;
+  - rolling windows of 250 days to estimate and 63 to hold a minimum-variance mix, with raw,
+    Ledoit-Wolf and clipped correlations, each with the window's own volatilities.
+- **Run 4 Dec 2026:**
+  - 9 of 200 eigenvalues above λ+ = 2.30, and a market mode of 28%;
+  - realised risk over 42 windows: raw 20%, Ledoit-Wolf 12%, clipped 11% a year.

@@ -111,8 +111,38 @@ The plan is in [plans/phase-0.19.md](plans/phase-0.19.md). Topics are added as t
      55% of shares, and replaying the past for 59%. So the app keeps the past's own worst days for
      its limits and shows extreme value theory as a measurement only.
 
-## 4. Random matrices
-To come (#265): which correlations between NSE shares are real (Marchenko-Pastur).
+## 4. Random matrices: which correlations are real
+1. **The physical idea.** In the 1950s Wigner modelled the energy levels of heavy nuclei as the
+   eigenvalues of a random matrix: too complex to compute, so treat it as noise and see what
+   survives. Applied to markets: the correlations of many shares measured over a limited time are
+   mostly noise, and only what stands out from a random matrix's spectrum is real.
+2. **What we did.** `analysis/rmt.rs` (#265): the noise band, the count of real patterns, which
+   shares each one holds (inverse participation ratio), and clipping the noise.
+   - Explore's NSE view says how NSE's shares move together.
+   - Checked on unrelated series, which stay inside the band, and on a planted market and sector,
+     which are both found while clipping halves the error on the rest.
+3. **The maths.**
+   - For N unrelated series over T days, the correlation matrix's eigenvalues fill the
+     Marchenko-Pastur band λ± = (1 ± √(N/T))².
+   - Eigenvalues above λ+ are signal. Clipping keeps them and replaces the rest by their average,
+     which preserves the trace.
+   - A lowest-risk ("minimum-variance") mix, w = C⁻¹1/1ᵀC⁻¹1, is the most sensitive test of how
+     good C is.
+4. **Who.** Wigner, Dyson (random matrices in physics); Marchenko & Pastur (1967); Laloux, Cizeau,
+   Bouchaud & Potters, and Plerou, Gopikrishnan, Rosenow, Amaral & Stanley (both 1999, in
+   markets); Ledoit & Wolf (shrinkage, the statisticians' answer).
+5. **References.** [R56] Marchenko & Pastur; [R57] Laloux et al.; [R58] Plerou et al.;
+   [R59] Ledoit & Wolf 2004.
+6. **Result on NSE** (the 200 most liquid shares).
+   - **Over the last 750 days, only 9 of 200 patterns are above the noise band** (λ+ = 2.30). The
+     largest, the whole market moving as one, explains 28% of the variance.
+   - **Out of sample** (a year to estimate, the next quarter to hold, 42 windows from 2016), the
+     lowest-risk mix's realised risk was 20% a year with raw correlations, 12% with Ledoit-Wolf
+     shrinkage and 11% with the noise clipped.
+   - **In plain words:** most of what looks like shares "moving together" is chance. Ignoring the
+     chance part nearly halves the risk of a portfolio built to be safe.
+   - The app's own mixes hold at most ten instruments over five years. There the noise band is
+     narrow (N/T ≈ 0.01), so they keep Ledoit-Wolf.
 
 ## 5. Statistical mechanics
 To come (#267): maximum entropy, the market's "temperature" and herding.

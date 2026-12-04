@@ -846,10 +846,29 @@ pub async fn universe(
         "markets": list,
         "suffix": suffix,
         "currency": "INR",
-        "note": market_note,
+        "note": market_note.map(str::to_string).or_else(structure_note),
         "names": names_of(&store.names, &items),
         "items": items,
     }))
+}
+
+/// The NSE-wide physics study (`bin/physics`), quoted where it applies.
+const PHYSICS: &str = include_str!("physics.json");
+
+/// How NSE's shares move together, from the random-matrix study (0.19, #265).
+fn structure_note() -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(PHYSICS).ok()?;
+    let s = &v["random_matrices"]["spectrum"];
+    let rv = &v["random_matrices"]["realised_vol"];
+    Some(format!(
+        "How NSE's shares move together: of the {} most traded, only {} patterns in their day-to-day moves stand out from chance; the biggest, the whole market moving as one, explains {:.0}% of their swings. The rest is noise, and cleaning it out made a lowest-risk mix of these shares swing {:.0}% a year instead of {:.0}% (tested on {} later quarters).",
+        s["n"],
+        s["n_signal"],
+        s["market_share"].as_f64()? * 100.0,
+        rv["clipped"].as_f64()? * 100.0,
+        rv["raw"].as_f64()? * 100.0,
+        v["random_matrices"]["windows"]
+    ))
 }
 
 fn names_of<'a>(
