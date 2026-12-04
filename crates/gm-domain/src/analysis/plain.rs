@@ -71,6 +71,25 @@ pub struct RangeRow {
 /// small amount across many stocks expensive.
 pub const DP_CHARGE: f64 = 15.93;
 
+/// The rows behind every rupee figure, from each period's check (`validation::chance_checks`).
+pub fn range_rows(checks: &[super::validation::ChanceCheck]) -> Vec<RangeRow> {
+    checks
+        .iter()
+        .map(|c| RangeRow {
+            horizon_days: c.horizon_days,
+            label: horizon_label(c.horizon_days),
+            returns: c.range_now,
+            held: c.range_held,
+            n_tested: c.n,
+            n_stretches: c.n_stretches,
+            percentiles: c.percentiles.clone(),
+            dip_percentiles: c.dip_percentiles.clone(),
+            peak_percentiles: c.peak_percentiles.clone(),
+            model: c.model.clone(),
+        })
+        .collect()
+}
+
 /// Profit or loss in rupees after costs, for `amount` held over one row's period.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pnl {
@@ -361,21 +380,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
         .as_ref()
         .map(|v| v.chance_of_gain.as_slice())
         .unwrap_or(&[]);
-    let ranges: Vec<RangeRow> = checks
-        .iter()
-        .map(|c| RangeRow {
-            horizon_days: c.horizon_days,
-            label: horizon_label(c.horizon_days),
-            returns: c.range_now,
-            held: c.range_held,
-            n_tested: c.n,
-            n_stretches: c.n_stretches,
-            percentiles: c.percentiles.clone(),
-            dip_percentiles: c.dip_percentiles.clone(),
-            peak_percentiles: c.peak_percentiles.clone(),
-            model: c.model.clone(),
-        })
-        .collect();
+    let ranges = range_rows(checks);
     let month = checks
         .iter()
         .find(|c| c.horizon_days == 21)

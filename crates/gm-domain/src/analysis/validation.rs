@@ -265,17 +265,23 @@ pub fn validate(returns: &[f64]) -> Option<Validation> {
         first_forecast_index: WARMUP,
         baseline: "historical_sim".into(),
         models,
-        chance_of_gain: CHANCE_HORIZONS
-            .iter()
-            .filter_map(|h| chance_check(returns, *h))
-            .map(|mut c| {
-                if c.horizon_days == JUMP_DIFFUSION_FROM {
-                    jump_diffusion_range(returns, &mut c);
-                }
-                c
-            })
-            .collect(),
+        chance_of_gain: chance_checks(returns),
     })
+}
+
+/// Every period's range and chance from these returns: past stretches, and the jump-diffusion
+/// from `JUMP_DIFFUSION_FROM`. Also run on an instrument's returns in rupees (`fx`).
+pub fn chance_checks(returns: &[f64]) -> Vec<ChanceCheck> {
+    CHANCE_HORIZONS
+        .iter()
+        .filter_map(|h| chance_check(returns, *h))
+        .map(|mut c| {
+            if c.horizon_days == JUMP_DIFFUSION_FROM {
+                jump_diffusion_range(returns, &mut c);
+            }
+            c
+        })
+        .collect()
 }
 
 /// From this holding period on, the range comes from the Merton jump-diffusion: on the NIFTY 50

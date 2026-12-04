@@ -395,6 +395,13 @@ the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mea
 - `costs`: `{rate, fixed}`, the round trip through that route, used by every rupee result. The
   goal route and the rule test use the same costs.
 
+`GET /api/v1/analyze` returns `rupees` (0.18, #258) for an instrument priced in another
+currency (not a currency pair):
+- `pair` (`USDINR=X`, etc.), `rate_from` and `rate_to` (`{date, rate}`), and a plain `note`;
+- `plain.ranges` (behind every ₹ figure) are then built from the price in rupees.
+
+`/api/v1/goal` and `/api/v1/portfolio/analyze` use the same rupee prices.
+
 `GET /api/v1/quote` returns `behind_secs` (0.18): seconds since the last trade while the market
 is open, `null` when it is closed. `delayed` is now true only when that is over 60 s (a delayed
 feed such as BSE or CME, or no trades). Before, it meant "not from the stream".

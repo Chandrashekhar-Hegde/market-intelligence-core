@@ -1405,3 +1405,23 @@ MCX futures, or watch only.
 **Live or not.** The quote reports how old its last trade is while the market is open. Past a
 minute the app says "this price is N min old" instead of "live": BSE comes about 15 minutes late,
 CME futures about 10, and a share nobody is trading has no fresh price either.
+
+## Results in rupees for foreign-currency instruments (0.18, #258)
+
+An Indian holding gold futures, crude, crypto or a US share gets back the price's move *and* the
+currency's move.
+- **How the series is built.** `gm_domain::fx::in_rupees` multiplies each day's price by that
+  day's rate from Yahoo's `{CUR}INR=X`. Markets and currencies keep different holidays, so a
+  missing rate day uses the last rate known. Days before the first rate are left out.
+- **What uses it.**
+  - Every ₹ figure: the profit-or-loss rows, the mountain, the chance of profit and goals. These
+    rows are rebuilt from the rupee returns, with the same past stretches and 3-month
+    jump-diffusion as before (`validation::chance_checks`).
+  - The pasted-holdings risk.
+  - The rest of the page (swings, models, the advice) stays in the instrument's own currency, and
+    the page says so.
+- **Exceptions.**
+  - Currency pairs aren't converted: USD/INR already is the rupee view.
+  - London prices in pence use the pound's rate × 0.01.
+- **Checked.** A dollar asset flat in dollars shows exactly the dollar's move in rupees, worked by
+  hand (`fx::tests`).
