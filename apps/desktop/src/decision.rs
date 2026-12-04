@@ -231,11 +231,10 @@ fn spreading(rows: &[RangeRow], cx: &App) -> Option<impl gpui_kit::IntoElement> 
             w.paint_path(p, c);
         }
     };
-    let labels: Vec<(f32, String, String)> = rows
+    let labels: Vec<(String, String)> = rows
         .iter()
         .map(|r| {
             (
-                x(r.horizon_days as f32),
                 r.label.clone(),
                 format!("{} to {}", fmt::pct(r.returns[0]), fmt::pct(r.returns[4])),
             )
@@ -258,16 +257,19 @@ fn spreading(rows: &[RangeRow], cx: &App) -> Option<impl gpui_kit::IntoElement> 
                 .w_full()
                 .h(tokens::MOUNTAIN_H),
             )
-            .child(div().relative().w_full().h(tokens::STATUS_2_H).children(
-                labels.into_iter().map(|(px, label, range)| {
-                    div()
-                        .absolute()
-                        .left(gpui_kit::relative(px.min(0.88)))
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("{label}: {range}"))
-                }),
-            )),
+            .child(
+                h_flex()
+                    .gap_x_5()
+                    .gap_y_1()
+                    .flex_wrap()
+                    .children(labels.into_iter().map(|(label, range)| {
+                        h_flex()
+                            .gap_1()
+                            .text_sm()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
+                            .child(div().text_color(muted).child(range))
+                    })),
+            ),
     )
 }
 
