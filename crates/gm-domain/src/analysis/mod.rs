@@ -22,6 +22,7 @@ pub mod portfolio;
 pub mod predictability;
 pub mod regime;
 pub mod risk;
+pub mod rmt;
 pub mod screen;
 pub mod setup;
 pub mod signals;

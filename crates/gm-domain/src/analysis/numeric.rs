@@ -75,7 +75,7 @@ pub fn ols(rows: &[Vec<f64>], y: &[f64]) -> Option<Ols> {
 }
 
 /// Gauss–Jordan inverse with partial pivoting; None when (numerically) singular.
-fn invert(mut a: Vec<Vec<f64>>) -> Option<Vec<Vec<f64>>> {
+pub fn invert(mut a: Vec<Vec<f64>>) -> Option<Vec<Vec<f64>>> {
     let n = a.len();
     let mut inv = (0..n)
         .map(|i| {

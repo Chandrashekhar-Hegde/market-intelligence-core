@@ -61,6 +61,10 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R53 | Pickands, J. III (1975). Statistical inference using extreme order statistics. *Annals of Statistics* 3(1), 119–131. | doi:10.1214/aos/1176343003 |
 | R54 | Balkema, A. A. & de Haan, L. (1974). Residual life time at great age. *Annals of Probability* 2(5), 792–804. | doi:10.1214/aop/1176996548 |
 | R55 | McNeil, A. J. & Frey, R. (2000). Estimation of tail-related risk measures for heteroscedastic financial time series: an extreme value approach. *Journal of Empirical Finance* 7(3–4), 271–300. | doi:10.1016/S0927-5398(00)00012-8 |
+| R56 | Marčenko, V. A. & Pastur, L. A. (1967). Distribution of eigenvalues for some sets of random matrices. *Mathematics of the USSR-Sbornik* 1(4), 457–483. | doi:10.1070/SM1967v001n04ABEH001994 |
+| R57 | Laloux, L., Cizeau, P., Bouchaud, J.-P. & Potters, M. (1999). Noise dressing of financial correlation matrices. *Physical Review Letters* 83(7), 1467–1470. | doi:10.1103/PhysRevLett.83.1467 |
+| R58 | Plerou, V., Gopikrishnan, P., Rosenow, B., Amaral, L. A. N. & Stanley, H. E. (1999). Universal and nonuniversal properties of cross correlations in financial time series. *Physical Review Letters* 83(7), 1471–1474. | doi:10.1103/PhysRevLett.83.1471 |
+| R59 | Ledoit, O. & Wolf, M. (2004). A well-conditioned estimator for large-dimensional covariance matrices. *Journal of Multivariate Analysis* 88(2), 365–411. | doi:10.1016/S0047-259X(03)00096-4 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;
