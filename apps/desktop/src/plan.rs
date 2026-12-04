@@ -139,15 +139,41 @@ fn plan_view(
         .w_full()
         .mt_6()
         .child(
-            div()
-                .text_lg()
-                .font_weight(FontWeight::BOLD)
-                .child(format!("Do this: {}", pick.name)),
+            crate::ui::card(cx)
+                .child(div().text_xs().text_color(muted).child("Do this"))
+                .child(
+                    div()
+                        .text_size(crate::tokens::TEXT_HERO)
+                        .font_weight(FontWeight::BOLD)
+                        .child(pick.name.clone()),
+                )
+                .child(div().w_full().child(p.why.clone()))
+                .child(
+                    h_flex()
+                        .mt_1()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(crate::ui::stat_tile(signed(pick.median), "Typical result after costs", cx))
+                        .child(crate::ui::stat_tile(
+                            format!("{:.0}%", pick.profit_chance * 100.0),
+                            "Of 10,000 futures that make money",
+                            cx,
+                        ))
+                        .child(crate::ui::stat_tile(
+                            signed(pick.worst_5_avg),
+                            "Average of the worst 5% of futures",
+                            cx,
+                        ))
+                        .child(crate::ui::stat_tile(
+                            fmt::money(pick.costs, "INR"),
+                            "Costs to buy and sell",
+                            cx,
+                        )),
+                )
+                .child(div().text_sm().text_color(muted).child(
+                    "Its orders are below the table. Click any choice to see its own mountain and orders.",
+                )),
         )
-        .child(div().w_full().mt_1().child(p.why.clone()))
-        .child(div().w_full().mt_1().text_sm().text_color(muted).child(
-            "Its orders are below the table. Click any choice to see its own mountain and orders.",
-        ))
         // The table keeps its columns and scrolls sideways in a narrow panel; the text wraps.
         .child(
             div().id("plan-table").w_full().overflow_x_scroll().child(
@@ -265,12 +291,14 @@ fn plan_view(
 
 impl Render for PlanView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pal = crate::tokens::palette(cx);
         let theme = cx.theme();
+        // Gains and losses in the same colours as every chart.
         let (muted, border, good, bad, danger) = (
             theme.muted_foreground,
             theme.border,
-            theme.success,
-            theme.danger,
+            pal.up,
+            pal.down,
             theme.danger,
         );
         let header = v_flex()

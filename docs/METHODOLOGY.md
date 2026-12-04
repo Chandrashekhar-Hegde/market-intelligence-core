@@ -1576,3 +1576,30 @@ dropped.
 
   Buy now is first in both halves: 54.3% before 2021, 52.7% from 2021. Survivorship flatters
   every row. The day counts overlap.
+- **The trade (`lean::todo`, `lean::replay`, 5 Dec 2026):** every instrument, whatever its
+  lean, is offered the same trade: buy at today's close, sized by `sizing::position` so the stop
+  costs `RISK_NORMAL` (0.6%) of ₹10 lakh. It is replayed on every past day whose month has
+  finished, two ways, after `ROUND_TRIP_COST`:
+  - **hold:** P_{t+21}/P_t − 1;
+  - **with the stop:** sold at the first close at or below the stop (the 200-day average, or
+    `MAX_STOP` 4% under the price, whichever is closer), else after 21 days.
+
+  On the days that match today (the same rule as the record), `TradeRecord` gives for each way
+  the share in profit (Wilson range over separate months), the average win and loss and their
+  ratio, the average result, and the 95th and 5th percentiles, each beside the same on any day.
+  On NSE (same shares and days as above):
+
+  | Days | Held a month: in profit, average | With the stop: in profit, average |
+  |---|---|---|
+  | Buy now | 53.3%, +2.27% | 39.2%, +1.47% |
+  | Wait | 50.7%, +1.60% | 35.0%, +0.87% |
+  | Avoid | 49.5%, +1.05% | 35.4%, +0.72% |
+  | Any day | 51.0%, +1.61% | 36.4%, +1.00% |
+
+  Tried and dropped, same data:
+  - **A target at three times the risk** (`setup::PARTIAL_R`) cut the Buy-now trade to +0.28%:
+    it caps the winners.
+  - **Turning a Buy now into Wait when the instrument's own trade lost money on days like
+    today** (only months finished by then) made Buy-now days worse: +1.92% held a month instead
+    of +2.27%. One instrument's own record is too small a sample to choose with, so it is shown
+    for the size of wins and losses, and the lean comes from the shared rule.

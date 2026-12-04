@@ -267,6 +267,13 @@ with numbers.
      beats costs reliably on one share.
    - **Verdict:** a small, steady lean, not a proven edge. It is shown outlined, with its record,
      never as a call.
+   - **The trade (5 Dec 2026).** The owner asked for the odds, the win-to-loss ratio, the risk,
+     the best case and the amount on every share. Each instrument now replays buying on its past
+     days like today, held a month and with a stop. A stop (the 200-day average or 4%) lowered
+     the Buy-now average from +2.3% to +1.5% a month and the share in profit from 53% to 39%,
+     because it sells dips that recover, but it cuts the worst losses; both are shown. A target
+     at three times the risk cut the average to +0.3% and was dropped. Choosing Buy now from the
+     share's own record made the lean worse, and was dropped.
 
 ---
 

@@ -138,13 +138,40 @@
   "todo": {
    "buy_near": 1341.6,
    "stop": 1288.0,
-   "target": 1502.4,
-   "target_first": 0.27,
    "capital": 1000000.0,
    "shares": 111,
    "amount": 148917.6,
    "loss_at_stop": 5949.6,
-   "impact": 0.0011
+   "impact": 0.0011,
+   "record": {
+    "matched": "trend and momentum",
+    "trades": 243,
+    "hold": {
+     "profit_share": 0.64,
+     "low": 0.54,
+     "high": 0.74,
+     "avg_win": 0.096,
+     "avg_loss": 0.065,
+     "expected": 0.038,
+     "best": 0.216,
+     "worst": -0.119,
+     "any_expected": 0.01,
+     "any_profit_share": 0.51
+    },
+    "with_stop": {
+     "profit_share": 0.5,
+     "low": 0.4,
+     "high": 0.6,
+     "avg_win": 0.08,
+     "avg_loss": 0.03,
+     "expected": 0.028,
+     "best": 0.2,
+     "worst": -0.066,
+     "any_expected": 0.01,
+     "any_profit_share": 0.51
+    },
+    "stop_share": 0.4
+   }
   },
   "votes": [
    {

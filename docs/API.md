@@ -246,7 +246,11 @@ limit, the reader moves to the next.
   - `{action: buy_now | wait | avoid, headline, votes[{name, state: for | against | neutral, words}], record{days, rose, low, high, any_day, any_days, matched}, flip_level, proven, todo}`.
   - `matched` says which past days count: "trend, momentum, swings and big fall" when that mix
     happened on at least ten months' worth of days, otherwise "trend and momentum".
-  - `todo` is only set for Buy now: `{buy_near, stop, target, target_first, capital, shares, amount, loss_at_stop, impact}`, sized for ₹10 lakh at 0.6% risk.
+  - `todo` is set for every lean: `{buy_near, stop, capital, shares, amount, loss_at_stop, impact, record}`, sized for ₹10 lakh at 0.6% risk.
+    `record` (null without history) replays the trade on the matching past days:
+    `{matched, trades, hold, with_stop, stop_share}`, where `hold` and `with_stop` are
+    `{profit_share, low, high, avg_win, avg_loss, expected, best, worst, any_expected, any_profit_share}`
+    as shares of the price paid, after costs.
   - A proven call replaces the lean (`proven: true`, the call's headline).
   - Otherwise the headline ends "Not a proven edge".
   - `/api/v1/today` items carry the same `lean`.
