@@ -30,6 +30,9 @@ pub const HORIZON: usize = 21;
 pub const USUAL_DAYS: usize = 750;
 /// A big fall this recent still counts against buying: a month.
 pub const SHOCK_DAYS: usize = 21;
+/// Separate months a record needs before it is quoted; with fewer, days matching today's trend
+/// and momentum only are used. Ten months already give a 95% range of about ±28 points.
+pub const MIN_MONTHS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -68,6 +71,9 @@ pub struct Record {
     /// The same share over every past day.
     pub any_day: f64,
     pub any_days: usize,
+    /// Which votes the past days matched: "trend, momentum, swings and big fall" or, when that
+    /// mix is too rare, "trend and momentum".
+    pub matched: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -195,16 +201,32 @@ fn patterns(closes: &[f64]) -> Vec<Option<Pattern>> {
 /// Days with today's pattern, and every day, with whether its next `HORIZON` days rose more
 /// than the round-trip cost.
 fn record(pats: &[Option<Pattern>], rose: &[bool], today: &Pattern) -> Option<Record> {
-    let (mut days, mut hits, mut any, mut any_hits) = (0usize, 0usize, 0usize, 0usize);
-    for (p, up) in pats.iter().zip(rose) {
-        let Some(p) = p else { continue };
-        any += 1;
-        any_hits += usize::from(*up);
-        if p == today {
-            days += 1;
-            hits += usize::from(*up);
+    let count = |same: &dyn Fn(&Pattern) -> bool| {
+        let (mut days, mut hits, mut any, mut any_hits) = (0usize, 0usize, 0usize, 0usize);
+        for (p, up) in pats.iter().zip(rose) {
+            let Some(p) = p else { continue };
+            any += 1;
+            any_hits += usize::from(*up);
+            if same(p) {
+                days += 1;
+                hits += usize::from(*up);
+            }
         }
-    }
+        (days, hits, any, any_hits)
+    };
+    let full = count(&|p| p == today);
+    let (days, hits, any, any_hits, matched) = if full.0 >= MIN_MONTHS * HORIZON {
+        (
+            full.0,
+            full.1,
+            full.2,
+            full.3,
+            "trend, momentum, swings and big fall",
+        )
+    } else {
+        let c = count(&|p| p[..2] == today[..2]);
+        (c.0, c.1, c.2, c.3, "trend and momentum")
+    };
     if days == 0 || any == 0 {
         return None;
     }
@@ -218,6 +240,7 @@ fn record(pats: &[Option<Pattern>], rose: &[bool], today: &Pattern) -> Option<Re
         high,
         any_day: any_hits as f64 / any as f64,
         any_days: any,
+        matched: matched.into(),
     })
 }
 
@@ -350,8 +373,9 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
     };
     let headline = match &rec {
         Some(r) => format!(
-            "{lead}: {why}. On {} past days like today, {} rose more than costs within a month (any day: {}). Not a proven edge.",
+            "{lead}: {why}. On {} past days with the same {}, {} rose more than costs within a month (any day: {}). Not a proven edge.",
             r.days,
+            r.matched,
             pct(r.rose),
             pct(r.any_day)
         ),
@@ -408,8 +432,10 @@ mod tests {
         let b = Some([Against, For, For, Neutral]);
         let pats = [None, a, b, a, a, b];
         let rose = [true, true, false, false, true, true];
-        let r = record(&pats, &rose, &[For, For, For, Neutral]).unwrap();
-        // Days like today: 1, 3, 4 → two of three rose; every day with a pattern: 4 of 5.
+        let r = record(&pats, &rose, &[For, For, Against, Against]).unwrap();
+        // Today's full mix never happened (far under ten months), so days with the same trend
+        // and momentum count: 1, 3, 4 → two of three rose; every day with a pattern: 4 of 5.
+        assert_eq!(r.matched, "trend and momentum");
         assert_eq!(r.days, 3);
         assert!((r.rose - 2.0 / 3.0).abs() < 1e-12);
         assert_eq!(r.any_days, 5);

@@ -243,7 +243,9 @@ limit, the reader moves to the next.
 - `scoreboard` (0.12): `[{claim, result, verdict: real | not_real | too_little_data}]`, "Is the maths real?".
 - `lean` (0.20, #276): Buy now, Wait or Avoid, from `gm_domain::analysis::lean`. Null under about
   a year of history.
-  - `{action: buy_now | wait | avoid, headline, votes[{name, state: for | against | neutral, words}], record{days, rose, low, high, any_day, any_days}, flip_level, proven, todo}`.
+  - `{action: buy_now | wait | avoid, headline, votes[{name, state: for | against | neutral, words}], record{days, rose, low, high, any_day, any_days, matched}, flip_level, proven, todo}`.
+  - `matched` says which past days count: "trend, momentum, swings and big fall" when that mix
+    happened on at least ten months' worth of days, otherwise "trend and momentum".
   - `todo` is only set for Buy now: `{buy_near, stop, target, target_first, capital, shares, amount, loss_at_stop, impact}`, sized for ₹10 lakh at 0.6% risk.
   - A proven call replaces the lean (`proven: true`, the call's headline).
   - Otherwise the headline ends "Not a proven edge".

@@ -1442,6 +1442,8 @@ impl Render for InstrumentView {
                         ))
                     )
                 });
+                let spark: Vec<f64> =
+                    serde_json::from_value(i.analysis["spark"].clone()).unwrap_or_default();
                 let mut body = v_flex()
                     .child(
                         h_flex()
@@ -1461,7 +1463,8 @@ impl Render for InstrumentView {
                                 fmt::price(price),
                                 i.currency
                             )))
-                            .child(div().text_color(muted).child(change)),
+                            .child(div().text_color(muted).child(change))
+                            .child(crate::ui::sparkline(&spark, false, cx)),
                     )
                     .children(when.map(|w| div().text_xs().text_color(muted).child(w)))
                     .children(
@@ -1470,6 +1473,7 @@ impl Render for InstrumentView {
                             .filter(|(s, _, _)| *s == i.symbol)
                             .map(|(_, w, study)| warning_banner(w, study, cx)),
                     )
+                    .children(crate::decision::decision_card(i, cx))
                     .child(
                         h_flex()
                             .mt_4()
@@ -1609,6 +1613,11 @@ impl Render for InstrumentView {
                     }
                     body = body.child(self.goal_block(cx));
                 }
+                // GM_DESKTOP_SECTION=moves starts at "How far it can go".
+                if section.as_deref() == Ok("moves") {
+                    body = v_flex();
+                }
+                body = body.children(crate::decision::how_it_moves(i, cx));
                 body = body
                     .child(heading("Price history"))
                     .child(self.chart.clone())
@@ -1674,7 +1683,11 @@ impl Render for InstrumentView {
                         })),
                 )
                 .when(self.show_maths, |b| {
-                    let (green, red) = (cx.theme().green, cx.theme().red);
+                    // Readable verdict colours in both themes (raw green fails contrast in light).
+                    let (green, red) = (
+                        crate::tokens::ink(cx.theme().success, cx),
+                        crate::tokens::ink(cx.theme().danger, cx),
+                    );
                     b.child(
                         v_flex()
                             .mt_2()

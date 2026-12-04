@@ -4,6 +4,7 @@
 pub mod api;
 mod chart;
 mod compare;
+mod decision;
 mod explore;
 mod fmt;
 mod futures;
@@ -19,6 +20,7 @@ mod settings;
 mod shell;
 mod today;
 mod tokens;
+mod ui;
 
 use gpui_kit::{
     AppContext as _, Bounds, FontWeight, ParentElement as _, Styled as _, Window, WindowBounds,
