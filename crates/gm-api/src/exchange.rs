@@ -702,13 +702,17 @@ pub async fn universe(
             "n_avoid": b.items.len() - consider,
             "note": if b.refreshed.is_none() {
                 format!("{name}: the {index} members are being fetched (one a second); this list fills in within the hour.")
+            } else if *code == "fx" {
+                format!("{name}: {index}, screened on five years of Yahoo daily prices for history and swings only: currency pairs report no trading volume. Each pair is priced in its second currency (USD/INR in rupees, EUR/USD in dollars). RBI lets residents trade forex only in the pairs on Indian exchanges; each row says whether it is one, and the rest are watch only.")
+            } else if crate::boards::is_curated(code) {
+                format!("{name}: {index}, screened on five years of Yahoo daily prices for history and swings only. Prices are in US dollars (front-month futures); each instrument's page shows its results in rupees. Each row says how a resident of India can hold it: gold and silver through ETFs on NSE, copper, aluminium, crude and gas as MCX futures, the rest watch only.")
             } else {
                 format!("{name}: the {} members of the {index}, screened on five years of Yahoo daily prices{}. Index members are large and traded every day; traded value is shown in rupees at today's rate. Membership from Wikipedia, {}.",
                     crate::boards::members(file).len(),
                     if b.failed.is_empty() { String::new() } else { format!(" ({} not answered by Yahoo this time)", b.failed.len()) },
                     crate::boards::source(file).rsplit_once('(').map_or("", |(_, d)| d.trim_end_matches(')')))
             },
-            "source": "Yahoo Finance daily bars; members from Wikipedia",
+            "source": if crate::boards::is_curated(code) { "Yahoo Finance daily bars; list chosen from NSE's currency derivatives and RBI's rules" } else { "Yahoo Finance daily bars; members from Wikipedia" },
             "names": names,
             "items": items,
         }));

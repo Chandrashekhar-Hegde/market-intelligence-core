@@ -114,9 +114,13 @@ pub const MCX_FUTURES: Costs = Costs {
 /// The Yahoo code of a futures or currency symbol: "GC=F" → "GC", "INR=X" → "USDINR".
 fn code(symbol: &str) -> String {
     let s = symbol.to_ascii_uppercase();
-    let c = s.trim_end_matches("=F").trim_end_matches("=X");
+    if let Some(c) = s.strip_suffix("=F") {
+        return c.to_string();
+    }
+    let c = s.trim_end_matches("=X");
     // Yahoo writes the dollar's own pairs without "USD": INR=X is USD/INR, JPY=X is USD/JPY.
-    if c.len() == 3 {
+    // Only currency symbols: ALI=F (aluminium) is not a pair.
+    if c.len() == 3 && s.ends_with("=X") {
         format!("USD{c}")
     } else {
         c.to_string()
@@ -259,6 +263,10 @@ mod tests {
         assert!(r("PL=F", AssetClass::Metal).starts_with("Watch only"));
         assert!(r("BZ=F", AssetClass::Energy).starts_with("Watch only"));
         assert!(r("CL=F", AssetClass::Energy).contains("MCX"));
+        // Three-letter futures codes are not dollar pairs.
+        assert!(r("ALI=F", AssetClass::Metal).contains("MCX"));
+        assert!(r("MGC=F", AssetClass::Metal).contains("GOLDBEES"));
+        assert_eq!(costs("MGC=F", AssetClass::Metal), EQUITY_DELIVERY);
         assert_eq!(route("RELIANCE.NS", AssetClass::Share), None);
         assert!(!can_split(AssetClass::Metal) && can_split(AssetClass::Share));
     }
