@@ -259,6 +259,62 @@ pub fn groups(a: &Value, max_loss: f64) -> Vec<Group> {
         rows,
     ));
 
+    // Brownian motion and diffusion (0.19).
+    let df = &r["diffusion"];
+    if df.is_object() {
+        let b = &df["brownian"];
+        let yes = |v: &serde_json::Value| {
+            if v.as_bool() == Some(true) {
+                "yes"
+            } else {
+                "no"
+            }
+        };
+        let h = |v: &serde_json::Value| v.as_f64().map_or("–".to_string(), |x| format!("{x:.2}"));
+        let mut rows = vec![
+            (
+                "A random walk's three tests".into(),
+                format!(
+                    "steps independent day to day: {}; bell-shaped: {}; steady in size: {}",
+                    yes(&b["independent"]),
+                    yes(&b["bell_shaped"]),
+                    yes(&b["steady"])
+                ),
+            ),
+            (
+                "Diffusion exponent of the moves (DFA)".into(),
+                format!(
+                    "{} (0.5 for a random walk; above means trends persist, below that they reverse)",
+                    h(&df["h_returns"])
+                ),
+            ),
+            (
+                "Diffusion exponent of their size (DFA)".into(),
+                format!(
+                    "{} (above 0.5: calm and stormy spells last)",
+                    h(&df["h_size"])
+                ),
+            ),
+        ];
+        for c in df["sqrt_t"].as_array().into_iter().flatten() {
+            rows.push((
+                format!("1-day range × √{} days", c["horizon"]),
+                format!(
+                    "held {} of {} past stretches (a random walk: 90%)",
+                    c["held"]
+                        .as_f64()
+                        .map_or("–".into(), |x| format!("{:.0}%", x * 100.0)),
+                    c["n"]
+                ),
+            ));
+        }
+        out.push(group(
+            "Random walk or not",
+            "Brownian motion's three assumptions and how the spread grows with time, each from a test on this instrument's own history.",
+            rows,
+        ));
+    }
+
     // Market exposure.
     let b = &r["benchmark"];
     if b.is_object() {

@@ -701,6 +701,38 @@ pub fn scoreboard(
         result: NEWS_EVIDENCE.into(),
         verdict: Verdict::NotReal,
     });
+    // Brownian motion's prediction for how the spread grows: the 1-day range × √time (0.19).
+    match report.diffusion.as_ref().map(|d| d.sqrt_t.as_slice()) {
+        Some(c) if !c.is_empty() => {
+            let off: Vec<String> = c
+                .iter()
+                .filter(|x| held_z(x.held, x.n) < -TOO_NARROW_Z)
+                .map(|x| horizon_label(x.horizon).to_string())
+                .collect();
+            out.push(Claim {
+                claim: "Its spread grows with time like a random walk's (the 1-day range × √days).".into(),
+                result: format!(
+                    "Scaled from the last two years' 1-day range and checked on past stretches it hadn't seen, the 90% range held {}.{}",
+                    c.iter()
+                        .map(|x| format!("{} of {} stretches of {}", pct_of(x.held), x.n, horizon_label(x.horizon)))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    if off.is_empty() {
+                        " The random-walk rule is good enough here.".to_string()
+                    } else {
+                        format!(" Too narrow over {}: big moves bunch together more than a random walk allows.", off.join(" and "))
+                    }
+                ),
+                verdict: if off.is_empty() { Verdict::Real } else { Verdict::NotReal },
+            });
+        }
+        _ => out.push(Claim {
+            claim: "Its spread grows with time like a random walk's (the 1-day range × √days)."
+                .into(),
+            result: "Too little history to check on past stretches.".into(),
+            verdict: Verdict::TooLittleData,
+        }),
+    }
     out
 }
 

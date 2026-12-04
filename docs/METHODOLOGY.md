@@ -1425,3 +1425,40 @@ currency's move.
   - London prices in pence use the pound's rate × 0.01.
 - **Checked.** A dollar asset flat in dollars shows exactly the dollar's move in rupees, worked by
   hand (`fx::tests`).
+
+## Markets as a physical system (0.19)
+
+Explained in [PHYSICS-OF-MARKETS.md](PHYSICS-OF-MARKETS.md). NSE-wide results come from
+`cargo run --release -p gm-api --bin physics`. It reads NSE's daily files from the 5-Star study's
+cache and covers liquid shares: ₹1 crore a day or more, four years or more. Returns come from
+NSE's own previous close (split-adjusted by the exchange). Moves beyond a halving or doubling are
+dropped.
+
+### Brownian check and diffusion (`diffusion.rs`, #263)
+- **Brownian check.** Three yes/no answers at 5%, each read off a test the report already runs:
+  - independent steps: Ljung-Box on returns;
+  - bell-shaped: Jarque-Bera;
+  - steady size: Ljung-Box on squared returns.
+- **DFA exponent H** (Peng et al. 1994), on returns and on |returns|:
+  - non-overlapping windows of 10–160 days, ×√2 apart; a window size is used only with ten
+    windows;
+  - a linear trend in each window, and the slope of log F(n) on log n;
+  - matches `nolds.dfa(overlap=False, order=1, fit_exp="poly")` to 1e-9 on AAPL, the S&P 500 and
+    NIFTY;
+  - recovers H ≈ 0.5 for white noise, > 1.3 for a random walk's levels and < 0.3 for alternating
+    steps, and shows long memory in regime-switching volatility.
+- **√t ranges.** From each date with 500 days behind it, the 90% range for h days is
+  h·m + √h·(q05 − m) to h·m + √h·(q95 − m), from the window's 1-day quantiles and mean. It is
+  checked on non-overlapping stretches, with at least 30 needed. In "Is the maths real?" it fails
+  when it holds significantly less than 90% (`held_z`, as the other ranges).
+- **NSE, 2015–2026, 1,185 liquid shares (run 4 Dec 2026):**
+
+  | Measure | Result |
+  |---|---|
+  | Independent steps | 51% |
+  | Bell-shaped | 0% |
+  | Steady size | 13% |
+  | All three | 0% |
+  | H of moves, p10/p50/p90 | 0.46 / 0.50 / 0.56 |
+  | H of size, p10/p50/p90 | 0.60 / 0.66 / 0.73 |
+  | √t ranges held, 1 week / 1 month / 1 quarter | 88% / 86% / 83% (aimed 90%) |

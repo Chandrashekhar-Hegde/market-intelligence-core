@@ -50,6 +50,12 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R42 | Harvey, C. R., Liu, Y. & Zhu, H. (2016). … and the cross-section of expected returns. *Review of Financial Studies* 29(1), 5–68. | doi:10.1093/rfs/hhv059 |
 | R43 | Jiang, J., Kelly, B. & Xiu, D. (2023). (Re-)Imag(in)ing price trends. *Journal of Finance* 78(6), 3193–3249. | doi:10.1111/jofi.13268 |
 | R44 | Bachelier, L. (1900). Théorie de la spéculation. *Annales scientifiques de l'École Normale Supérieure* 17, 21–86. | doi:10.24033/asens.476 |
+| R45 | Einstein, A. (1905). Über die von der molekularkinetischen Theorie der Wärme geforderte Bewegung von in ruhenden Flüssigkeiten suspendierten Teilchen. *Annalen der Physik* 322(8), 549–560. | doi:10.1002/andp.19053220806 |
+| R46 | Mandelbrot, B. (1963). The variation of certain speculative prices. *Journal of Business* 36(4), 394–419. | doi:10.1086/294632 |
+| R47 | Cont, R. (2001). Empirical properties of asset returns: stylized facts and statistical issues. *Quantitative Finance* 1(2), 223–236. | doi:10.1080/713665670 |
+| R48 | Peng, C.-K., Buldyrev, S. V., Havlin, S., Simons, M., Stanley, H. E. & Goldberger, A. L. (1994). Mosaic organization of DNA nucleotides. *Physical Review E* 49(2), 1685–1689 (detrended fluctuation analysis). | doi:10.1103/PhysRevE.49.1685 |
+| R49 | Hardstone, R., Poil, S.-S., Schiavone, G. et al. (2012). Detrended fluctuation analysis: a scale-free view on neuronal oscillations. *Frontiers in Physiology* 3, 450. | doi:10.3389/fphys.2012.00450 |
+| R50 | Bandt, C. & Pompe, B. (2002). Permutation entropy: a natural complexity measure for time series. *Physical Review Letters* 88(17), 174102. | doi:10.1103/PhysRevLett.88.174102 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

@@ -4,6 +4,7 @@
 
 pub mod close_range;
 pub mod company;
+pub mod diffusion;
 pub mod distribution;
 pub mod filtered;
 pub mod goal;
@@ -114,6 +115,10 @@ pub struct AnalysisReport {
     /// The projection to show first, chosen by validation (see `lead_projection`).
     pub lead_model: String,
     pub lead_reason: String,
+    /// Brownian check and diffusion scaling (0.19, `diffusion.rs`). Optional so that reports
+    /// saved before it still read.
+    #[serde(default)]
+    pub diffusion: Option<diffusion::Diffusion>,
     /// Plain-language conclusions, each tied to a number above.
     pub findings: Vec<String>,
 }
@@ -196,8 +201,14 @@ pub fn analyze(input: &AnalysisInput) -> Result<AnalysisReport, AnalysisError> {
         track_record,
         lead_model: lead_model.into(),
         lead_reason: lead_reason.into(),
+        diffusion: None,
         findings: Vec::new(),
     };
+    report.diffusion = Some(diffusion::diffusion(
+        &returns,
+        &report.predictability,
+        &report.distribution,
+    ));
     report.findings = findings(&report);
     Ok(report)
 }
