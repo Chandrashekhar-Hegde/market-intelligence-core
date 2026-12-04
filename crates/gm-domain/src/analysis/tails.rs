@@ -195,7 +195,7 @@ pub fn backtest(returns: &[f64]) -> Option<(VarBacktest, VarBacktest)> {
     let mut limit = f64::NAN;
     for t in WINDOW..returns.len() {
         let w = &returns[t - WINDOW..t];
-        if (t - WINDOW) % REFIT == 0 {
+        if (t - WINDOW).is_multiple_of(REFIT) {
             limit = fit_gpd(w).map_or(f64::NAN, |g| evt_var(&g, 0.99));
         }
         let mut l: Vec<f64> = w.iter().map(|r| -r).collect();
