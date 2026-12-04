@@ -1545,3 +1545,32 @@ dropped.
   - 14,902 falls, split at 12 Mar 2021, p = 0.71;
   - log scale: power 110, exponential 120; plain scale: power 1.16, exponential 1.01;
   - no winner, so GARCH is unchanged.
+
+## The lean (0.20, `lean.rs`, #275)
+- **Votes on day t:**
+  - **trend:** close above its 200-day mean;
+  - **momentum:** P_{t−21}/P_{t−252} > 1;
+  - **swings:** EWMA σ (λ 0.94, seeded with the first squared return) × `KEEP_ABOVE` (0.95)
+    above the σ of the previous ≤750 returns counts against;
+  - **big fall:** a return at or below the 1% quantile of those ≤750 returns in the last 21
+    days counts against;
+  - news and the 5-Star check are today only.
+- **Action:**
+  - Buy now if trend and momentum are for, the swings calm, no big fall and no strong bad news;
+  - Avoid if trend and momentum are against, or the trend is against after a big fall;
+  - otherwise Wait.
+  - A proven call (signals' `Basis::Proven`) replaces the lean.
+- **Record:** among past days whose month has finished, the share with
+  P_{t+21}/P_t − 1 > `ROUND_TRIP_COST` among days with today's four historical votes, against all
+  days. The Wilson range uses ⌊days/21⌋ separate months.
+- **NSE (`bin/physics`, run 4 Dec 2026; liquid shares, closes chained from close/prev_close):**
+
+  | Days | Rose more than costs within a month | Average month after costs | Days counted |
+  |---|---|---|---|
+  | Buy now | 53.3% | +2.27% | 730,822 |
+  | Wait | 50.7% | +1.60% | 926,768 |
+  | Avoid | 49.5% | +1.05% | 833,432 |
+  | Any day | 51.0% | +1.61% | 2,491,022 |
+
+  Buy now is first in both halves: 54.3% before 2021, 52.7% from 2021. Survivorship flatters
+  every row. The day counts overlap.

@@ -169,6 +169,16 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `SQRT_T_HORIZONS` | 5, 21, 63 days | Convention | A week, a month and a quarter, the app's own periods |
 | `BROWNIAN_ALPHA` | 5% | Convention | Significance of the Brownian check's yes/no answers, as the tests it reads |
 
+## The lean (`lean.rs`, 0.20)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `TREND_DAYS` | 200 days | Literature | The 200-day average of Brock, Lakonishok & LeBaron 1992 [R41], as signals' `trend_200d` |
+| `MOMENTUM_DAYS` | 252 days | Literature | A year's look-back (Jegadeesh & Titman 1993 [R34]; Moskowitz, Ooi & Pedersen 2012 [R4]), as `momentum_12_1` |
+| `SKIP_DAYS` | 21 days | Literature | The skipped last month, which reverses (Jegadeesh & Titman 1993 [R34]) |
+| `HORIZON` | 21 days | Convention | A month: the shortest horizon at which momentum is documented to pay [R4], and the record's look-ahead |
+| `USUAL_DAYS` | 750 days | Convention | Three years of moves as "usual", matching the 3-year horizon of the long-run answer |
+| `SHOCK_DAYS` | 21 days | Data | After a big fall, NSE's moves stay larger for about a month (0.19 aftershock study: +5–10% still at a month) |
+
 ## Aftershocks (`aftershock.rs`, 0.19)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

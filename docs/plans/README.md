@@ -22,6 +22,7 @@ explain the *why* and the *order*.
 | [Phase 1: real events and fundamentals](phase-1-events-and-fundamentals.md) | 2026-11-25 | Planned | #64, #67, #80–#88, #13, #17, #65, #66 |
 | [Phase 2: portfolio, accounts, broker data](phase-2-portfolio.md) | 2026-11-25 | Planned | #91–#93, #89, #90, #18, #68, #69, #70 |
 | [Phase 0.16: live prices fixed, plain wording, the 5-Star Setup in numbers](phase-0.16.md) | 2026-12-03 | Approved | see ROADMAP |
+| [Phase 0.20: when to buy (graded leans), and a UI as good as the maths](phase-0.20.md) | 2026-12-04 | Approved | #275–#280 |
 
 Decision documents (`decision-*.md`) are added here by the research issues (#83, #85, #89, #65).
 
