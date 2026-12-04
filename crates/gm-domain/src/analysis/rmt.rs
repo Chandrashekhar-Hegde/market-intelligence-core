@@ -6,6 +6,9 @@
 //! sectors. Clipping replaces the eigenvalues inside the noise band by their average (keeping
 //! the trace), which removes noise the eigenvectors can't support (Laloux, Cizeau, Bouchaud &
 //! Potters 1999; Bouchaud & Potters 2009).
+// Matrix maths: index loops mirror the formulas (Σ_k λ_k v_k[i] v_k[j]); iterators obscure them.
+#![allow(clippy::needless_range_loop)]
+
 use serde::{Deserialize, Serialize};
 
 use super::{multi::sym_eigen, numeric};
