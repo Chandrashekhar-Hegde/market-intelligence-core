@@ -613,6 +613,10 @@ fn aftershocks(
 /// The lean (0.20) on every past day of every liquid share: how often the next month rose more
 /// than the round-trip cost after Buy now, Wait and Avoid days, against any day; overall, before
 /// 2021 and from 2021.
+/// Per (lean, period): days, months that rose, sum of net months, trades in profit, sum of
+/// trade results.
+type Tally = (usize, usize, f64, usize, f64);
+
 /// Holding a month from day t, after costs (days before the stop rule has an average).
 fn net_of(closes: &[f64], t: usize) -> f64 {
     use gm_domain::analysis::{lean, signals::ROUND_TRIP_COST};
@@ -625,8 +629,7 @@ fn lean_study(
 ) -> serde_json::Value {
     use gm_domain::analysis::{lean, signals::ROUND_TRIP_COST};
     let split = NaiveDate::from_ymd_opt(2021, 1, 1).expect("date");
-    // (key, period) -> (days, rose, sum of net returns, trades in profit, sum of trade results)
-    let mut acc: HashMap<(&str, &str), (usize, usize, f64, usize, f64)> = HashMap::new();
+    let mut acc: HashMap<(&str, &str), Tally> = HashMap::new();
     for s in liquid {
         let rows = &series[s];
         let mut p = 1.0;
