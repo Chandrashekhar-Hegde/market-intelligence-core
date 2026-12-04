@@ -5420,7 +5420,7 @@ mod tests {
         .unwrap();
         let (status, jp) = get_json(app.clone(), "/api/v1/universe?market=jp").await;
         assert_eq!(status, StatusCode::OK, "{jp}");
-        assert_eq!(jp["markets"].as_array().unwrap().len(), 10, "{jp}");
+        assert_eq!(jp["markets"].as_array().unwrap().len(), 12, "{jp}");
         assert_eq!(jp["suffix"], "", "members carry their own suffix");
         assert_eq!(jp["currency"], "JPY");
         assert_eq!(
@@ -5536,6 +5536,7 @@ mod tests {
             "days": days, "holidays": [],
             "series": {
                 "NIFTYBEES": series(280.0), "GOLDBEES": series(110.0), "RELIANCE": series(1300.0),
+                "SILVERBEES": series(140.0),
                 // A listing that stopped trading on its 100th day (as ZOMATO became ETERNAL).
                 "OLDNAME": old,
             },
@@ -5585,7 +5586,9 @@ mod tests {
             .collect();
         assert!(
             names.contains(&"All in the NIFTY 50 ETF")
-                && names.contains(&"NIFTY and gold ETFs, equal risk"),
+                && names.contains(&"NIFTY and gold ETFs, equal risk")
+                && names.contains(&"All in the silver ETF")
+                && names.contains(&"NIFTY, gold and silver ETFs, equal risk"),
             "{names:?}"
         );
         for o in plan["options"].as_array().unwrap() {
@@ -6412,8 +6415,9 @@ mod tests {
         let (status, body) = get_json(app.clone(), "/api/v1/today?extra=RELIANCE.NS").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let items = body["items"].as_array().unwrap();
-        // NIFTY 50 and 15 other assets; RELIANCE.NS is already in, so not added twice.
-        assert_eq!(items.len(), 65);
+        // NIFTY 50 and 22 other assets (0.18 adds currencies, metals and energy); RELIANCE.NS
+        // is already in, so not added twice.
+        assert_eq!(items.len(), 72);
         let reliance = items.iter().find(|i| i["symbol"] == "RELIANCE.NS").unwrap();
         assert_eq!(reliance["group"], "NIFTY 50");
         assert!(

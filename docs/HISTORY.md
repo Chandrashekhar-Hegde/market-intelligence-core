@@ -620,3 +620,9 @@ The owner: "The compare feature is broken."
 - **3 Dec (night): results in rupees (#258).** Gold futures' "₹10,000 → profit or loss" used
   to be a dollar return written in rupees. It now includes the dollar's move against the rupee,
   as do goals and pasted holdings.
+- **4 Dec: currencies, metals and energy in Explore (#259).**
+  - Explore has two curated markets. Currency pairs have no volume, so the share screen called
+    every one "Avoid"; these are judged on history and swings, and each says how a resident can
+    hold it.
+  - Today, the home cards and Plan gain silver, the other rupee pairs, and gold, copper and Brent.
+  - Found on the way: three-letter futures codes (ALI, MGC) were read as dollar pairs.

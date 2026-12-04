@@ -1,0 +1,13 @@
+# Currencies: the pairs a resident of India may trade on NSE and BSE currency derivatives, then world majors to watch.
+# Source: NSE currency derivatives (USD, EUR, GBP, JPY against INR; EUR-USD, GBP-USD, USD-JPY) and RBI's rule that residents deal in forex only on recognised exchanges or RBI-authorised platforms (RBI Alert List, updated 19 Nov 2025) (retrieved 2026-12-03)
+INR=X	USD/INR
+EURINR=X	EUR/INR
+GBPINR=X	GBP/INR
+JPYINR=X	JPY/INR
+EURUSD=X	EUR/USD
+GBPUSD=X	GBP/USD
+JPY=X	USD/JPY
+AUDUSD=X	AUD/USD
+CHF=X	USD/CHF
+CAD=X	USD/CAD
+DX-Y.NYB	US dollar index

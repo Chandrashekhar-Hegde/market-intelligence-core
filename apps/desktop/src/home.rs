@@ -9,13 +9,15 @@ use gpui_kit::{
 
 use crate::{api, fmt, settings, today::Open, tokens};
 
-/// The markets on the cards: India's indices, the rupee, gold, Bitcoin and the US.
-pub const CARDS: [(&str, &str); 7] = [
+/// The markets on the cards: India's indices, the rupee, gold, silver, oil, Bitcoin and the US.
+pub const CARDS: [(&str, &str); 9] = [
     ("^NSEI", "NIFTY 50"),
     ("^BSESN", "Sensex"),
     ("^NSEBANK", "Bank Nifty"),
     ("INR=X", "Dollar in rupees"),
     ("GOLDBEES.NS", "Gold (BeES)"),
+    ("SILVERBEES.NS", "Silver (BeES)"),
+    ("BZ=F", "Brent crude ($)"),
     ("BTC-USD", "Bitcoin"),
     ("^GSPC", "S&P 500"),
 ];

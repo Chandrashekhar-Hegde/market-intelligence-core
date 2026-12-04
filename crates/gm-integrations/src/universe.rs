@@ -59,11 +59,19 @@ pub const NIFTY50: [(&str, &str); 50] = [
 
 /// Besides the NIFTY 50, the daily list scans these: (symbol, group). US names are the large
 /// listed AI plays; Indian-listed ETFs are the way in without sending money abroad.
-pub const OTHER_ASSETS: [(&str, &str); 15] = [
+pub const OTHER_ASSETS: [(&str, &str); 22] = [
     ("^NSEI", "India index"),
     ("GOLDBEES.NS", "Gold, silver, rupee"),
     ("SILVERBEES.NS", "Gold, silver, rupee"),
     ("INR=X", "Gold, silver, rupee"),
+    // 0.18: the other rupee pairs a resident can trade, and the world's metals and oil.
+    ("EURINR=X", "Currencies"),
+    ("GBPINR=X", "Currencies"),
+    ("JPYINR=X", "Currencies"),
+    ("GC=F", "Metals & energy"),
+    ("SI=F", "Metals & energy"),
+    ("HG=F", "Metals & energy"),
+    ("BZ=F", "Metals & energy"),
     ("MON100.NS", "US from India"),
     ("MAFANG.NS", "US from India"),
     ("^GSPC", "US from India"),

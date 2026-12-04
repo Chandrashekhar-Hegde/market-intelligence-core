@@ -1,0 +1,11 @@
+# Metals and energy: the main futures, priced in US dollars (front month, rolled by Yahoo).
+# Source: Yahoo Finance futures symbols, COMEX/NYMEX/ICE (retrieved 2026-12-03)
+GC=F	Gold
+SI=F	Silver
+PL=F	Platinum
+PA=F	Palladium
+HG=F	Copper
+ALI=F	Aluminium
+CL=F	Crude oil (WTI)
+BZ=F	Crude oil (Brent)
+NG=F	Natural gas

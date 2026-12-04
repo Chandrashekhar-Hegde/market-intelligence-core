@@ -395,6 +395,15 @@ the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mea
 - `costs`: `{rate, fixed}`, the round trip through that route, used by every rupee result. The
   goal route and the rule test use the same costs.
 
+`GET /api/v1/universe?market=fx|cmd` (0.18, #259): two curated markets beside the exchanges.
+- `fx`, "Currencies": the 7 pairs a resident may trade on Indian exchanges, then AUD/USD,
+  USD/CHF, USD/CAD and the dollar index.
+- `cmd`, "Metals & energy": gold, silver, platinum, palladium, copper, aluminium, WTI and Brent
+  crude, and natural gas futures, in US dollars.
+- The rows keep the list's order. They are screened on history and swings only
+  (`screen::screen_market`: currency pairs have no volume). Each row's last reason is how a
+  resident of India can hold it. `median_value` is 0.
+
 `GET /api/v1/analyze` returns `rupees` (0.18, #258) for an instrument priced in another
 currency (not a currency pair):
 - `pair` (`USDINR=X`, etc.), `rate_from` and `rate_to` (`{date, rate}`), and a plain `note`;

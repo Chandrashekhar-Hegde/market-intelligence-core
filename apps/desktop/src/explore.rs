@@ -277,10 +277,15 @@ impl Render for ExploreView {
             )
             .children(self.markets.iter().find(|m| m.code == self.market).map(|m| {
                 div().text_xs().text_color(muted).child(format!(
-                    "{}: {}{}. Beijing's exchange isn't carried by our price source, so it isn't offered.",
+                    "{}: {}{}.{}",
                     m.name,
                     m.index,
-                    m.as_of.as_ref().map(|d| format!(", prices as of {d}")).unwrap_or_default()
+                    m.as_of.as_ref().map(|d| format!(", prices as of {d}")).unwrap_or_default(),
+                    if m.code == "cn" {
+                        " Beijing's exchange isn't carried by our price source, so it isn't offered."
+                    } else {
+                        ""
+                    }
                 ))
             }))
             .child({
@@ -651,7 +656,8 @@ impl Render for ExploreView {
                             .child(signed(l.return_1y))
                             .child(div().w(crate::tokens::COL_NUM).text_right().child(format!("{:.0}%", l.vol_annual * 100.0)))
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::pct(l.worst_fall_1y)))
-                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child(traded(l.median_value)))
+                            // Currency pairs and the futures lists have no traded value to show.
+                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child(if l.median_value > 0.0 { traded(l.median_value) } else { "–".to_string() }))
                             .child(div().flex_1().min_w_0().pl_4().text_sm().text_color(muted).truncate().child(match (self.view, l.momentum_12_1) {
                                 ("momentum", Some(m)) => format!("Rose {} over the past year (skipping the last month). {}", fmt::pct(m), l.reasons.join(" ")),
                                 _ => [name.clone().unwrap_or_default(), l.reasons.join(" ")]

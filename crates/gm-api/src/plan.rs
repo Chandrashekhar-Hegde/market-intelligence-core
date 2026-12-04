@@ -60,7 +60,7 @@ pub fn stocks_for(amount: f64) -> usize {
 pub fn choices_why(days: usize, amount: f64) -> String {
     if days < STOCKS_FROM_DAYS {
         format!(
-            "For {days} trading days the choices are the cash-like fund, the NIFTY 50 ETF, gold, and the two at equal risk: no tested method picks single stocks over days or weeks, so none are offered unless you name them."
+            "For {days} trading days the choices are the cash-like fund, the NIFTY 50 ETF, gold, silver, and these at equal risk: no tested method picks single stocks over days or weeks, so none are offered unless you name them."
         )
     } else {
         format!(
@@ -152,6 +152,7 @@ pub(crate) async fn plan_route(
         };
         add("NIFTYBEES", "NIFTY 50 ETF (NIFTYBEES)");
         add("GOLDBEES", "Gold ETF (GOLDBEES)");
+        add("SILVERBEES", "Silver ETF (SILVERBEES)");
         let mut mom: Vec<_> = screened
             .iter()
             .filter(|s| s.verdict == Verdict::Consider && !s.etf && s.momentum_12_1.is_some())
@@ -280,11 +281,23 @@ pub(crate) async fn plan_route(
             .collect();
         ids.iter().copied().zip(erc_weights(&cov)).collect()
     };
+    if let Some(s) = idx("SILVERBEES") {
+        specs.push(OptionSpec {
+            name: "All in the silver ETF".into(),
+            weights: vec![(s, 1.0)],
+        });
+    }
     if let (Some(n), Some(g)) = (idx("NIFTYBEES"), idx("GOLDBEES")) {
         specs.push(OptionSpec {
             name: "NIFTY and gold ETFs, equal risk".into(),
             weights: equal_risk(&[n, g]),
         });
+        if let Some(s) = idx("SILVERBEES") {
+            specs.push(OptionSpec {
+                name: "NIFTY, gold and silver ETFs, equal risk".into(),
+                weights: equal_risk(&[n, g, s]),
+            });
+        }
     }
     let mom_ids: Vec<usize> = momentum.iter().filter_map(|s| idx(s)).collect();
     if mom_ids.len() >= 2 {

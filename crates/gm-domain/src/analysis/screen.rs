@@ -78,7 +78,30 @@ fn crore(v: f64) -> String {
 /// Screens one listing from its daily log returns (oldest first), daily traded values and last
 /// close. Uses the last year for value, volatility, return and worst fall.
 pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) -> Screened {
+    screen_with(symbol, returns, Some(values), last_close)
+}
+
+/// A currency pair or a futures contract: the same history and swing rules, but no traded-value
+/// rule (currency pairs report no volume, and a front-month future trades in size every day),
+/// and the reasons end with how a resident of India can hold it.
+pub fn screen_market(
+    symbol: &str,
+    returns: &[f64],
+    last_close: f64,
+    route: Option<&str>,
+) -> Screened {
+    let mut s = screen_with(symbol, returns, None, last_close);
+    s.etf = false;
+    if let Some(r) = route {
+        s.reasons.push(r.to_string());
+    }
+    s
+}
+
+fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close: f64) -> Screened {
     let year = &returns[returns.len().saturating_sub(250)..];
+    let values = values.unwrap_or(&[]);
+    let liquidity = !values.is_empty();
     let mut v_year: Vec<f64> = values[values.len().saturating_sub(250)..].to_vec();
     v_year.sort_by(f64::total_cmp);
     let median_value = if v_year.is_empty() {
@@ -101,7 +124,7 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
         worst = worst.min(level - peak);
     }
     let mut reasons = Vec::new();
-    if median_value < MIN_TRADED_VALUE {
+    if liquidity && median_value < MIN_TRADED_VALUE {
         reasons.push(format!(
             "Hard to sell at a fair price: only {} traded on a typical day.",
             crore(median_value)
@@ -121,12 +144,20 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
         ));
     }
     let verdict = if reasons.is_empty() {
-        reasons.push(format!(
-            "Liquid ({} a day), {} years of history, {:.0}% swings a year.",
-            crore(median_value),
-            returns.len() / 250,
-            vol_annual * 100.0
-        ));
+        reasons.push(if liquidity {
+            format!(
+                "Liquid ({} a day), {} years of history, {:.0}% swings a year.",
+                crore(median_value),
+                returns.len() / 250,
+                vol_annual * 100.0
+            )
+        } else {
+            format!(
+                "{} years of history, {:.0}% swings a year.",
+                returns.len() / 250,
+                vol_annual * 100.0
+            )
+        });
         Verdict::Consider
     } else {
         Verdict::Avoid
@@ -156,6 +187,33 @@ pub fn screen(symbol: &str, returns: &[f64], values: &[f64], last_close: f64) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_currency_with_no_volume_is_judged_on_history_and_swings_only() {
+        // Five years of quiet daily moves and no traded value at all.
+        let returns: Vec<f64> = (0..1250)
+            .map(|i| if i % 2 == 0 { 0.003 } else { -0.003 })
+            .collect();
+        let s = screen_market(
+            "INR=X",
+            &returns,
+            92.9,
+            Some("Tradable in India: USD/INR futures."),
+        );
+        assert_eq!(s.verdict, Verdict::Consider, "{:?}", s.reasons);
+        assert!(
+            s.reasons[0].starts_with("5 years of history"),
+            "{:?}",
+            s.reasons
+        );
+        assert_eq!(s.reasons[1], "Tradable in India: USD/INR futures.");
+        assert!(s.reasons.iter().all(|r| !r.contains("Hard to sell")));
+        // The same series screened as a share is avoided for having no trading.
+        assert_eq!(
+            screen("X", &returns, &vec![0.0; 1251], 1.0).verdict,
+            Verdict::Avoid
+        );
+    }
+
     use super::*;
 
     #[test]

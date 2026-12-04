@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 
 /// Code, name, index and the member file. Beijing's exchange is left out: Yahoo doesn't carry it.
-pub const MARKETS: [(&str, &str, &str, &str); 8] = [
+pub const MARKETS: [(&str, &str, &str, &str); 10] = [
     (
         "us",
         "US (NYSE, NASDAQ)",
@@ -68,7 +68,26 @@ pub const MARKETS: [(&str, &str, &str, &str); 8] = [
         "Straits Times Index",
         include_str!("index_members/sg.txt"),
     ),
+    // Not exchanges: curated lists screened without a traded-value rule (0.18).
+    (
+        "fx",
+        "Currencies",
+        "pairs tradable in India, then world majors",
+        include_str!("index_members/fx.txt"),
+    ),
+    (
+        "cmd",
+        "Metals & energy",
+        "gold, silver, metals, oil and gas futures",
+        include_str!("index_members/commodities.txt"),
+    ),
 ];
+
+/// The curated boards of currencies and futures: no traded-value rule, no rupee rate needed, and
+/// the list keeps its own order (the pairs tradable in India first).
+pub fn is_curated(code: &str) -> bool {
+    matches!(code, "fx" | "cmd")
+}
 
 /// History asked for: five years, so the screen's 500-day minimum is met everywhere.
 const RANGE: &str = "5y";
@@ -131,7 +150,12 @@ fn save(state: &AppState) {
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         loop {
-            for (code, _, _, file) in MARKETS {
+            // The curated lists first: twenty symbols, against hundreds for an exchange.
+            let order = MARKETS
+                .iter()
+                .filter(|m| is_curated(m.0))
+                .chain(MARKETS.iter().filter(|m| !is_curated(m.0)));
+            for &(code, _, _, file) in order {
                 let fresh = state
                     .markets
                     .read()
@@ -155,6 +179,12 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
     // never all in memory at once. The rupee rate is fetched once the currency is known.
     for (symbol, name) in members {
         match state.yahoo.chart_uncached(symbol, RANGE).await {
+            Ok(c) if c.bars.len() > 1 && is_curated(code) => {
+                // The list's own name ("USD/INR", "Gold"), not Yahoo's ("GOLD DEC 26").
+                board.names.insert(symbol.to_string(), name.to_string());
+                board.as_of = board.as_of.max(c.bars.last().map(|b| b.date));
+                board.items.push(screen_market_chart(symbol, &c));
+            }
             Ok(c) if c.bars.len() > 1 => {
                 board.names.insert(
                     symbol.to_string(),
@@ -176,9 +206,11 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
         }
         tokio::time::sleep(pace).await;
     }
-    board
-        .items
-        .sort_by(|a, b| b.median_value.total_cmp(&a.median_value));
+    if !is_curated(code) {
+        board
+            .items
+            .sort_by(|a, b| b.median_value.total_cmp(&a.median_value));
+    }
     board.refreshed = Some(Utc::now());
     tracing::info!(
         code,
@@ -214,6 +246,24 @@ fn screen_chart(symbol: &str, c: &gm_integrations::yahoo::ChartData, inr_rate: f
         &returns,
         &values,
         c.bars.last().map_or(0.0, |b| b.close),
+    )
+}
+
+/// A currency pair or a futures contract: its returns (no split or bad-print filter beyond the
+/// parser's), screened without a traded-value rule, with how a resident can hold it.
+fn screen_market_chart(symbol: &str, c: &gm_integrations::yahoo::ChartData) -> Screened {
+    let returns: Vec<f64> = c
+        .bars
+        .windows(2)
+        .map(|w| (w[1].adjusted_close() / w[0].adjusted_close()).ln())
+        .filter(|r| r.is_finite())
+        .collect();
+    let class = gm_domain::asset::classify(symbol, c.meta.instrument_type.as_deref(), None);
+    gm_domain::analysis::screen::screen_market(
+        symbol,
+        &returns,
+        c.bars.last().map_or(0.0, |b| b.close),
+        gm_domain::asset::route(symbol, class).as_deref(),
     )
 }
 
@@ -272,11 +322,19 @@ mod tests {
             ("hk", &[".HK"][..]),
             ("cn", &[".SS", ".SZ"][..]),
             ("sg", &[".SI"][..]),
+            ("fx", &["=X", ".NYB"][..]),
+            ("cmd", &["=F"][..]),
         ]);
         for (code, _, index, file) in MARKETS {
             let m = members(file);
-            assert!(m.len() >= 30, "{code} ({index}): only {}", m.len());
-            assert!(source(file).contains("wikipedia.org"), "{code}: no source");
+            // Curated lists are short and cite their own source (RBI, NSE, Yahoo).
+            if is_curated(code) {
+                assert!(m.len() >= 7, "{code}: only {}", m.len());
+                assert!(!source(file).is_empty(), "{code}: no source");
+            } else {
+                assert!(m.len() >= 30, "{code} ({index}): only {}", m.len());
+                assert!(source(file).contains("wikipedia.org"), "{code}: no source");
+            }
             for (sym, name) in &m {
                 let ok = suffixes[code].iter().any(|s| match *s {
                     "" => !sym.contains('.'),
