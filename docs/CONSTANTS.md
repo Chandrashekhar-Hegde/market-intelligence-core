@@ -169,6 +169,14 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `SQRT_T_HORIZONS` | 5, 21, 63 days | Convention | A week, a month and a quarter, the app's own periods |
 | `BROWNIAN_ALPHA` | 5% | Convention | Significance of the Brownian check's yes/no answers, as the tests it reads |
 
+## Fat tails (`tails.rs`, 0.19)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `THRESHOLD_Q` | 95% | Convention | Losses beyond the worst 5% of days are treated as extreme. McNeil & Frey 2000 [R55] use about the worst 10% of a 1,000-day window; 5% of ten years keeps about 125 points |
+| `WINDOW` (tails) | 500 days | Convention | History behind each walk-forward 99% limit, as the validation's warm-up |
+| `REFIT` | 21 days | Numerical | The extreme value fit is renewed monthly in the backtest |
+| `MIN_TAIL` | 50 points | Literature | Clauset, Shalizi & Newman 2009 [R51]: fewer points above x_min give unreliable exponents |
+
 ## Asset classes and costs (`asset.rs`, 0.18)
 Charges from a discount broker's published schedule (zerodha.com/charges, read 3 Dec 2026). Each
 round trip is buy plus sell; GST is 18% on brokerage, exchange and SEBI fees.

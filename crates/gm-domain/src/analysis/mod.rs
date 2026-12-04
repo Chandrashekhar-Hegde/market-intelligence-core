@@ -27,6 +27,7 @@ pub mod setup;
 pub mod signals;
 pub mod sizing;
 pub mod stochastic_models;
+pub mod tails;
 pub mod track_record;
 pub mod validation;
 pub mod volatility;
@@ -119,6 +120,9 @@ pub struct AnalysisReport {
     /// saved before it still read.
     #[serde(default)]
     pub diffusion: Option<diffusion::Diffusion>,
+    /// Power-law tail, extreme value theory and its 99% backtest (0.19, `tails.rs`).
+    #[serde(default)]
+    pub tails: Option<tails::Tails>,
     /// Plain-language conclusions, each tied to a number above.
     pub findings: Vec<String>,
 }
@@ -202,8 +206,10 @@ pub fn analyze(input: &AnalysisInput) -> Result<AnalysisReport, AnalysisError> {
         lead_model: lead_model.into(),
         lead_reason: lead_reason.into(),
         diffusion: None,
+        tails: None,
         findings: Vec::new(),
     };
+    report.tails = Some(tails::tails(&returns));
     report.diffusion = Some(diffusion::diffusion(
         &returns,
         &report.predictability,

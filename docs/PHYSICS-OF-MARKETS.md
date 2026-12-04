@@ -71,9 +71,45 @@ The plan is in [plans/phase-0.19.md](plans/phase-0.19.md). Topics are added as t
      at a week, 86% at a month and 83% at a quarter. The app's ranges replay real stretches of
      days instead of scaling one day by √t, which keeps the storms together.
 
-## 3. Fat tails
-To come (#264): power-law tails (Clauset-Shalizi-Newman), extreme value theory, and the
-"inverse cubic law" on NSE.
+## 3. Fat tails: how wild the extremes are
+1. **The physical idea.** Many systems have no typical size for their biggest events:
+   earthquakes, avalanches, city sizes. Their frequencies follow a power law. Prices too:
+   Mandelbrot found cotton prices far wilder than a bell curve, and Gopikrishnan, Stanley and
+   colleagues found the "inverse cubic law" in US shares (the chance of a move bigger than x falls
+   like x^(−3)).
+2. **What we did.** `analysis/tails.rs` (#264):
+   - the power-law tail of the losses;
+   - extreme value theory's 1-in-100 and 1-in-1,000-day losses;
+   - a walk-forward check of the 1-in-100 limit, which is in "Is the maths real?".
+   - Each instrument's numbers show the worst days in plain percentages.
+   - Checked against the `powerlaw` package and scipy's generalised Pareto fit on three real
+     series, and on simulated power laws, GPD samples, Student-t and bell-curve days.
+3. **The maths.**
+   - **Power law:** above x_min, P(loss > x) ∝ x^(−ζ). The exponent comes from maximum likelihood,
+     ζ = n / Σ ln(x/x_min), and x_min where the fitted tail is closest to the data
+     (Kolmogorov-Smirnov).
+   - **Extreme value theory (Pickands-Balkema-de Haan):** beyond a high threshold u, losses follow
+     a generalised Pareto distribution. Then
+     - the p-quantile is VaR = u + β/ξ·((n/N_u·(1−p))^(−ξ) − 1);
+     - the average beyond it is ES = (VaR + β − ξu)/(1 − ξ);
+     - ξ > 0 means a power-law tail with ζ = 1/ξ.
+   - **The backtest:** each day's 99% limit is set from the two years before it, then Kupiec
+     (right rate) and Christoffersen (no bunching) are applied, as for the app's other limits.
+4. **Who.** Pareto (incomes), Mandelbrot (1963), Gopikrishnan, Plerou, Amaral, Meyer & Stanley
+   (1998–99), Clauset, Shalizi & Newman (2009), Pickands (1975), Balkema & de Haan (1974), McNeil
+   & Frey (2000).
+5. **References.** [R46] Mandelbrot; [R51] Clauset, Shalizi & Newman; [R52] Gopikrishnan et al.;
+   [R53] Pickands; [R54] Balkema & de Haan; [R55] McNeil & Frey.
+6. **Result on NSE** (1,185 liquid shares, 2015–2026).
+   - **The inverse cubic law holds on NSE too.** Each share's tail exponent has a median of 2.9
+     (10th to 90th percentile 2.3 to 3.7). Pooled in units of each share's own swing, ζ = 3.19
+     beyond 3.3 swings.
+   - **In plain words:** a fall twice as big is about eight times rarer, not hundreds of times
+     rarer as a bell curve says. That is why crashes keep "surprising" bell-curve models.
+   - **But the formula for the extreme doesn't beat the past's own record.** Set each day from the
+     two years before, the 1-in-100-day limit from extreme value theory passed its backtest for
+     55% of shares, and replaying the past for 59%. So the app keeps the past's own worst days for
+     its limits and shows extreme value theory as a measurement only.
 
 ## 4. Random matrices
 To come (#265): which correlations between NSE shares are real (Marchenko-Pastur).

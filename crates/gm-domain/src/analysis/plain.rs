@@ -733,6 +733,27 @@ pub fn scoreboard(
             verdict: Verdict::TooLittleData,
         }),
     }
+    // Extreme value theory's 1-in-100-day loss, checked like the other loss limits (0.19).
+    let claim = "Its 1-in-100-day loss limit holds (extreme value theory).";
+    match report.tails.as_ref().and_then(|t| t.backtest_evt.as_ref().zip(t.backtest_hist.as_ref())) {
+        Some((evt, hist)) => out.push(Claim {
+            claim: claim.into(),
+            result: format!(
+                "Set each day from the two years before it, the limit was passed on {} days ({} of days; 1% is the aim){}. Simply replaying the past was passed on {} days ({}).",
+                evt.exceptions,
+                pct_of(evt.rate),
+                if evt.pass { ", and not in bunches" } else { ": too often, or in bunches" },
+                hist.exceptions,
+                pct_of(hist.rate)
+            ),
+            verdict: if evt.pass { Verdict::Real } else { Verdict::NotReal },
+        }),
+        None => out.push(Claim {
+            claim: claim.into(),
+            result: "Too little history to check on past days.".into(),
+            verdict: Verdict::TooLittleData,
+        }),
+    }
     out
 }
 

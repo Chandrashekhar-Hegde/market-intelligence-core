@@ -1462,3 +1462,24 @@ dropped.
   | H of moves, p10/p50/p90 | 0.46 / 0.50 / 0.56 |
   | H of size, p10/p50/p90 | 0.60 / 0.66 / 0.73 |
   | √t ranges held, 1 week / 1 month / 1 quarter | 88% / 86% / 83% (aimed 90%) |
+
+### Fat tails (`tails.rs`, #264)
+- **Power-law tail of the losses** (Clauset, Shalizi & Newman 2009).
+  - ζ = n / Σ ln(x/x_min), by maximum likelihood.
+  - x_min is the data value minimising the KS distance between the empirical i/n and the fitted
+    CDF, keeping at least 50 points.
+  - At a given x_min, matches the `powerlaw` package to 1e-6 on AAPL, the S&P 500 and NIFTY. Its
+    own x_min search isn't used as a reference: its optimiser stalls at α = 3.0 for some x_min,
+    where the closed form gives 3.6.
+- **Generalised Pareto** on losses beyond the 95% point of all days' losses, by maximum likelihood
+  (Nelder-Mead on ξ and ln β).
+  - Agrees with scipy's `genpareto.fit(floc=0)` to 1e-3.
+  - Gives VaR and ES at 99% and 99.9% (McNeil & Frey 2000).
+- **Backtest:** each day's 99% limit comes from the 500 days before it, refitted every 21 days,
+  against replaying the window's 99th percentile loss. Then Kupiec and Christoffersen.
+- **NSE, 1,185 liquid shares (run 4 Dec 2026):**
+  - ζ, 10th / 50th / 90th percentile: 2.3 / 2.9 / 3.7.
+  - Pooled losses in units of each share's own standard deviation (x_min searched among the
+    largest 20,000): ζ = 3.19 above 3.3, on 9,408 points.
+  - The 99% limit passed for 55% of shares with EVT and 59% with replaying the past. EVT doesn't
+    earn a place in the limits.
