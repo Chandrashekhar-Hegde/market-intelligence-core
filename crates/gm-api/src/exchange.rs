@@ -188,7 +188,12 @@ impl Store {
                     .filter(|r| r.abs() < std::f64::consts::LN_2)
                     .collect();
                 let values: Vec<f64> = p.iter().map(|x| x.3 as f64).collect();
-                screen(sym, &returns, &values, p.last().map_or(0.0, |x| x.1 as f64))
+                let mut s = screen(sym, &returns, &values, p.last().map_or(0.0, |x| x.1 as f64));
+                // Once a day, so Explore can list the Buy-now leans without working them out
+                // on every request.
+                s.lean =
+                    gm_domain::analysis::lean::lean(&closes_of(p), None, None).map(|l| l.action);
+                s
             })
             .collect();
         out.sort_by(|a, b| b.median_value.total_cmp(&a.median_value));
@@ -358,9 +363,12 @@ pub fn spawn(state: AppState) {
 }
 
 fn refresh(state: &AppState) {
+    state.exchange.write().expect("exchange lock").0.tidy();
+    // Screening works out every listing's lean (seconds on the whole exchange), so it runs
+    // under the read lock and readers keep the previous screen until it is done.
+    let screened = state.exchange.read().expect("exchange lock").0.screen();
     let mut guard = state.exchange.write().expect("exchange lock");
-    guard.0.tidy();
-    guard.1 = guard.0.screen();
+    guard.1 = screened;
     save(state, &guard.0);
 }
 
@@ -817,6 +825,10 @@ pub async fn universe(
         .filter(|s| match view {
             "avoid" => s.verdict == Verdict::Avoid,
             "all" => true,
+            "buy_now" => {
+                s.verdict == Verdict::Consider
+                    && s.lean == Some(gm_domain::analysis::lean::Action::BuyNow)
+            }
             _ => s.verdict == Verdict::Consider,
         })
         .filter(|s| match kind {
@@ -853,6 +865,16 @@ pub async fn universe(
     }))
 }
 
+/// Split-adjusted closes: walked back from the last close through the stored returns.
+fn closes_of(pts: &[Point]) -> Vec<f64> {
+    let last = pts.last().map_or(f64::NAN, |p| f64::from(p.1));
+    let mut closes = vec![last; pts.len()];
+    for i in (0..pts.len().saturating_sub(1)).rev() {
+        closes[i] = closes[i + 1] / f64::from(pts[i + 1].2).exp();
+    }
+    closes
+}
+
 /// Per listed item (0.20, #276): its lean, a sparkline and how far a ₹10 lakh order moves its
 /// price, from the store's own closes (chained from NSE's split-adjusted returns).
 fn leans_of<'a>(
@@ -864,12 +886,7 @@ fn leans_of<'a>(
         .iter()
         .filter_map(|s| series.get_key_value(&s.symbol))
         .map(|(sym, pts)| {
-            let last = pts.last().map_or(f64::NAN, |p| f64::from(p.1));
-            // Walk back from the last close through the returns.
-            let mut closes = vec![last; pts.len()];
-            for i in (0..pts.len().saturating_sub(1)).rev() {
-                closes[i] = closes[i + 1] / f64::from(pts[i + 1].2).exp();
-            }
+            let closes = closes_of(pts);
             let year = &pts[pts.len().saturating_sub(250)..];
             let r: Vec<f64> = year.iter().map(|p| f64::from(p.2)).collect();
             let m = r.iter().sum::<f64>() / r.len().max(1) as f64;
@@ -1000,6 +1017,36 @@ mod tests {
         let screened = s.screen();
         assert_eq!(screened.len(), 1);
         assert_eq!(screened[0].symbol, "AAA");
+    }
+
+    #[test]
+    fn the_screen_carries_each_listing_s_lean() {
+        // Two years of a wavy rise: enough days for a lean.
+        let mut close = 100.0_f32;
+        let pts: Vec<Point> = (0..KEEP_DAYS as u32)
+            .map(|t| {
+                let r = 0.002 + 0.01 * (t as f32 * 1.7).sin();
+                close *= r.exp();
+                Point(t, close, r, 1e9)
+            })
+            .collect();
+        let s = Store {
+            days: vec![NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(); KEEP_DAYS],
+            series: HashMap::from([("UP".to_string(), pts.clone())]),
+            ..Store::default()
+        };
+        let screened = s.screen();
+        let want = gm_domain::analysis::lean::lean(&closes_of(&pts), None, None).map(|l| l.action);
+        assert!(want.is_some());
+        assert_eq!(screened[0].lean, want);
+        // The closes walked back from the last one match the stored ones.
+        let c = closes_of(&pts);
+        assert!(
+            (c[0] / f64::from(pts[0].1) - 1.0).abs() < 1e-4,
+            "{} vs {}",
+            c[0],
+            pts[0].1
+        );
     }
 
     #[test]

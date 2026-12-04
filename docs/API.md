@@ -407,7 +407,9 @@ the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mea
 
 `/api/v1/universe` for NSE and BSE also returns `leans` (0.20, #276): per listed symbol
 `{action, headline, spark, impact_10l}`. `impact_10l` is how far a ₹10 lakh order moves the
-price (square-root law). The lean is null under a year of the store's days.
+price (square-root law). The lean is null under a year of the store's days. Each NSE/BSE item
+also carries `lean` (the action alone), worked out once a day when the store is screened, and
+`view=buy_now` lists the shares fit to consider whose lean is Buy now.
 
 `GET /api/v1/universe?market=fx|cmd` (0.18, #259): two curated markets beside the exchanges.
 - `fx`, "Currencies": the 7 pairs a resident may trade on Indian exchanges, then AUD/USD,

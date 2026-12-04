@@ -528,6 +528,15 @@ pub struct Listing {
     pub reasons: Vec<String>,
 }
 
+/// A listed row's lean, sparkline and the move a ₹10 lakh order makes (0.20).
+#[derive(Clone, Default, Deserialize)]
+pub struct RowLean {
+    pub action: Option<gm_domain::analysis::lean::Action>,
+    #[serde(default)]
+    pub spark: Vec<f64>,
+    pub impact_10l: Option<f64>,
+}
+
 /// One exchange on offer in Explore.
 #[derive(Clone, Deserialize)]
 pub struct MarketChoice {
@@ -556,6 +565,9 @@ pub struct Universe {
     #[serde(default)]
     pub note: Option<String>,
     pub items: Vec<Listing>,
+    /// By symbol, for the rows sent (NSE and BSE only).
+    #[serde(default)]
+    pub leans: std::collections::HashMap<String, RowLean>,
 }
 
 /// One symbol's latest streamed trade.

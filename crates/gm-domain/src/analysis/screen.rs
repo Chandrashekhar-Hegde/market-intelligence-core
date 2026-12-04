@@ -50,6 +50,9 @@ pub struct Screened {
     pub momentum_12_1: Option<f64>,
     pub verdict: Verdict,
     pub reasons: Vec<String>,
+    /// Buy now, Wait or Avoid (0.20), filled in where the closes are at hand (NSE's store).
+    #[serde(default)]
+    pub lean: Option<super::lean::Action>,
 }
 
 /// The whole-exchange research (scripts/research/universe_study.py, 2018–Nov 2026, 106 months,
@@ -182,6 +185,7 @@ fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close
         last_close,
         verdict,
         reasons,
+        lean: None,
     }
 }
 
