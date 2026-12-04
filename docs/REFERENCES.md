@@ -72,6 +72,11 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R64 | Jaynes, E. T. (1957). Information theory and statistical mechanics. *Physical Review* 106(4), 620–630. | doi:10.1103/PhysRev.106.620 |
 | R65 | Vasicek, O. (1976). A test for normality based on sample entropy. *Journal of the Royal Statistical Society B* 38(1), 54–59. | doi:10.1111/j.2517-6161.1976.tb01566.x |
 | R66 | Lillo, F. & Mantegna, R. N. (2000). Variety and volatility in financial markets. *Physical Review E* 62(5), 6126–6134. | doi:10.1103/PhysRevE.62.6126 |
+| R67 | Utsu, T., Ogata, Y. & Matsu'ura, R. S. (1995). The centenary of the Omori formula for a decay law of aftershock activity. *Journal of Physics of the Earth* 43(1), 1–33. | doi:10.4294/jpe1952.43.1 |
+| R68 | Lillo, F. & Mantegna, R. N. (2003). Power-law relaxation in a complex system: Omori law after a financial market crash. *Physical Review E* 68(1), 016119. | doi:10.1103/PhysRevE.68.016119 |
+| R69 | Petersen, A. M., Wang, F., Havlin, S. & Stanley, H. E. (2010). Market dynamics immediately before and after financial shocks: quantifying the Omori, productivity, and Bath laws. *Physical Review E* 82(3), 036114. | doi:10.1103/PhysRevE.82.036114 |
+| R70 | Johansen, A., Ledoit, O. & Sornette, D. (2000). Crashes as critical points. *International Journal of Theoretical and Applied Finance* 3(2), 219–255. | doi:10.1142/S0219024900000115 |
+| R71 | Feigenbaum, J. A. (2001). A statistical analysis of log-periodic precursors to financial crashes. *Quantitative Finance* 1(3), 346–360. | doi:10.1088/1469-7688/1/3/306 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

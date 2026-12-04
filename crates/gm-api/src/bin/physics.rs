@@ -184,6 +184,7 @@ fn main() -> anyhow::Result<()> {
         "random_matrices": rmt_study(&series),
         "mechanics": mechanics(&mech),
         "temperature": temperature(&series, &liquid),
+        "aftershocks": aftershocks(&series, &liquid),
         "tails": {
             "zeta_p10_p50_p90": zetas,
             "pooled": pooled_fit,
@@ -267,6 +268,24 @@ fn main() -> anyhow::Result<()> {
             .as_f64()
             .map_or("–".into(), |x| format!("{:+.0}%", x * 100.0)),
         te["dm_p"].as_f64().unwrap_or(f64::NAN),
+    );
+    let af = &out["aftershocks"];
+    let md = format!(
+        "{md}\n**Aftershocks:** after {} big falls in {} liquid shares, moves stay larger than usual for weeks. Fitted on the earlier falls and judged on the later ones, the excess decays like t^-{:.2} (Omori); the power law's error is {:.2} against {:.2} for exponential fading (GARCH's shape) on the log scale, {:.3} against {:.3} on the plain scale, so {}.\n",
+        af["falls"],
+        af["shares"],
+        af["p"].as_f64().unwrap_or(f64::NAN),
+        af["sse_power"].as_f64().unwrap_or(f64::NAN),
+        af["sse_exp"].as_f64().unwrap_or(f64::NAN),
+        af["sse_power_lin"].as_f64().unwrap_or(f64::NAN),
+        af["sse_exp_lin"].as_f64().unwrap_or(f64::NAN),
+        if af["power_wins"].as_bool().unwrap_or(false) {
+            "the power law describes the calming better"
+        } else if af["exp_wins"].as_bool().unwrap_or(false) {
+            "exponential fading describes it better"
+        } else {
+            "neither shape wins on both scales"
+        },
     );
     let rm = &out["random_matrices"];
     let md = format!(
@@ -513,5 +532,61 @@ fn temperature(
         "mse_change": sse_model / sse_base - 1.0,
         "dm_stat": dm.statistic,
         "dm_p": dm.p_value,
+    })
+}
+
+/// Aftershocks (#268): each liquid share's big falls, the excess size of moves on each of the
+/// next days in units of the share's own average |move|, pooled; the earlier half of the falls
+/// fits the Omori and exponential laws, the later half judges them.
+fn aftershocks(
+    series: &HashMap<String, Vec<(NaiveDate, Row)>>,
+    liquid: &[String],
+) -> serde_json::Value {
+    use gm_domain::analysis::aftershock;
+    let mut falls: Vec<(NaiveDate, Vec<f64>)> = Vec::new();
+    for s in liquid {
+        let rows = &series[s];
+        let r: Vec<f64> = rows
+            .iter()
+            .map(|(_, x)| (x.close / x.prev_close).ln())
+            .map(|x| {
+                if x.is_finite() && x.abs() < std::f64::consts::LN_2 {
+                    x
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let base = r.iter().map(|x| x.abs()).sum::<f64>() / r.len().max(1) as f64;
+        if base <= 0.0 {
+            continue;
+        }
+        for i in aftershock::shocks(&r) {
+            let e = aftershock::excess_profile(&r, &[i]);
+            falls.push((rows[i].0, e.iter().map(|x| x / base).collect()));
+        }
+    }
+    falls.sort_by_key(|f| f.0);
+    let avg = |part: &[(NaiveDate, Vec<f64>)]| -> Vec<f64> {
+        (0..aftershock::HORIZON)
+            .map(|t| part.iter().map(|f| f.1[t]).sum::<f64>() / part.len().max(1) as f64)
+            .collect()
+    };
+    let (early, late) = falls.split_at(falls.len() / 2);
+    let d = aftershock::decay(&avg(early), &avg(late));
+    serde_json::json!({
+        "shares": liquid.len(),
+        "falls": falls.len(),
+        "split": late.first().map(|f| f.0.to_string()),
+        "profile_early": avg(early),
+        "profile_late": avg(late),
+        "p": d.as_ref().map(|d| d.p),
+        "lambda": d.as_ref().map(|d| d.lambda),
+        "sse_power": d.as_ref().map(|d| d.sse_power),
+        "sse_exp": d.as_ref().map(|d| d.sse_exp),
+        "sse_power_lin": d.as_ref().map(|d| d.sse_power_lin),
+        "sse_exp_lin": d.as_ref().map(|d| d.sse_exp_lin),
+        "power_wins": d.as_ref().map(|d| d.power_wins()),
+        "exp_wins": d.as_ref().map(|d| d.exp_wins()),
     })
 }

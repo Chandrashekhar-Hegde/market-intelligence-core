@@ -91,6 +91,18 @@ const SECTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "Markets as a physical system",
+        &[
+            "Physicists have studied prices since 1900. The app tests seven of their ideas on NSE's own data (1,185 shares traded every day since 2015) and keeps only what holds up on data it hadn't seen.",
+            "A price is not a pure random walk. The direction of tomorrow's move is close to a coin toss, but calm and stormy spells come in runs, and big moves are far more common than a bell curve allows: a 1-in-100-day fall is about three times the typical day.",
+            "Ranges widen with time roughly as a random walk's do (with the square root of time). The app's ranges for a week, a month and a quarter held about 83–88% of the time against a 90% aim, so read them as a little too narrow.",
+            "Most of what looks like shares moving together is chance: of the 200 most traded, only 9 patterns are real, and the whole market explains about 28% of their swings. Ignoring the chance part nearly halved the swings of a portfolio built to be safe.",
+            "Buying moves the price against you, growing with the square root of the order: about 0.08% for ₹1 lakh of a typical liquid share and 0.8% for ₹1 crore. Plan's orders and the 5-Star card say so for each order.",
+            "After a big fall, moves stay larger than usual for weeks. Whether that calming follows a physicist's power law or fades the way the app's volatility model assumes couldn't be told apart, so the model is unchanged.",
+            "What physics can't do: markets have no fixed laws. People learn, and a pattern that is traded on tends to fade. Crash-prediction formulas from physics have not worked on data they hadn't seen, and none is used here.",
+        ],
+    ),
+    (
         "Limits to keep in mind",
         &[
             "Past behaviour describes risk; it doesn't promise returns.",

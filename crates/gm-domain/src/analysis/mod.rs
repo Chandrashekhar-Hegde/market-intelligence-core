@@ -2,6 +2,7 @@
 //! network, the clock, or unseeded randomness. Works on any price series (stock, index, ETF,
 //! crypto, FX, any exchange). A benchmark is optional and only adds the exposure section.
 
+pub mod aftershock;
 pub mod close_range;
 pub mod company;
 pub mod diffusion;

@@ -645,3 +645,6 @@ The owner: "The compare feature is broken."
 - **4 Dec: statistical mechanics (#267).** Each instrument shows the order and the shape of its
   moves as entropies. NSE's market "temperature" averages 2.44% a day, with 65% of shares moving
   with the market, but it doesn't help forecast the next month, so it isn't used.
+- **4 Dec: aftershocks and the synthesis (#268).** After big falls NSE's moves stay larger for
+  weeks, but Omori's power law and GARCH's fading fit equally well out of sample, so GARCH stays.
+  This finishes 0.19: physics explains the shape of NSE's risk, not its direction.
