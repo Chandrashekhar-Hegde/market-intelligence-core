@@ -74,6 +74,8 @@ pub const DOT: Pixels = px(10.);
 pub const OUTLINE_W: Pixels = px(2.);
 /// A stat tile's least width, so a row of them wraps evenly.
 pub const TILE_W: Pixels = px(200.);
+/// A holding's card on Today.
+pub const CARD_W: Pixels = px(300.);
 
 // Inputs.
 pub const INPUT_S: Pixels = px(130.);

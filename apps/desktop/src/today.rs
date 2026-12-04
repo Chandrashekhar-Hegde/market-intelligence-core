@@ -5,7 +5,7 @@ use gpui_kit::{
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
 };
 
-use gm_domain::analysis::plain::Action;
+use gm_domain::analysis::{lean::Action as LeanAction, plain::Action};
 
 use crate::{api, fmt};
 
@@ -14,6 +14,8 @@ pub struct Open(pub String);
 pub struct TodayView {
     items: Option<Result<Vec<api::TodayItem>, String>>,
     brief: Option<Result<api::Brief, String>>,
+    /// The whole brief, or its first lines.
+    brief_open: bool,
     /// Set while the screen shows the last copy from disk: its time.
     stale: Option<String>,
     _tasks: [Task<()>; 2],
@@ -29,15 +31,6 @@ const RELOAD_POLLS: usize = 150;
 const LIVE_BATCH: usize = 50;
 
 impl EventEmitter<Open> for TodayView {}
-
-const GROUPS: [&str; 6] = [
-    "India index",
-    "NIFTY 50",
-    "Gold, silver, rupee",
-    "US from India",
-    "AI",
-    "Your watchlist",
-];
 
 impl TodayView {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -59,6 +52,7 @@ impl TodayView {
         Self {
             items: cached_items.map(|(i, _)| Ok(i)),
             brief: cached_brief.map(|(b, _)| Ok(b)),
+            brief_open: false,
             stale,
             _tasks: [task, brief],
             _reload: None,
@@ -191,7 +185,13 @@ impl TodayView {
                 if let Some(note) = &b.note {
                     card = card.child(div().text_xs().text_color(muted).child(note.clone()));
                 }
-                card.children(b.sections.iter().map(|s| {
+                let open = self.brief_open;
+                let (sections, lines) = if open {
+                    (usize::MAX, usize::MAX)
+                } else {
+                    (3, 1)
+                };
+                card.children(b.sections.iter().take(sections).map(|s| {
                     v_flex()
                         .mt_1()
                         .child(
@@ -202,9 +202,27 @@ impl TodayView {
                         .children(
                             s.bullets
                                 .iter()
+                                .take(lines)
                                 .map(|b| div().text_sm().child(format!("• {b}"))),
                         )
                 }))
+                .child(
+                    div()
+                        .id("brief-more")
+                        .mt_1()
+                        .text_sm()
+                        .text_color(crate::tokens::ink(cx.theme().blue, cx))
+                        .cursor_pointer()
+                        .child(if open {
+                            "Show less"
+                        } else {
+                            "Read the full brief"
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.brief_open = !this.brief_open;
+                            cx.notify();
+                        })),
+                )
             }
         }
     }
@@ -213,12 +231,10 @@ impl TodayView {
 impl Render for TodayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let border = cx.theme().border;
-        let hover = cx.theme().list_hover;
         let header = v_flex()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Today"))
             .child(div().text_sm().text_color(muted).child(
-                "One action for each holding, from what has been tested on its own past. Click a row for the full answer.",
+                "Should you buy now? Each holding's lean from its own past, with how often days like today rose. Click a card for the full answer.",
             ));
         let items = match &self.items {
             None => {
@@ -240,109 +256,130 @@ impl Render for TodayView {
             crate::ready(window, cx, "today");
         }
         let ok: Vec<&api::TodayItem> = items.iter().filter(|i| i.error.is_none()).collect();
-        let pick = |wanted: &[Action]| {
-            ok.iter()
-                .copied()
-                .filter(|i| i.action.is_some_and(|a| wanted.contains(&a)))
-                .collect::<Vec<_>>()
+        let index_only = ok
+            .iter()
+            .filter(|i| i.action == Some(Action::IndexInstead))
+            .count();
+        // Proven calls first, then the leans: buy now, wait, avoid.
+        let group_of = |i: &api::TodayItem| match &i.lean {
+            Some(l) if l.proven => 0,
+            Some(l) => match l.action {
+                LeanAction::BuyNow => 1,
+                LeanAction::Wait => 2,
+                LeanAction::Avoid => 3,
+            },
+            None => 4,
         };
-        let index_only = pick(&[Action::IndexInstead]);
-        let mut act = pick(&[Action::Buy, Action::Sell, Action::Trim]);
-        // Tested calls first, then the jumpiest holdings (the biggest trims).
-        act.sort_by(|a, b| {
-            (a.action == Some(Action::Trim))
-                .cmp(&(b.action == Some(Action::Trim)))
-                .then(
-                    b.vol_ratio
-                        .unwrap_or(0.0)
-                        .total_cmp(&a.vol_ratio.unwrap_or(0.0)),
-                )
-        });
-        let mut sections: Vec<(String, Vec<&api::TodayItem>)> = vec![
-            ("Act today: tested calls and holdings to trim".into(), act),
-            ("New money for 3+ years".into(), pick(&[Action::Sip])),
+        let titles = [
+            "Proven calls",
+            "Leaning buy now: going up, calm, no bad news",
+            "Wait: the signs disagree or it is swinging hard",
+            "Avoid for now: going down",
+            "Too little history for a lean",
         ];
-        sections.retain(|(_, rows)| !rows.is_empty());
         let mut list = v_flex().child(header).child(self.brief_card(cx));
-        if !index_only.is_empty() {
+        if index_only > 0 {
             list = list.child(div().mt_4().p_3().rounded_md().bg(cx.theme().muted).child(format!(
-                "{} single stocks are calm and say the same thing. For new money, their market's index fund (NIFTY 50 or S&P 500) is expected to grow as much with less risk. If you own them, keep them.",
-                index_only.len()
+                "{index_only} single stocks are calm and say the same thing as their market. For new money for 3+ years, their market's index fund (NIFTY 50 or S&P 500) is expected to grow as much with less risk. If you own them, keep them."
             )));
         }
-        for group in GROUPS {
-            let rows: Vec<_> = ok
-                .iter()
-                .copied()
-                .filter(|i| i.group == group && i.action != Some(Action::IndexInstead))
-                .collect();
-            sections.push((format!("Everything else: {group}"), rows));
-        }
-        for (k, (title, rows)) in sections.into_iter().enumerate() {
+        for (k, title) in titles.iter().enumerate() {
+            let rows: Vec<&api::TodayItem> =
+                ok.iter().copied().filter(|i| group_of(i) == k).collect();
             if rows.is_empty() {
                 continue;
             }
-            list = list.child(
-                div()
-                    .mt_6()
-                    .mb_1()
-                    .font_weight(FontWeight::BOLD)
-                    .child(title),
-            );
-            for item in rows {
-                let symbol = item.symbol.clone();
-                let id = SharedString::from(format!("row-{k}-{symbol}"));
-                let price = item.last_price.map(fmt::price).unwrap_or_default();
-                let change = item
-                    .change_pct
-                    .map(|c| fmt::pct(c / 100.0))
-                    .unwrap_or_default();
-                let mut row = h_flex()
-                    .id(id)
-                    .gap_3()
-                    .py_1p5()
-                    .px_2()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(border)
-                    .hover(move |s| s.bg(hover))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(symbol.clone()))))
-                    .child(
-                        div()
-                            .w(crate::tokens::COL_NAME)
-                            .truncate()
-                            .child(item.name.clone().unwrap_or_else(|| item.symbol.clone())),
-                    )
-                    .child(div().w(crate::tokens::COL_NUM_L).text_right().child(price))
-                    .child(
-                        div()
-                            .w(crate::tokens::COL_NUM_S)
-                            .text_right()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(change),
-                    );
-                if let Some(a) = item.action {
-                    row = row.child(
-                        div()
-                            .w(crate::tokens::COL_NUM)
-                            .child(crate::action_chip(a, cx)),
-                    );
-                }
-                row = row.child(
+            list = list
+                .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_sm()
-                        .truncate()
-                        .child(item.headline.clone().unwrap_or_default()),
-                );
-                list = list.child(row);
-            }
+                        .mt_6()
+                        .mb_2()
+                        .font_weight(FontWeight::BOLD)
+                        .child(format!("{title} ({})", rows.len())),
+                )
+                .child({
+                    let mut grid = h_flex().flex_wrap().gap_3();
+                    for item in rows {
+                        grid = grid.child(holding_card(item, k, cx));
+                    }
+                    grid
+                });
         }
         list
     }
+}
+
+/// One holding on Today: name, sparkline, price, its lean and the one line behind it.
+fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) -> impl IntoElement {
+    let t = cx.theme();
+    let (muted, hover) = (t.muted_foreground, t.list_hover);
+    let symbol = item.symbol.clone();
+    let price = item.last_price.map(fmt::price).unwrap_or_default();
+    let change = item
+        .change_pct
+        .map(|c| fmt::pct(c / 100.0))
+        .unwrap_or_default();
+    let line = item
+        .lean
+        .as_ref()
+        .map(|l| {
+            if l.proven {
+                l.headline.clone()
+            } else {
+                crate::decision::why(l)
+            }
+        })
+        .or(item.headline.clone())
+        .unwrap_or_default();
+    crate::ui::card(cx)
+        .id(SharedString::from(format!("card-{k}-{symbol}")))
+        .w(crate::tokens::CARD_W)
+        .gap_1()
+        .hover(move |s| s.bg(hover))
+        .cursor_pointer()
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(symbol.clone()))))
+        .child(
+            h_flex()
+                .gap_2()
+                .justify_between()
+                .items_center()
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(item.name.clone().unwrap_or_else(|| item.symbol.clone())),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_baseline()
+                                .child(price)
+                                .child(div().text_sm().text_color(muted).child(change)),
+                        ),
+                )
+                .child(crate::ui::sparkline(&item.spark, false, cx)),
+        )
+        .child(
+            h_flex()
+                .mt_1()
+                .gap_2()
+                .items_center()
+                .children(
+                    item.lean
+                        .as_ref()
+                        .map(|l| crate::ui::lean_badge(l.action, l.proven, cx)),
+                )
+                // Only a trim is about today; the 3-year answers are in the note above.
+                .children(
+                    item.action
+                        .filter(|a| *a == Action::Trim)
+                        .map(|a| crate::action_chip(a, cx)),
+                ),
+        )
+        .child(div().text_sm().text_color(muted).child(line))
 }
 
 #[cfg(test)]

@@ -73,6 +73,7 @@ pub struct Record {
     pub any_days: usize,
     /// Which votes the past days matched: "trend, momentum, swings and big fall" or, when that
     /// mix is too rare, "trend and momentum".
+    #[serde(default)]
     pub matched: String,
 }
 

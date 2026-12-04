@@ -376,6 +376,12 @@ pub struct TodayItem {
     pub action: Option<Action>,
     pub headline: Option<String>,
     pub error: Option<String>,
+    /// Buy now, Wait or Avoid, with its record (0.20).
+    #[serde(default)]
+    pub lean: Option<gm_domain::analysis::lean::Lean>,
+    /// The last six weeks of closes.
+    #[serde(default)]
+    pub spark: Vec<f64>,
 }
 
 pub async fn today() -> Result<Vec<TodayItem>, String> {
