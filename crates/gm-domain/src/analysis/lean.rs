@@ -89,19 +89,16 @@ pub struct Lean {
     pub proven: bool,
 }
 
-/// What buying now would look like: the setup's stop and target rules, the book's risk per
-/// trade, and the order's own impact.
+/// The trade on offer for every instrument: buy at today's close, sell if a close breaks the
+/// stop, otherwise sell after `HORIZON` days. On 1,185 NSE shares (`bin/physics`) a target at
+/// three times the risk cut the average Buy-now trade from +1.5% to +0.3% by capping the
+/// winners, so there is none; the stop stays to cap the loss.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Todo {
     /// Today's close: buy near it with a limit order.
     pub buy_near: f64,
     /// The 200-day average or 4% under the price, whichever is closer (`setup::MAX_STOP`).
     pub stop: f64,
-    /// Three times the risk above the price (`setup::PARTIAL_R`).
-    pub target: f64,
-    /// The chance the target comes before the stop, from the last year's drift and swing
-    /// (`sizing::target_first`).
-    pub target_first: f64,
     /// For `capital`: shares, amount and loss at the stop, risking `sizing::RISK_NORMAL`.
     pub capital: f64,
     pub shares: u64,
@@ -109,6 +106,146 @@ pub struct Todo {
     pub loss_at_stop: f64,
     /// How far the order moves the price (square-root law), when traded value is known.
     pub impact: Option<f64>,
+    /// This very trade replayed on the instrument's past days like today (`replay`).
+    #[serde(default)]
+    pub record: Option<TradeRecord>,
+}
+
+/// How a way of trading turned out, after `signals::ROUND_TRIP_COST`, as shares of the price
+/// paid.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Outcomes {
+    /// Share that ended in profit, with its 95% range over separate months.
+    pub profit_share: f64,
+    pub low: f64,
+    pub high: f64,
+    /// Average gain of the winners and average loss of the losers (positive).
+    pub avg_win: f64,
+    pub avg_loss: f64,
+    /// Average result of every trade: what one trade has been worth.
+    pub expected: f64,
+    /// The 95th and 5th percentile results.
+    pub best: f64,
+    pub worst: f64,
+    /// The same on every past day, for comparison.
+    pub any_expected: f64,
+    pub any_profit_share: f64,
+}
+
+/// Buying on past days like today, two ways: holding a month, and selling at the stop.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TradeRecord {
+    /// Which days count, as in `Record::matched`.
+    pub matched: String,
+    pub trades: usize,
+    pub hold: Outcomes,
+    pub with_stop: Outcomes,
+    /// Share of trades sold at the stop.
+    pub stop_share: f64,
+}
+
+/// The setup's stop for a buy at `entry`: the 200-day average when it is below the price and
+/// within `setup::MAX_STOP`, else `MAX_STOP` under the price.
+fn stop_for(entry: f64, avg200: f64) -> f64 {
+    let floor = entry * (1.0 - setup::MAX_STOP);
+    if avg200 < entry {
+        avg200.max(floor)
+    } else {
+        floor
+    }
+}
+
+/// Each day's trade once its month has finished: (net with the stop, sold at the stop, net
+/// holding the month).
+pub fn replay(closes: &[f64]) -> Vec<Option<(f64, bool, f64)>> {
+    let n = closes.len();
+    let mut out = vec![None; n];
+    let mut sma = 0.0;
+    for t in 0..n {
+        sma += closes[t];
+        if t >= TREND_DAYS {
+            sma -= closes[t - TREND_DAYS];
+        }
+        if t + 1 < TREND_DAYS || t + HORIZON >= n {
+            continue;
+        }
+        let entry = closes[t];
+        let stop = stop_for(entry, sma / TREND_DAYS as f64);
+        // Sold at the close that breaks the stop (a gap can go further), else after a month.
+        let (exit, stopped) = closes[t + 1..=t + HORIZON]
+            .iter()
+            .find(|c| **c <= stop)
+            .map_or((closes[t + HORIZON], false), |c| (*c, true));
+        let cost = signals::ROUND_TRIP_COST;
+        out[t] = Some((
+            exit / entry - 1.0 - cost,
+            stopped,
+            closes[t + HORIZON] / entry - 1.0 - cost,
+        ));
+    }
+    out
+}
+
+fn outcomes(nets: &[f64], any: &[f64]) -> Outcomes {
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+    let wins: Vec<f64> = nets.iter().copied().filter(|x| *x > 0.0).collect();
+    let losses: Vec<f64> = nets
+        .iter()
+        .copied()
+        .filter(|x| *x <= 0.0)
+        .map(f64::abs)
+        .collect();
+    let mut sorted = nets.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let q = |p: f64| sorted[(p * (sorted.len() - 1) as f64).round() as usize];
+    let share = wins.len() as f64 / nets.len() as f64;
+    let months = (nets.len() / HORIZON).max(1);
+    let (low, high) = signals::wilson((share * months as f64).round() as usize, months);
+    Outcomes {
+        profit_share: share,
+        low,
+        high,
+        avg_win: mean(&wins),
+        avg_loss: mean(&losses),
+        expected: mean(nets),
+        best: q(0.95),
+        worst: q(0.05),
+        any_expected: mean(any),
+        any_profit_share: any.iter().filter(|x| **x > 0.0).count() as f64 / any.len() as f64,
+    }
+}
+
+fn trade_record(
+    pats: &[Option<Pattern>],
+    trades: &[Option<(f64, bool, f64)>],
+    today: &Pattern,
+) -> Option<TradeRecord> {
+    let pick = |same: &dyn Fn(&Pattern) -> bool| -> Vec<(f64, bool, f64)> {
+        pats.iter()
+            .zip(trades)
+            .filter_map(|(p, x)| p.as_ref().filter(|p| same(p)).and(*x))
+            .collect()
+    };
+    let full = pick(&|p| p == today);
+    let (mine, matched) = if full.len() >= MIN_MONTHS * HORIZON {
+        (full, "trend, momentum, swings and big fall")
+    } else {
+        (pick(&|p| p[..2] == today[..2]), "trend and momentum")
+    };
+    let any = pick(&|_| true);
+    if mine.is_empty() || any.is_empty() {
+        return None;
+    }
+    let col = |v: &[(f64, bool, f64)], stop: bool| -> Vec<f64> {
+        v.iter().map(|x| if stop { x.0 } else { x.2 }).collect()
+    };
+    Some(TradeRecord {
+        matched: matched.into(),
+        trades: mine.len(),
+        hold: outcomes(&col(&mine, false), &col(&any, false)),
+        with_stop: outcomes(&col(&mine, true), &col(&any, true)),
+        stop_share: mine.iter().filter(|x| x.1).count() as f64 / mine.len() as f64,
+    })
 }
 
 /// `daily_value`: the median value traded a day, when known.
@@ -119,13 +256,7 @@ pub fn todo(
     daily_value: Option<f64>,
 ) -> Option<Todo> {
     let entry = *closes.last()?;
-    let floor = entry * (1.0 - setup::MAX_STOP);
-    let stop = if flip_level < entry {
-        flip_level.max(floor)
-    } else {
-        floor
-    };
-    let target = entry + setup::PARTIAL_R * (entry - stop);
+    let stop = stop_for(entry, flip_level);
     let year = &closes[closes.len().saturating_sub(MOMENTUM_DAYS + 1)..];
     let r: Vec<f64> = year.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
     let mu = r.iter().sum::<f64>() / r.len().max(1) as f64;
@@ -137,16 +268,20 @@ pub fn todo(
         stop,
         signals::ROUND_TRIP_COST,
     )?;
+    let pats = patterns(closes);
     Some(Todo {
         buy_near: entry,
         stop,
-        target,
-        target_first: sizing::target_first(entry, stop, target, mu, sigma),
         capital,
         shares: p.shares,
         amount: p.notional,
         loss_at_stop: p.loss_at_stop,
         impact: daily_value.and_then(|v| impact::impact(p.notional, v, sigma)),
+        record: pats
+            .last()
+            .copied()
+            .flatten()
+            .and_then(|today| trade_record(&pats, &replay(closes), &today)),
     })
 }
 
@@ -444,16 +579,13 @@ mod tests {
     }
 
     #[test]
-    fn what_to_do_uses_the_setup_stop_and_a_three_times_target() {
+    fn what_to_do_uses_the_setup_stop_and_sizes_by_risk() {
         let c = vec![100.0; 300];
         // The average is far below: the 4% stop applies; target 100 + 3 × 4 = 112.
         let t = todo(&c, 80.0, 1e6, Some(1e9)).unwrap();
-        assert!((t.stop - 96.0).abs() < 1e-9 && (t.target - 112.0).abs() < 1e-9);
+        assert!((t.stop - 96.0).abs() < 1e-9);
         // ₹10 lakh at 0.6% risk = ₹6,000; each share risks 4 + 0.25 = 4.25: 1,411 shares.
         assert_eq!(t.shares, 1411);
-        // No drift: in log prices, ln(100/96) / ln(112/96) = 0.265.
-        let expect = (100f64 / 96.0).ln() / (112f64 / 96.0).ln();
-        assert!((t.target_first - expect).abs() < 1e-9, "{}", t.target_first);
         // The average just under the price is the stop.
         assert!((todo(&c, 98.0, 1e6, None).unwrap().stop - 98.0).abs() < 1e-9);
     }
@@ -461,5 +593,58 @@ mod tests {
     #[test]
     fn too_short_a_history_gives_no_lean() {
         assert!(lean(&walk(0.001, 3)[..200], None, None).is_none());
+    }
+
+    #[test]
+    fn the_trade_is_replayed_by_hand() {
+        // 200 flat days at 100: the 200-day average is 100, so the stop is the 4% floor, 96.
+        let flat = vec![100.0; TREND_DAYS];
+        let path = |after: &[f64]| {
+            let mut c = flat.clone();
+            c.extend_from_slice(after);
+            c.resize(TREND_DAYS + HORIZON + 1, *after.last().unwrap());
+            replay(&c)[TREND_DAYS - 1].unwrap()
+        };
+        let cost = signals::ROUND_TRIP_COST;
+        // A big rise is kept: no target caps it; out after the month.
+        let (net, stopped, hold) = path(&[105.0, 130.0]);
+        assert!(
+            !stopped && (net - (0.30 - cost)).abs() < 1e-12 && net == hold,
+            "{net}"
+        );
+        // Down through the stop: sold at the close that broke it, before the later rise.
+        let (net, stopped, hold) = path(&[99.0, 95.0, 120.0]);
+        assert!(stopped && (net - (-0.05 - cost)).abs() < 1e-12, "{net}");
+        // Holding the month instead rides the recovery.
+        assert!((hold - (0.20 - cost)).abs() < 1e-12, "{hold}");
+        // The month must have finished: the last days have no trade yet.
+        let c: Vec<f64> = flat.iter().copied().chain([101.0; 5]).collect();
+        assert!(replay(&c).iter().rev().take(HORIZON).all(Option::is_none));
+    }
+
+    #[test]
+    fn the_trade_record_counts_wins_losses_and_the_ratio() {
+        use State::*;
+        let p = Some([For, For, For, Neutral]);
+        let pats = vec![p, p, p, Some([Against, Against, For, Neutral])];
+        // (with the stop, stopped, holding the month)
+        let trades = vec![
+            Some((0.10, false, 0.10)),
+            Some((-0.04, true, 0.02)),
+            Some((0.01, false, 0.01)),
+            Some((-0.02, false, -0.02)),
+        ];
+        let r = trade_record(&pats, &trades, &[For, For, For, Neutral]).unwrap();
+        assert_eq!(r.trades, 3);
+        let s = &r.with_stop;
+        assert!((s.profit_share - 2.0 / 3.0).abs() < 1e-12);
+        assert!((s.avg_win - 0.055).abs() < 1e-12 && (s.avg_loss - 0.04).abs() < 1e-12);
+        assert!((s.expected - 0.07 / 3.0).abs() < 1e-12);
+        assert!((s.any_expected - 0.05 / 4.0).abs() < 1e-12);
+        assert!((s.any_profit_share - 0.5).abs() < 1e-12);
+        assert!((r.stop_share - 1.0 / 3.0).abs() < 1e-12);
+        // Holding: all three in profit, no losers.
+        assert!((r.hold.profit_share - 1.0).abs() < 1e-12 && r.hold.avg_loss == 0.0);
+        assert!((r.hold.expected - 0.13 / 3.0).abs() < 1e-12);
     }
 }

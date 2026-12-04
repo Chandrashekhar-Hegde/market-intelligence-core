@@ -613,14 +613,20 @@ fn aftershocks(
 /// The lean (0.20) on every past day of every liquid share: how often the next month rose more
 /// than the round-trip cost after Buy now, Wait and Avoid days, against any day; overall, before
 /// 2021 and from 2021.
+/// Holding a month from day t, after costs (days before the stop rule has an average).
+fn net_of(closes: &[f64], t: usize) -> f64 {
+    use gm_domain::analysis::{lean, signals::ROUND_TRIP_COST};
+    closes[t + lean::HORIZON] / closes[t] - 1.0 - ROUND_TRIP_COST
+}
+
 fn lean_study(
     series: &HashMap<String, Vec<(NaiveDate, Row)>>,
     liquid: &[String],
 ) -> serde_json::Value {
     use gm_domain::analysis::{lean, signals::ROUND_TRIP_COST};
     let split = NaiveDate::from_ymd_opt(2021, 1, 1).expect("date");
-    // (key, period) -> (days, rose, sum of net returns)
-    let mut acc: HashMap<(&str, &str), (usize, usize, f64)> = HashMap::new();
+    // (key, period) -> (days, rose, sum of net returns, trades in profit, sum of trade results)
+    let mut acc: HashMap<(&str, &str), (usize, usize, f64, usize, f64)> = HashMap::new();
     for s in liquid {
         let rows = &series[s];
         let mut p = 1.0;
@@ -635,8 +641,11 @@ fn lean_study(
             })
             .collect();
         let acts = lean::history(&closes);
+        let trades = lean::replay(&closes);
         for t in 0..closes.len().saturating_sub(lean::HORIZON) {
             let Some(a) = acts[t] else { continue };
+            // The trade the app offers: the stop, else out after a month.
+            let trade = trades[t].map_or(net_of(&closes, t), |x| x.0);
             let net = closes[t + lean::HORIZON] / closes[t] - 1.0 - ROUND_TRIP_COST;
             let key = match a {
                 lean::Action::BuyNow => "buy_now",
@@ -654,6 +663,8 @@ fn lean_study(
                     e.0 += 1;
                     e.1 += usize::from(net > 0.0);
                     e.2 += net;
+                    e.3 += usize::from(trade > 0.0);
+                    e.4 += trade;
                 }
             }
         }
@@ -662,13 +673,15 @@ fn lean_study(
     for per in ["all", "before_2021", "from_2021"] {
         let mut m = serde_json::Map::new();
         for k in ["buy_now", "wait", "avoid", "any_day"] {
-            let (d, r, sum) = acc.get(&(k, per)).copied().unwrap_or_default();
+            let (d, r, sum, won, traded) = acc.get(&(k, per)).copied().unwrap_or_default();
             m.insert(
                 k.into(),
                 serde_json::json!({
                     "days": d,
                     "rose": r as f64 / d.max(1) as f64,
                     "mean_net": sum / d.max(1) as f64,
+                    "trade_profit": won as f64 / d.max(1) as f64,
+                    "trade_mean": traded / d.max(1) as f64,
                 }),
             );
         }

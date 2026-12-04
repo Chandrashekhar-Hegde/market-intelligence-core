@@ -79,9 +79,9 @@ pub fn view(
         l.headline = a.headline.clone();
         l.proven = true;
     }
-    let todo = (l.action == lean::Action::BuyNow)
-        .then(|| lean::todo(&closes, l.flip_level, CAPITAL, daily_value(bars)))
-        .flatten();
+    // Every instrument gets the trade and its replayed record, so a Wait or Avoid shows what
+    // buying anyway has done on days like today.
+    let todo = lean::todo(&closes, l.flip_level, CAPITAL, daily_value(bars));
     let mut v = serde_json::to_value(&l).unwrap_or_default();
     v["todo"] = serde_json::to_value(todo).unwrap_or_default();
     v

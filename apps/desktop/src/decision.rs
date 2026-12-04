@@ -1,7 +1,7 @@
 //! Instrument's first answer (0.20, #278): should I buy it now? The lean with its votes and
 //! record, what to do if buying, and how far the price can travel over time.
 use gm_domain::analysis::{
-    lean::{Action as LeanAction, Lean, State, Todo},
+    lean::{Action as LeanAction, Lean, Outcomes, State, Todo},
     plain::RangeRow,
 };
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -103,48 +103,7 @@ pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
         );
     }
     if let Some(t) = todo {
-        let ccy = i.currency.as_str();
-        let rel = |x: f64| fmt::pct(x / t.buy_near - 1.0);
-        card = card
-            .child(div().mt_2().font_weight(FontWeight::BOLD).child("If you buy"))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(ui::stat_tile(
-                        fmt::price(t.buy_near),
-                        "Buy near today's close, with a limit order",
-                        cx,
-                    ))
-                    .child(ui::stat_tile(
-                        fmt::price(t.stop),
-                        format!("Stop: sell if it falls here ({})", rel(t.stop)),
-                        cx,
-                    ))
-                    .child(ui::stat_tile(
-                        fmt::price(t.target),
-                        format!(
-                            "Target, three times the risk ({}): reached before the stop {} of the time if the last year repeats",
-                            rel(t.target),
-                            chance(t.target_first)
-                        ),
-                        cx,
-                    ))
-                    .child(ui::stat_tile(
-                        format!("{} shares", fmt::count(t.shares as usize)),
-                        format!(
-                            "Out of {}: {} in all; you lose {} if the stop is hit{}",
-                            fmt::money(t.capital, "INR"),
-                            fmt::money(t.amount, ccy),
-                            fmt::money(t.loss_at_stop, ccy),
-                            t.impact.map_or(String::new(), |m| format!(
-                                "; the order itself moves the price about {:.2}%",
-                                m * 100.0
-                            ))
-                        ),
-                        cx,
-                    )),
-            );
+        card = card.child(trade_view(&t, &l, &i.currency, cx));
     }
     let trend_against = l
         .votes
@@ -162,6 +121,122 @@ pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
         _ => None,
     };
     Some(card.children(flip.map(|f| div().text_sm().text_color(muted).child(f))))
+}
+
+/// One way of trading, in rupees on the amount put in: the chance of profit, wins against
+/// losses, the average, and the best and worst 5%.
+fn outcome_column(title: String, o: &Outcomes, amount: f64, ccy: &str, cx: &App) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let rs = |x: f64| {
+        let m = fmt::money((x * amount).abs(), ccy);
+        if x < 0.0 {
+            format!("−{m}")
+        } else {
+            format!("+{m}")
+        }
+    };
+    let ratio = if o.avg_loss > 0.0 {
+        format!(
+            "Wins average {}, losses {}: {:.1} to 1",
+            rs(o.avg_win),
+            rs(-o.avg_loss),
+            o.avg_win / o.avg_loss
+        )
+    } else {
+        format!("Wins average {}; none lost", rs(o.avg_win))
+    };
+    let line = |big: String, small: String| {
+        v_flex()
+            .child(div().font_weight(FontWeight::BOLD).child(big))
+            .child(div().text_sm().text_color(muted).child(small))
+    };
+    v_flex()
+        .flex_1()
+        .min_w(tokens::TILE_W)
+        .p_3()
+        .gap_2()
+        .rounded_md()
+        .bg(cx.theme().background)
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(line(
+            format!("{} made money", chance(o.profit_share)),
+            format!(
+                "between {} and {}, counting separate months; any day: {}",
+                chance(o.low),
+                chance(o.high),
+                chance(o.any_profit_share)
+            ),
+        ))
+        .child(line(
+            ratio,
+            "how big the wins were against the losses".into(),
+        ))
+        .child(line(
+            format!("{} on average", rs(o.expected)),
+            format!("any day: {}", rs(o.any_expected)),
+        ))
+        .child(line(
+            format!("Best 5%: {} or more", rs(o.best)),
+            format!("Worst 5%: {} or worse", rs(o.worst)),
+        ))
+}
+
+/// What buying now would do, from this share's own past days like today: holding a month
+/// against selling at the stop, sized so the stop costs 0.6% of ₹10 lakh.
+fn trade_view(t: &Todo, l: &Lean, ccy: &str, cx: &App) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let head = match l.action {
+        LeanAction::BuyNow => "If you buy",
+        _ => "If you buy anyway",
+    };
+    let mut v = v_flex()
+        .mt_2()
+        .gap_2()
+        .child(div().text_lg().font_weight(FontWeight::BOLD).child(format!(
+            "{head}: {} for {} shares near {}",
+            fmt::money(t.amount, ccy),
+            fmt::count(t.shares as usize),
+            fmt::price(t.buy_near)
+        )))
+        .child(div().text_sm().text_color(muted).child(format!(
+            "Sized so that selling at the stop ({}) loses about {}: 0.6% of {}, the most one trade should cost.{}",
+            fmt::price(t.stop),
+            fmt::money(t.loss_at_stop, ccy),
+            fmt::money(t.capital, "INR"),
+            t.impact.map_or(String::new(), |m| format!(
+                " The order itself moves the price about {:.2}%.",
+                m * 100.0
+            ))
+        )));
+    let Some(r) = &t.record else { return v };
+    v = v
+        .child(div().text_sm().text_color(muted).child(format!(
+            "What this trade did on {} past days with the same {}:",
+            fmt::count(r.trades),
+            r.matched
+        )))
+        .child(
+            h_flex()
+                .gap_3()
+                .flex_wrap()
+                .items_start()
+                .child(outcome_column("Hold for a month".into(), &r.hold, t.amount, ccy, cx))
+                .child(outcome_column(
+                    format!(
+                        "Sell if it closes below {} (sold there {} of the time)",
+                        fmt::price(t.stop),
+                        chance(r.stop_share)
+                    ),
+                    &r.with_stop,
+                    t.amount,
+                    ccy,
+                    cx,
+                )),
+        )
+        .child(div().text_sm().text_color(muted).child(
+            "The stop caps a loss but sells many dips that recover: across 1,185 NSE shares it lowered the average month on buy-now days from +2.3% to +1.5%. Choose it if a big loss would hurt more than a smaller average gain. Past results, not a promise; not a proven edge.",
+        ));
+    v
 }
 
 /// Where the price can be after 1 day to 3 months: the middle half and 9 in 10 of past
@@ -364,7 +439,7 @@ mod tests {
     fn the_answer_reads_plainly() {
         let (l, todo) = lean_of(&reliance()).unwrap();
         assert_eq!(l.action, LeanAction::BuyNow);
-        assert!(todo.is_some_and(|t| t.stop < t.buy_near && t.buy_near < t.target));
+        assert!(todo.is_some_and(|t| t.stop < t.buy_near && t.record.is_some()));
         let w = why(&l);
         assert!(w.ends_with('.') && w.starts_with(char::is_uppercase), "{w}");
         assert!(!w.contains("Not a proven edge"), "{w}");

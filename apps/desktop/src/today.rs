@@ -234,7 +234,7 @@ impl Render for TodayView {
         let header = v_flex()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Today"))
             .child(div().text_sm().text_color(muted).child(
-                "Should you buy now? Each holding's lean from its own past, with how often days like today rose. Click a card for the full answer.",
+                "Should you buy now? The badge is the lean, from a rule tested on 1,185 NSE shares. The bold line is what buying on days like today did in this share's own past: useful for its size of wins and losses, but a small sample that on its own did not pick better trades, so the badge leads. Click a card for the whole trade.",
             ));
         let items = match &self.items {
             None => {
@@ -256,10 +256,6 @@ impl Render for TodayView {
             crate::ready(window, cx, "today");
         }
         let ok: Vec<&api::TodayItem> = items.iter().filter(|i| i.error.is_none()).collect();
-        let index_only = ok
-            .iter()
-            .filter(|i| i.action == Some(Action::IndexInstead))
-            .count();
         // Proven calls first, then the leans: buy now, wait, avoid.
         let group_of = |i: &api::TodayItem| match &i.lean {
             Some(l) if l.proven => 0,
@@ -278,14 +274,17 @@ impl Render for TodayView {
             "Too little history for a lean",
         ];
         let mut list = v_flex().child(header).child(self.brief_card(cx));
-        if index_only > 0 {
-            list = list.child(div().mt_4().p_3().rounded_md().bg(cx.theme().muted).child(format!(
-                "{index_only} single stocks are calm and say the same thing as their market. For new money for 3+ years, their market's index fund (NIFTY 50 or S&P 500) is expected to grow as much with less risk. If you own them, keep them."
-            )));
-        }
         for (k, title) in titles.iter().enumerate() {
-            let rows: Vec<&api::TodayItem> =
+            let mut rows: Vec<&api::TodayItem> =
                 ok.iter().copied().filter(|i| group_of(i) == k).collect();
+            // Best past result on days like today first.
+            let worth = |i: &api::TodayItem| {
+                i.lean
+                    .as_ref()
+                    .and_then(|l| l.todo.as_ref()?.record.as_ref())
+                    .map_or(f64::NEG_INFINITY, |r| r.hold.expected)
+            };
+            rows.sort_by(|a, b| worth(b).total_cmp(&worth(a)));
             if rows.is_empty() {
                 continue;
             }
@@ -331,6 +330,19 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
         })
         .or(item.headline.clone())
         .unwrap_or_default();
+    // What buying on days like today did, held a month.
+    let record = item
+        .lean
+        .as_ref()
+        .and_then(|l| l.todo.as_ref()?.record.as_ref())
+        .map(|r| {
+            format!(
+                "Days like today, held a month: {:.0}% made money · average {} · worst 5% {}",
+                r.hold.profit_share * 100.0,
+                fmt::pct(r.hold.expected),
+                fmt::pct(r.hold.worst)
+            )
+        });
     crate::ui::card(cx)
         .id(SharedString::from(format!("card-{k}-{symbol}")))
         .w(crate::tokens::CARD_W)
@@ -372,7 +384,7 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                         .as_ref()
                         .map(|l| crate::ui::lean_badge(l.action, l.proven, cx)),
                 )
-                // Only a trim is about today; the 3-year answers are in the note above.
+                // Only selling some is about today; the 3-year answers are on Instrument.
                 .children(
                     item.action
                         .filter(|a| *a == Action::Trim)
@@ -380,6 +392,7 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                 ),
         )
         .child(div().text_sm().text_color(muted).child(line))
+        .children(record.map(|r| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(r)))
 }
 
 #[cfg(test)]

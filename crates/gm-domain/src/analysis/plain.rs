@@ -302,13 +302,17 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
                 "It is moving {ratio:.1}× its usual amount, so there is no reason to hold less."
             ),
         },
-        Some((s, ratio)) => Answer {
-            question: "If you own it".into(),
-            verdict: format!("Trim to {}% of your usual amount", (s * 20.0).round() * 5.0),
-            why: format!(
-                "It is swinging {ratio:.1}× more than usual. Holding less when it is jumpier is the rule tested below."
-            ),
-        },
+        Some((s, ratio)) => {
+            let sell = 100.0 - (s * 20.0).round() * 5.0;
+            Answer {
+                question: "If you own it".into(),
+                verdict: format!("Sell {sell:.0}% of it"),
+                why: format!(
+                    "It is swinging {ratio:.1}× its usual amount, so the same holding now risks more. Selling {sell:.0}% brings your risk back to normal: on ₹1,00,000 held, sell about ₹{}. Buy back when it calms. Holding less when it is jumpier is the rule tested below.",
+                    sell as u64 * 1000
+                ),
+            }
+        }
     };
 
     // Trading short term.
@@ -933,7 +937,7 @@ mod tests {
         let stormy = plain(&report(3.0), None, 0.07, Kind::Other);
         assert_eq!(stormy.action, Action::Trim, "{stormy:?}");
         assert!(
-            stormy.answers[1].verdict.starts_with("Trim to "),
+            stormy.answers[1].verdict.starts_with("Sell "),
             "{stormy:?}"
         );
     }

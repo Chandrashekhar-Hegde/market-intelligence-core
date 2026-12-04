@@ -1474,9 +1474,17 @@ impl Render for InstrumentView {
                             .map(|(_, w, study)| warning_banner(w, study, cx)),
                     )
                     .children(crate::decision::decision_card(i, cx))
+                    // The trade above answers "should I buy now?"; this is the slower question.
+                    .child(
+                        div()
+                            .mt_6()
+                            .text_lg()
+                            .font_weight(FontWeight::BOLD)
+                            .child("Investing for 3+ years, or already own it"),
+                    )
                     .child(
                         h_flex()
-                            .mt_4()
+                            .mt_1()
                             .gap_3()
                             .items_center()
                             .child(crate::action_chip(p.action, cx))
@@ -1484,7 +1492,6 @@ impl Render for InstrumentView {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_lg()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(p.headline.clone()),
                             ),

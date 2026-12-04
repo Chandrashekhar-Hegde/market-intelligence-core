@@ -1,11 +1,94 @@
 //! How it works: what each screen does, where the data comes from, what is stored, how far to
 //! trust each number, and a glossary. Formulas and sources are in docs/METHODOLOGY.md.
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gm_domain::analysis::lean::{Action as LeanAction, State, Vote};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    Context, FontWeight, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
+    App, Context, Div, FontWeight, IntoElement, ParentElement as _, Render, Styled as _, Window,
+    div,
 };
 
-use crate::tokens;
+use crate::{tokens, ui};
+
+/// The NSE study of the lean (`bin/physics`, 1,185 liquid shares since 2016): the share of
+/// months that rose more than costs after each kind of day, and the average month after costs.
+const LEAN_STUDY: [(Option<LeanAction>, f64, f64); 4] = [
+    (Some(LeanAction::BuyNow), 0.533, 0.0227),
+    (Some(LeanAction::Wait), 0.507, 0.0160),
+    (Some(LeanAction::Avoid), 0.495, 0.0105),
+    (None, 0.510, 0.0161),
+];
+
+/// "How to read a lean", drawn with the same pieces the screens use.
+fn how_to_read_a_lean(cx: &App) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let badge = |a, proven, words: &'static str| {
+        v_flex()
+            .w(tokens::TILE_W)
+            .gap_1()
+            .child(div().child(ui::lean_badge(a, proven, cx)))
+            .child(div().text_sm().text_color(muted).child(words))
+    };
+    let vote = |name: &str, state, words: &str, means: &'static str| {
+        h_flex()
+            .gap_3()
+            .child(div().w(tokens::COL_WIDE).child(ui::signal_light(
+                &Vote {
+                    name: name.into(),
+                    state,
+                    words: words.into(),
+                },
+                cx,
+            )))
+            .child(div().flex_1().text_sm().text_color(muted).child(means))
+    };
+    ui::card(cx)
+        .mt_3()
+        .child(ui::section(
+            "How to read a lean",
+            "Every instrument says whether to buy it now, wait or stay away, and how often days like today went well before.",
+            cx,
+        ))
+        .child(
+            h_flex()
+                .gap_3()
+                .flex_wrap()
+                .child(badge(LeanAction::BuyNow, false, "Going up, calm, no bad news. Outlined: a lean, not a proven edge."))
+                .child(badge(LeanAction::Wait, false, "The signs disagree, or it is swinging hard. Look again later."))
+                .child(badge(LeanAction::Avoid, false, "Going down. Don't add to it now."))
+                .child(badge(LeanAction::BuyNow, true, "Solid: a rule that beat costs on this instrument's own past.")),
+        )
+        .child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child("The lights behind it"))
+        .child(vote("Trend", State::For, "above its 200-day average", "Green when the price is above its average of the last 200 days."))
+        .child(vote("Momentum", State::Against, "down over the past year", "Red when the past year (leaving out the last month) fell."))
+        .child(vote("Swings", State::Against, "swinging more than usual", "Red when it moves more than usual: wait for it to settle."))
+        .child(vote("Big fall", State::Neutral, "none this month", "Red after one of its worst days in the last month: moves stay larger for weeks after."))
+        .child(vote("News", State::For, "strong good news", "Today's headlines about it, when they are strong."))
+        .child(vote("5-Star", State::Neutral, "the checklist doesn't pass", "The partner's five-point checklist, for single NSE shares."))
+        .child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child("The bar"))
+        .child(div().text_sm().text_color(muted).child(
+            "How often past days with the same lights rose more than trading costs within a month. The tick is the same for any day, so a bar past its tick means days like today did better than usual.",
+        ))
+        .child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child("Has it worked? On 1,185 NSE shares since 2016"))
+        .children(LEAN_STUDY.iter().map(|(a, rose, month)| {
+            let (label, color) = match a {
+                Some(a) => (ui::lean_label(*a, false), tokens::lean_color(*a, cx)),
+                None => ("Any day", muted),
+            };
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(div().w(tokens::COL_LABEL).font_weight(FontWeight::SEMIBOLD).child(label))
+                .child(ui::meter(*rose, Some(LEAN_STUDY[3].1), color, cx))
+                .child(div().text_sm().child(format!(
+                    "{:.1}% of months rose more than costs; average month {:+.1}%",
+                    rose * 100.0,
+                    month * 100.0
+                )))
+        }))
+        .child(div().text_sm().text_color(muted).child(
+            "Buy-now days did better than any day, and avoid days worse, before 2021 and after it. The edge is small and the study can't count shares that were delisted, which flatters every row. That is why it is a lean and not a call.",
+        ))
+}
 
 const SECTIONS: &[(&str, &[&str])] = &[
     (
@@ -18,9 +101,9 @@ const SECTIONS: &[(&str, &[&str])] = &[
     (
         "The screens",
         &[
-            "Today: one action for each holding on the list, and the morning brief worded from the app's own numbers.",
+            "Today: each holding as a card with its lean (buy now, wait or avoid), six weeks of prices and the one reason, and the morning brief worded from the app's own numbers.",
             "Instrument: opens on the markets home (the indices, the rupee, gold and Bitcoin, NSE's biggest movers, what you opened last, the headlines); pick anything, or search, for one instrument in full, including your odds of a profit goal. The answer, profit or loss after costs from 1 day to 3 months, the probability mountain, the price chart, possible futures from 1 day to 5 years, whether the advice has paid off here, and every number behind it.",
-            "Explore: pick an exchange. India's NSE complete (every stock and ETF from its daily files) and its BSE listings; the US, UK, Germany, Europe, Japan, Hong Kong, China and Singapore through their main index's members. Each is screened the same way; India also has every index mutual fund.",
+            "Explore: pick an exchange. India's NSE complete (every stock and ETF from its daily files) and its BSE listings; the US, UK, Germany, Europe, Japan, Hong Kong, China and Singapore through their main index's members. Each is screened the same way; India also has every index mutual fund. For NSE and BSE each row shows its lean, six weeks of prices and how far a ₹10 lakh order moves the price, and \"Leaning buy now\" lists only the shares leaning buy now.",
             "Plan: say how much, for how long, the most you can lose and (if you like) how much you want to make; each real choice is played out 10,000 times in whole units after every charge.",
             "Your mix: up to ten holdings sized so each adds about the same risk; or paste your own holdings (symbol and quantity) for their risk and which holding carries it. Nothing you paste is stored.",
             "Compare: two to ten instruments side by side, whether they move together, and what holding them all would do to the swing.",
@@ -174,6 +257,7 @@ impl Render for GuideView {
             .gap_2()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("How it works"))
             .child(div().text_color(muted).child("What you are looking at, and how far to trust it."))
+            .child(how_to_read_a_lean(cx))
             .children(SECTIONS.iter().map(|(title, paragraphs)| {
                 v_flex()
                     .mt_3()

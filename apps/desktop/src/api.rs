@@ -363,6 +363,22 @@ pub async fn instrument(symbol: &str, range: &str, fd: f64) -> Result<Instrument
     })
 }
 
+/// A lean as the server sends it: the lean itself and the trade on offer.
+#[derive(Clone, Deserialize)]
+pub struct LeanAnswer {
+    #[serde(flatten)]
+    pub lean: gm_domain::analysis::lean::Lean,
+    #[serde(default)]
+    pub todo: Option<gm_domain::analysis::lean::Todo>,
+}
+
+impl std::ops::Deref for LeanAnswer {
+    type Target = gm_domain::analysis::lean::Lean;
+    fn deref(&self) -> &Self::Target {
+        &self.lean
+    }
+}
+
 #[derive(Clone, Deserialize)]
 pub struct TodayItem {
     pub symbol: String,
@@ -376,9 +392,9 @@ pub struct TodayItem {
     pub action: Option<Action>,
     pub headline: Option<String>,
     pub error: Option<String>,
-    /// Buy now, Wait or Avoid, with its record (0.20).
+    /// Buy now, Wait or Avoid, with its record and the trade on offer (0.20).
     #[serde(default)]
-    pub lean: Option<gm_domain::analysis::lean::Lean>,
+    pub lean: Option<LeanAnswer>,
     /// The last six weeks of closes.
     #[serde(default)]
     pub spark: Vec<f64>,
