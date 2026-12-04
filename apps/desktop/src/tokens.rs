@@ -25,6 +25,8 @@ pub const SETUP_MIN_H: Pixels = px(320.);
 pub const PROSE_MAX: Pixels = px(1100.);
 /// Pages with tables never get narrower than this; a narrower panel scrolls sideways.
 pub const TABLE_MIN: Pixels = px(900.);
+/// Explore's stock table: its fixed columns (about 1,420) and room for the reason.
+pub const EXPLORE_TABLE_MIN: Pixels = px(1700.);
 /// The plan's table: a name column of at least `COL_NAME` beside eight number columns.
 pub const PLAN_TABLE_MIN: Pixels = px(1180.);
 

@@ -683,9 +683,10 @@ impl Render for ExploreView {
                             })),
                     );
                 }
-                v_flex()
-                    .child(intro)
-                    .child(crate::tokens::wide_table("stocks-table", list))
+                v_flex().child(intro).child(crate::tokens::wide_table(
+                    "stocks-table",
+                    div().min_w(crate::tokens::EXPLORE_TABLE_MIN).child(list),
+                ))
             }
         };
         v_flex().w_full().child(header).child(
