@@ -848,8 +848,51 @@ pub async fn universe(
         "currency": "INR",
         "note": market_note.map(str::to_string).or_else(structure_note),
         "names": names_of(&store.names, &items),
+        "leans": leans_of(&store.series, &items),
         "items": items,
     }))
+}
+
+/// Per listed item (0.20, #276): its lean, a sparkline and how far a ₹10 lakh order moves its
+/// price, from the store's own closes (chained from NSE's split-adjusted returns).
+fn leans_of<'a>(
+    series: &'a HashMap<String, Vec<Point>>,
+    items: &[&Screened],
+) -> HashMap<&'a String, serde_json::Value> {
+    use gm_domain::analysis::{impact, lean};
+    items
+        .iter()
+        .filter_map(|s| series.get_key_value(&s.symbol))
+        .map(|(sym, pts)| {
+            let last = pts.last().map_or(f64::NAN, |p| f64::from(p.1));
+            // Walk back from the last close through the returns.
+            let mut closes = vec![last; pts.len()];
+            for i in (0..pts.len().saturating_sub(1)).rev() {
+                closes[i] = closes[i + 1] / f64::from(pts[i + 1].2).exp();
+            }
+            let year = &pts[pts.len().saturating_sub(250)..];
+            let r: Vec<f64> = year.iter().map(|p| f64::from(p.2)).collect();
+            let m = r.iter().sum::<f64>() / r.len().max(1) as f64;
+            let sd =
+                (r.iter().map(|x| (x - m).powi(2)).sum::<f64>() / r.len().max(2) as f64).sqrt();
+            let mut v: Vec<f64> = year
+                .iter()
+                .map(|p| f64::from(p.3))
+                .filter(|v| *v > 0.0)
+                .collect();
+            v.sort_by(f64::total_cmp);
+            let l = lean::lean(&closes, None, None);
+            (
+                sym,
+                serde_json::json!({
+                    "action": l.as_ref().map(|l| l.action),
+                    "headline": l.as_ref().map(|l| l.headline.as_str()),
+                    "spark": &closes[closes.len().saturating_sub(crate::lean::SPARK_DAYS)..],
+                    "impact_10l": v.get(v.len() / 2).and_then(|d| impact::impact(1e6, *d, sd)),
+                }),
+            )
+        })
+        .collect()
 }
 
 /// The NSE-wide physics study (`bin/physics`), quoted where it applies.

@@ -15,7 +15,9 @@
 //! - **News** and the **5-Star check**, when the caller has them (today only, no history).
 use serde::{Deserialize, Serialize};
 
-use super::{aftershock, plain::KEEP_ABOVE, signals, volatility::EWMA_LAMBDA};
+use super::{
+    aftershock, impact, plain::KEEP_ABOVE, setup, signals, sizing, volatility::EWMA_LAMBDA,
+};
 
 /// Days in the trend's average (as `signals::trend_200d`).
 pub const TREND_DAYS: usize = 200;
@@ -78,6 +80,67 @@ pub struct Lean {
     pub flip_level: f64,
     /// "Not a proven edge", or what replaced the lean.
     pub proven: bool,
+}
+
+/// What buying now would look like: the setup's stop and target rules, the book's risk per
+/// trade, and the order's own impact.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Todo {
+    /// Today's close: buy near it with a limit order.
+    pub buy_near: f64,
+    /// The 200-day average or 4% under the price, whichever is closer (`setup::MAX_STOP`).
+    pub stop: f64,
+    /// Three times the risk above the price (`setup::PARTIAL_R`).
+    pub target: f64,
+    /// The chance the target comes before the stop, from the last year's drift and swing
+    /// (`sizing::target_first`).
+    pub target_first: f64,
+    /// For `capital`: shares, amount and loss at the stop, risking `sizing::RISK_NORMAL`.
+    pub capital: f64,
+    pub shares: u64,
+    pub amount: f64,
+    pub loss_at_stop: f64,
+    /// How far the order moves the price (square-root law), when traded value is known.
+    pub impact: Option<f64>,
+}
+
+/// `daily_value`: the median value traded a day, when known.
+pub fn todo(
+    closes: &[f64],
+    flip_level: f64,
+    capital: f64,
+    daily_value: Option<f64>,
+) -> Option<Todo> {
+    let entry = *closes.last()?;
+    let floor = entry * (1.0 - setup::MAX_STOP);
+    let stop = if flip_level < entry {
+        flip_level.max(floor)
+    } else {
+        floor
+    };
+    let target = entry + setup::PARTIAL_R * (entry - stop);
+    let year = &closes[closes.len().saturating_sub(MOMENTUM_DAYS + 1)..];
+    let r: Vec<f64> = year.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
+    let mu = r.iter().sum::<f64>() / r.len().max(1) as f64;
+    let sigma = (r.iter().map(|x| (x - mu).powi(2)).sum::<f64>() / r.len().max(2) as f64).sqrt();
+    let p = sizing::position(
+        capital,
+        sizing::RISK_NORMAL,
+        entry,
+        stop,
+        signals::ROUND_TRIP_COST,
+    )?;
+    Some(Todo {
+        buy_near: entry,
+        stop,
+        target,
+        target_first: sizing::target_first(entry, stop, target, mu, sigma),
+        capital,
+        shares: p.shares,
+        amount: p.notional,
+        loss_at_stop: p.loss_at_stop,
+        impact: daily_value.and_then(|v| impact::impact(p.notional, v, sigma)),
+    })
 }
 
 /// The four votes that have a history, on day t; None before there is enough history.
@@ -351,6 +414,21 @@ mod tests {
         assert!((r.rose - 2.0 / 3.0).abs() < 1e-12);
         assert_eq!(r.any_days, 5);
         assert!((r.any_day - 0.6).abs() < 1e-12);
+    }
+
+    #[test]
+    fn what_to_do_uses_the_setup_stop_and_a_three_times_target() {
+        let c = vec![100.0; 300];
+        // The average is far below: the 4% stop applies; target 100 + 3 × 4 = 112.
+        let t = todo(&c, 80.0, 1e6, Some(1e9)).unwrap();
+        assert!((t.stop - 96.0).abs() < 1e-9 && (t.target - 112.0).abs() < 1e-9);
+        // ₹10 lakh at 0.6% risk = ₹6,000; each share risks 4 + 0.25 = 4.25: 1,411 shares.
+        assert_eq!(t.shares, 1411);
+        // No drift: in log prices, ln(100/96) / ln(112/96) = 0.265.
+        let expect = (100f64 / 96.0).ln() / (112f64 / 96.0).ln();
+        assert!((t.target_first - expect).abs() < 1e-9, "{}", t.target_first);
+        // The average just under the price is the stop.
+        assert!((todo(&c, 98.0, 1e6, None).unwrap().stop - 98.0).abs() < 1e-9);
     }
 
     #[test]

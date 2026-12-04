@@ -317,6 +317,14 @@ async fn entry(
         "single_stock": single,
         "vol_ratio": vol_ratio,
         "es95": es95,
+        "lean": crate::lean::view(
+            &meta.symbol,
+            &chart.bars,
+            single,
+            vote.map(|(v, _)| v.stance),
+            advice.as_ref(),
+        ),
+        "spark": crate::lean::spark(&chart.bars),
         "advice": advice,
         "news_vote": vote.map(|(v, _)| v),
     }))
