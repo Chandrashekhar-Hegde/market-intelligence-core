@@ -161,6 +161,14 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MAX_HOLDINGS` | 10 | Judgement | As Compare and Your mix |
 | `MIN_COMMON_DAYS` | 60 shared days | Judgement | About three months: the least for a volatility worth quoting |
 
+## Brownian motion and diffusion (`diffusion.rs`, 0.19)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `DFA_SCALES` | 10, 14, …, 160 days | Convention | About ×√2 apart (equal weight on a log scale), at least 4 points per window and no scale above a tenth of the series (Hardstone et al. 2012, [R49]); a scale is used only when it fits ten windows |
+| `WINDOW` | 500 days | Convention | History behind each walk-forward √t range: two years, as the validation's warm-up |
+| `SQRT_T_HORIZONS` | 5, 21, 63 days | Convention | A week, a month and a quarter, the app's own periods |
+| `BROWNIAN_ALPHA` | 5% | Convention | Significance of the Brownian check's yes/no answers, as the tests it reads |
+
 ## Asset classes and costs (`asset.rs`, 0.18)
 Charges from a discount broker's published schedule (zerodha.com/charges, read 3 Dec 2026). Each
 round trip is buy plus sell; GST is 18% on brokerage, exchange and SEBI fees.

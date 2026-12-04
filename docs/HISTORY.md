@@ -626,3 +626,8 @@ The owner: "The compare feature is broken."
     hold it.
   - Today, the home cards and Plan gain silver, the other rupee pairs, and gold, copper and Brent.
   - Found on the way: three-letter futures codes (ALI, MGC) were read as dollar pairs.
+- **4 Dec: markets as a physical system begins (0.19, #263).**
+  - The owner asked for seven physics topics, measured in the app and explained.
+  - The first two, Brownian motion and diffusion, ship with an NSE-wide study. None of 1,185
+    liquid shares is a random walk: big days bunch together and are far bigger than a bell
+    curve. Yet their moves diffuse like one (H 0.50), while their size remembers (H 0.66).

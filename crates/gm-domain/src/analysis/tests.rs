@@ -686,3 +686,19 @@ fn portfolio_risk_matches_numpy_and_sklearn_and_the_shares_add_up() {
         PortfolioError::NoValue("X".into())
     );
 }
+
+/// DFA exponents (0.19) against `nolds.dfa(overlap=False, order=1, fit_exp="poly")`.
+#[test]
+fn dfa_matches_nolds_on_real_returns() {
+    let reference = reference();
+    for (csv, key) in [(AAPL, "aapl"), (GSPC, "gspc"), (NSEI, "nsei")] {
+        let p = load(csv);
+        let r: Vec<f64> = p.windows(2).map(|w| (w[1].1 / w[0].1).ln()).collect();
+        let size: Vec<f64> = r.iter().map(|x| x.abs()).collect();
+        let x = &reference["physics"][key];
+        let h = diffusion::dfa(&r, &diffusion::DFA_SCALES).unwrap();
+        close(h, &x["dfa_returns"], 1e-9, "dfa returns");
+        let hs = diffusion::dfa(&size, &diffusion::DFA_SCALES).unwrap();
+        close(hs, &x["dfa_size"], 1e-9, "dfa size");
+    }
+}

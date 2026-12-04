@@ -67,6 +67,7 @@ crates/
     src/analysis/     the engine: distribution, predictability, volatility (EWMA, GARCH-t),
                       montecarlo, risk, validation (walk-forward), multi (comparison),
                       numeric (OLS, Nelder–Mead)
+    src/analysis/diffusion.rs  Brownian check, DFA diffusion exponent, √t ranges (0.19)
     src/asset.rs      asset classes, costs by Indian route, how a resident can hold each (0.18)
     src/analysis/setup.rs   the partner's 5-Star Setup: checklist, honest fills, exits, deflated Sharpe
     src/analysis/sizing.rs  position size, target-before-stop odds, Kelly, chance of a fall
@@ -84,7 +85,7 @@ crates/
     src/setup.rs        /api/v1/setup: the 5-Star check on one share (record: five_star.json)
     src/explain.rs      /api/v1/explain: Gemini words an answer; numbers checked, template fallback
     src/exchange.rs     NSE daily-file store, the screen, the momentum lean and the 5-Star watch
-    src/bin/            five_star (the setup study), audit_live (recompute production),
+    src/bin/            physics (markets as a physical system, on NSE), five_star (the setup study), audit_live (recompute production),
                         wording_review (Gemini reads the UI's sentences), backfill_news, replay_plan
   gm-persistence/     Postgres (optional; nothing in the market path needs it yet)
   gm-worker/          migration CLI

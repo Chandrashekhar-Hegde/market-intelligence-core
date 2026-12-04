@@ -320,6 +320,21 @@ def event_study_reference():
     return out
 
 
+DFA_SCALES = [10, 14, 20, 28, 40, 57, 80, 113, 160]  # gm_domain::analysis::diffusion
+
+
+def physics_reference():
+    """0.19: the physics estimators, from independent implementations (nolds for DFA)."""
+    import nolds
+    out = {}
+    for name in ("aapl", "gspc", "nsei"):
+        r = np.diff(np.log(load(name).to_numpy()))
+        scales = [m for m in DFA_SCALES if m * 10 <= len(r)]
+        dfa = lambda x: float(nolds.dfa(x, nvals=scales, overlap=False, order=1, fit_exp="poly"))
+        out[name] = {"dfa_returns": dfa(r), "dfa_size": dfa(np.abs(r))}
+    return out
+
+
 def main():
     ref = {name: reference(name) for name in ("aapl", "gspc", "nsei")}
     ref["beta_aapl_gspc"] = beta("aapl", "gspc")
@@ -328,6 +343,7 @@ def main():
     ref["portfolio_aapl_gspc_nsei"] = portfolio_reference()
 
     ref["event_study_aapl_gspc"] = event_study_reference()
+    ref["physics"] = physics_reference()
     xs = np.array([1.0, 2, 3, 4, 5])
     y = 2 + 3 * xs + np.array([0.1, -0.1, 0, 0.1, -0.1])
     small = OLS(y, np.column_stack([np.ones(5), xs])).fit()
