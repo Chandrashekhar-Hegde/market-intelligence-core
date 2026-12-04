@@ -714,7 +714,7 @@ pub fn scoreboard(
                 result: format!(
                     "Scaled from the last two years' 1-day range and checked on past stretches it hadn't seen, the 90% range held {}.{}",
                     c.iter()
-                        .map(|x| format!("{} of {} {} stretches", pct_of(x.held), x.n, horizon_label(x.horizon)))
+                        .map(|x| format!("{} of {} stretches of {}", pct_of(x.held), x.n, horizon_label(x.horizon)))
                         .collect::<Vec<_>>()
                         .join(", "),
                     if off.is_empty() {
