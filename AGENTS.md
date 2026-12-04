@@ -68,6 +68,7 @@ crates/
                       montecarlo, risk, validation (walk-forward), multi (comparison),
                       numeric (OLS, Nelder–Mead)
     src/analysis/diffusion.rs  Brownian check, DFA diffusion exponent, √t ranges (0.19)
+    src/analysis/tails.rs      power-law tail, extreme value theory, 99% backtest (0.19)
     src/asset.rs      asset classes, costs by Indian route, how a resident can hold each (0.18)
     src/analysis/setup.rs   the partner's 5-Star Setup: checklist, honest fills, exits, deflated Sharpe
     src/analysis/sizing.rs  position size, target-before-stop odds, Kelly, chance of a fall

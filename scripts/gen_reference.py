@@ -332,6 +332,18 @@ def physics_reference():
         scales = [m for m in DFA_SCALES if m * 10 <= len(r)]
         dfa = lambda x: float(nolds.dfa(x, nvals=scales, overlap=False, order=1, fit_exp="poly"))
         out[name] = {"dfa_returns": dfa(r), "dfa_size": dfa(np.abs(r))}
+        # Power-law tail of the losses (Clauset et al.), x_min searched where 50+ points remain.
+        import powerlaw
+        losses = np.sort(-r[r < 0])
+        fit = powerlaw.Fit(losses, xmin=(losses[0], losses[-50]), verbose=False)
+        out[name]["power_law"] = {"alpha": float(fit.power_law.alpha), "xmin": float(fit.power_law.xmin), "ks": float(fit.power_law.D)}
+        # GPD on losses beyond the 95% point of all days' losses (gm_domain::analysis::tails).
+        from scipy.stats import genpareto
+        all_losses = np.sort(-r)
+        u = all_losses[int(round(0.95 * (len(all_losses) - 1)))]
+        y = all_losses[all_losses > u] - u
+        xi, _, beta = genpareto.fit(y, floc=0)
+        out[name]["gpd"] = {"xi": float(xi), "beta": float(beta), "threshold": float(u), "n_excess": int(len(y))}
     return out
 
 

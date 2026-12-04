@@ -56,6 +56,11 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R48 | Peng, C.-K., Buldyrev, S. V., Havlin, S., Simons, M., Stanley, H. E. & Goldberger, A. L. (1994). Mosaic organization of DNA nucleotides. *Physical Review E* 49(2), 1685–1689 (detrended fluctuation analysis). | doi:10.1103/PhysRevE.49.1685 |
 | R49 | Hardstone, R., Poil, S.-S., Schiavone, G. et al. (2012). Detrended fluctuation analysis: a scale-free view on neuronal oscillations. *Frontiers in Physiology* 3, 450. | doi:10.3389/fphys.2012.00450 |
 | R50 | Bandt, C. & Pompe, B. (2002). Permutation entropy: a natural complexity measure for time series. *Physical Review Letters* 88(17), 174102. | doi:10.1103/PhysRevLett.88.174102 |
+| R51 | Clauset, A., Shalizi, C. R. & Newman, M. E. J. (2009). Power-law distributions in empirical data. *SIAM Review* 51(4), 661–703. | doi:10.1137/070710111 |
+| R52 | Gopikrishnan, P., Meyer, M., Amaral, L. A. N. & Stanley, H. E. (1998). Inverse cubic law for the distribution of stock price variations. *European Physical Journal B* 3(2), 139–140. | doi:10.1007/s100510050292 |
+| R53 | Pickands, J. III (1975). Statistical inference using extreme order statistics. *Annals of Statistics* 3(1), 119–131. | doi:10.1214/aos/1176343003 |
+| R54 | Balkema, A. A. & de Haan, L. (1974). Residual life time at great age. *Annals of Probability* 2(5), 792–804. | doi:10.1214/aop/1176996548 |
+| R55 | McNeil, A. J. & Frey, R. (2000). Estimation of tail-related risk measures for heteroscedastic financial time series: an extreme value approach. *Journal of Empirical Finance* 7(3–4), 271–300. | doi:10.1016/S0927-5398(00)00012-8 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

@@ -7,12 +7,14 @@
 use std::{collections::HashMap, path::Path};
 
 use chrono::NaiveDate;
-use gm_domain::analysis::{diffusion, distribution, predictability};
+use gm_domain::analysis::{diffusion, distribution, predictability, tails};
 
 /// Liquid: a median of at least ₹1 crore traded a day over the last year (the screen's own rule,
 /// `screen::MIN_TRADED_VALUE`), and at least four years of days.
 const MIN_VALUE: f64 = 1e7;
 const MIN_DAYS: usize = 1_000;
+/// The pooled losses' x_min is searched among this many largest.
+const POOLED_TAIL: usize = 20_000;
 
 struct Row {
     close: f64,
@@ -55,6 +57,8 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let mut stats = Vec::new();
+    let mut tail_stats: Vec<tails::Tails> = Vec::new();
+    let mut pooled: Vec<f64> = Vec::new();
     for (symbol, rows) in &series {
         if rows.len() < MIN_DAYS {
             continue;
@@ -80,6 +84,11 @@ fn main() -> anyhow::Result<()> {
         let p = predictability::test(&returns, &log_prices);
         let d = distribution::describe(&returns, 250.0);
         stats.push((symbol.clone(), diffusion::diffusion(&returns, &p, &d)));
+        // Fat tails (#264): each share's tail, and its returns in units of its own swing for
+        // the pooled test of the inverse cubic law.
+        let sd = (returns.iter().map(|r| r * r).sum::<f64>() / returns.len() as f64).sqrt();
+        pooled.extend(returns.iter().filter(|r| **r < 0.0).map(|r| -r / sd));
+        tail_stats.push(tails::tails(&returns));
     }
     stats.sort_by(|a, b| a.0.cmp(&b.0));
     let n = stats.len() as f64;
@@ -115,6 +124,26 @@ fn main() -> anyhow::Result<()> {
         .and_then(|f| f.file_stem())
         .and_then(|s| s.to_str())
         .unwrap_or("");
+    let zetas = quantiles(
+        tail_stats
+            .iter()
+            .filter_map(|t| t.power_law.as_ref().map(|p| p.zeta))
+            .collect(),
+    );
+    let tested: Vec<&tails::Tails> = tail_stats
+        .iter()
+        .filter(|t| t.backtest_evt.is_some())
+        .collect();
+    let pass = |f: &dyn Fn(&tails::Tails) -> bool| {
+        tested.iter().filter(|t| f(t)).count() as f64 / tested.len().max(1) as f64
+    };
+    let evt_pass = pass(&|t| t.backtest_evt.as_ref().is_some_and(|b| b.pass));
+    let hist_pass = pass(&|t| t.backtest_hist.as_ref().is_some_and(|b| b.pass));
+    // The pooled losses number over a million and the x_min search is quadratic: search the
+    // largest 20,000 (about the worst 1%), where the tail is.
+    pooled.sort_by(|a, b| b.total_cmp(a));
+    pooled.truncate(POOLED_TAIL);
+    let pooled_fit = tails::power_law(&pooled);
     let out = serde_json::json!({
         "run_on": chrono::Utc::now().date_naive(),
         "days": {"first": first, "last": last, "files": files.len()},
@@ -128,6 +157,13 @@ fn main() -> anyhow::Result<()> {
         "h_returns_p10_p50_p90": h_returns,
         "h_size_p10_p50_p90": h_size,
         "sqrt_t": sqrt_t,
+        "tails": {
+            "zeta_p10_p50_p90": zetas,
+            "pooled": pooled_fit,
+            "backtested_shares": tested.len(),
+            "evt_99_pass": evt_pass,
+            "historical_99_pass": hist_pass,
+        },
     });
     let dir = Path::new("target/physics");
     std::fs::create_dir_all(dir)?;
@@ -160,6 +196,22 @@ fn main() -> anyhow::Result<()> {
             ))
             .collect::<Vec<_>>()
             .join("; "),
+    );
+    let md = format!(
+        "{md}\n**Fat tails:** tail exponent ζ across shares, 10th / 50th / 90th percentile {:.1} / {:.1} / {:.1}; all shares' losses pooled in units of their own swing: ζ = {} above {} swings ({} points). The 1-in-100-day limit passed its backtest for {} of {} shares with extreme value theory and {} by replaying the past.\n",
+        zetas[0],
+        zetas[1],
+        zetas[2],
+        pooled_fit
+            .as_ref()
+            .map_or("–".into(), |p| format!("{:.2}", p.zeta)),
+        pooled_fit
+            .as_ref()
+            .map_or("–".into(), |p| format!("{:.1}", p.xmin)),
+        pooled_fit.as_ref().map_or(0, |p| p.n_tail),
+        pct(evt_pass),
+        tested.len(),
+        pct(hist_pass),
     );
     std::fs::write(dir.join("results.md"), &md)?;
     println!("{md}");

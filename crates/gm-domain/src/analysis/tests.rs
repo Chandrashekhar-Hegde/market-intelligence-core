@@ -702,3 +702,38 @@ fn dfa_matches_nolds_on_real_returns() {
         close(hs, &x["dfa_size"], 1e-9, "dfa size");
     }
 }
+
+/// Fat tails (0.19): the power law at the `powerlaw` package's own x_min, and the generalised
+/// Pareto fit, against scipy's `genpareto.fit(floc=0)`.
+#[test]
+fn tail_fits_match_powerlaw_and_scipy_on_real_returns() {
+    let reference = reference();
+    for (csv, key) in [(AAPL, "aapl"), (GSPC, "gspc"), (NSEI, "nsei")] {
+        let p = load(csv);
+        let r: Vec<f64> = p.windows(2).map(|w| (w[1].1 / w[0].1).ln()).collect();
+        let x = &reference["physics"][key];
+        let mut losses: Vec<f64> = r.iter().filter(|v| **v < 0.0).map(|v| -v).collect();
+        losses.sort_by(f64::total_cmp);
+        // x_min is one of the data's own values; the same point here, whose last bits differ
+        // (ln(p1/p0) here, a difference of logs in numpy).
+        let want = x["power_law"]["xmin"].as_f64().unwrap();
+        let xmin = *losses
+            .iter()
+            .min_by(|a, b| (*a - want).abs().total_cmp(&(*b - want).abs()))
+            .unwrap();
+        assert!((xmin / want - 1.0).abs() < 1e-12);
+        let f = tails::fit_at(&losses, xmin).unwrap();
+        close(f.alpha, &x["power_law"]["alpha"], 1e-6, "power-law alpha");
+        close(f.ks, &x["power_law"]["ks"], 1e-6, "power-law KS");
+        let g = tails::fit_gpd(&r).unwrap();
+        close(g.threshold, &x["gpd"]["threshold"], 1e-9, "GPD threshold");
+        assert_eq!(g.n_excess as u64, x["gpd"]["n_excess"].as_u64().unwrap());
+        // Two optimisers on a flat likelihood: agree to a few parts in ten thousand.
+        assert!(
+            (g.xi - x["gpd"]["xi"].as_f64().unwrap()).abs() < 1e-3,
+            "{key} xi {}",
+            g.xi
+        );
+        close(g.beta, &x["gpd"]["beta"], 1e-3, "GPD beta");
+    }
+}

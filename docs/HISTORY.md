@@ -631,3 +631,8 @@ The owner: "The compare feature is broken."
   - The first two, Brownian motion and diffusion, ship with an NSE-wide study. None of 1,185
     liquid shares is a random walk: big days bunch together and are far bigger than a bell
     curve. Yet their moves diffuse like one (H 0.50), while their size remembers (H 0.66).
+- **4 Dec: fat tails (#264).** NSE obeys the inverse cubic law: a fall twice as big is about
+  eight times rarer (median ζ 2.9 across 1,185 shares; pooled 3.19). Extreme value theory
+  measures it well but its 1-in-100-day limit held no better than the past's own record (55%
+  against 59% of shares passing), so it is shown, not used for limits. The `powerlaw` package's
+  own x_min search was found to stall, so the independent check uses a fixed x_min.

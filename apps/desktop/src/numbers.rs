@@ -315,6 +315,50 @@ pub fn groups(a: &Value, max_loss: f64) -> Vec<Group> {
         ));
     }
 
+    // Fat tails: power law and extreme value theory (0.19).
+    let tl = &r["tails"];
+    if tl.is_object() {
+        // A log loss as the share of the money: 1 − e^(−x).
+        let loss = |v: &serde_json::Value| {
+            v.as_f64().map_or("–".to_string(), |x| {
+                format!("{:.1}%", (1.0 - (-x).exp()) * 100.0)
+            })
+        };
+        let pl = &tl["power_law"];
+        let mut rows = vec![
+            (
+                "A 1-in-100-day loss".into(),
+                format!(
+                    "{} in a day; on such days the average is {}",
+                    loss(&tl["var_99"]),
+                    loss(&tl["es_99"])
+                ),
+            ),
+            (
+                "A 1-in-1,000-day loss".into(),
+                format!(
+                    "{} in a day (about once in four years)",
+                    loss(&tl["var_999"])
+                ),
+            ),
+        ];
+        if pl.is_object() {
+            rows.push((
+                "How fast big losses thin out".into(),
+                format!(
+                    "the chance of a loss beyond x falls like x^−{} above a {} fall (a power law; shares are usually near 3, a bell curve far faster)",
+                    pl["zeta"].as_f64().map_or("–".into(), |z| format!("{z:.1}")),
+                    loss(&pl["xmin"])
+                ),
+            ));
+        }
+        out.push(group(
+            "How wild the extremes are",
+            "The worst days, from extreme value theory and the power law of the losses' tail, on this instrument's own history.",
+            rows,
+        ));
+    }
+
     // Market exposure.
     let b = &r["benchmark"];
     if b.is_object() {
