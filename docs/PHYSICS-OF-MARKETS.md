@@ -144,8 +144,39 @@ The plan is in [plans/phase-0.19.md](plans/phase-0.19.md). Topics are added as t
    - The app's own mixes hold at most ten instruments over five years. There the noise band is
      narrow (N/T ≈ 0.01), so they keep Ledoit-Wolf.
 
-## 5. Statistical mechanics
-To come (#267): maximum entropy, the market's "temperature" and herding.
+## 5. Statistical mechanics: many traders, one distribution
+1. **The physical idea.** A gas has too many molecules to follow, yet its temperature and pressure
+   are predictable: statistical mechanics describes the crowd, not the individual. A market is a
+   crowd of traders. Jaynes showed the same logic as inference: knowing only an average and a
+   spread, the least-committal distribution (maximum entropy) is the bell curve, so anything
+   beyond it is structure.
+2. **What we did.** `analysis/statmech.rs` (#267). Each instrument's numbers show:
+   - how random the order of its moves is (permutation entropy);
+   - how far its spread of moves is from a bell curve's of the same size (negentropy).
+
+   `bin/physics` measures the market's "temperature" (each day's spread of returns across shares)
+   and "herding" (the share moving with the market), and tests whether temperature forecasts the
+   market's swings. Both entropies match independent packages (`ordpy`, scipy) to 1e-9 on three
+   real series.
+3. **The maths.**
+   - **Permutation entropy:** the Shannon entropy of the 3-day up/down patterns, ÷ ln 3!. It is
+     1 for no pattern, and exactly 0.967 for a random walk's levels.
+   - **Negentropy:** ½ ln(2πeσ²) − H, with H estimated by Vasicek's spacing method. It is 0 for
+     a bell curve.
+   - **Temperature:** the cross-sectional standard deviation of each day's returns.
+4. **Who.** Boltzmann and Gibbs (statistical mechanics); Shannon (entropy as information); Jaynes
+   (1957, maximum entropy); Bandt & Pompe (2002); Lillo & Mantegna (2000, the "variety" of a
+   market).
+5. **References.** [R64] Jaynes 1957; [R50] Bandt & Pompe; [R65] Vasicek 1976; [R66] Lillo &
+   Mantegna 2000.
+6. **Result on NSE.**
+   - **The order of moves is close to fully random.** Permutation entropy is 0.996 to 0.999 on
+     the reference series.
+   - **The market's temperature averages 2.44% a day,** and on a typical day 65% of liquid shares
+     move with the market.
+   - **But temperature doesn't help forecast the market's next month.** Added to the market's own
+     last month, it made the squared error 2% *worse* over 86 months, out of sample (Diebold-Mariano
+     p 0.49). So it is measured and shown, and never used as a forecast.
 
 ## 6. Mechanics: inertia, force and impact
 1. **The physical idea.**

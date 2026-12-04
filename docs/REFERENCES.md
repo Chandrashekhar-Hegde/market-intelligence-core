@@ -69,6 +69,9 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R61 | Bouchaud, J.-P., Bonart, J., Donier, J. & Gould, M. (2018). *Trades, Quotes and Prices: Financial Markets Under the Microscope*. Cambridge University Press. | doi:10.1017/9781316659335 |
 | R62 | Amihud, Y. (2002). Illiquidity and stock returns: cross-section and time-series effects. *Journal of Financial Markets* 5(1), 31–56. | doi:10.1016/S1386-4181(01)00024-6 |
 | R63 | Corwin, S. A. & Schultz, P. (2012). A simple way to estimate bid-ask spreads from daily high and low prices. *Journal of Finance* 67(2), 719–760. | doi:10.1111/j.1540-6261.2012.01729.x |
+| R64 | Jaynes, E. T. (1957). Information theory and statistical mechanics. *Physical Review* 106(4), 620–630. | doi:10.1103/PhysRev.106.620 |
+| R65 | Vasicek, O. (1976). A test for normality based on sample entropy. *Journal of the Royal Statistical Society B* 38(1), 54–59. | doi:10.1111/j.2517-6161.1976.tb01566.x |
+| R66 | Lillo, F. & Mantegna, R. N. (2000). Variety and volatility in financial markets. *Physical Review E* 62(5), 6126–6134. | doi:10.1103/PhysRevE.62.6126 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

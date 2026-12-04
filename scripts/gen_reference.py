@@ -344,6 +344,11 @@ def physics_reference():
         y = all_losses[all_losses > u] - u
         xi, _, beta = genpareto.fit(y, floc=0)
         out[name]["gpd"] = {"xi": float(xi), "beta": float(beta), "threshold": float(u), "n_excess": int(len(y))}
+        # Statistical mechanics: permutation entropy (ordpy) and Vasicek entropy (scipy).
+        import ordpy
+        from scipy.stats import differential_entropy
+        out[name]["perm_entropy"] = float(ordpy.permutation_entropy(r, dx=3))
+        out[name]["vasicek_entropy"] = float(differential_entropy(r, method="vasicek"))
     return out
 
 

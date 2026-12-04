@@ -63,6 +63,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let mut stats = Vec::new();
+    let mut liquid: Vec<String> = Vec::new();
     let mut tail_stats: Vec<tails::Tails> = Vec::new();
     let mut pooled: Vec<f64> = Vec::new();
     // (daily swing, median daily value, Amihud, Corwin-Schultz spread) per liquid share.
@@ -92,6 +93,7 @@ fn main() -> anyhow::Result<()> {
         let p = predictability::test(&returns, &log_prices);
         let d = distribution::describe(&returns, 250.0);
         stats.push((symbol.clone(), diffusion::diffusion(&returns, &p, &d)));
+        liquid.push(symbol.clone());
         // Fat tails (#264): each share's tail, and its returns in units of its own swing for
         // the pooled test of the inverse cubic law.
         let sd = (returns.iter().map(|r| r * r).sum::<f64>() / returns.len() as f64).sqrt();
@@ -181,6 +183,7 @@ fn main() -> anyhow::Result<()> {
         "sqrt_t": sqrt_t,
         "random_matrices": rmt_study(&series),
         "mechanics": mechanics(&mech),
+        "temperature": temperature(&series, &liquid),
         "tails": {
             "zeta_p10_p50_p90": zetas,
             "pooled": pooled_fit,
@@ -251,6 +254,19 @@ fn main() -> anyhow::Result<()> {
             .map_or("–".into(), |x| format!("{:.2}%", x * 100.0)),
         me["shares"],
         me["amihud_vs_spread_spearman"].as_f64().unwrap_or(f64::NAN),
+    );
+    let te = &out["temperature"];
+    let md = format!(
+        "{md}\n**Statistical mechanics:** the market's temperature (each day's spread of returns across liquid shares) averages {} a day, and on a typical day {} of shares move with the market. Forecasting next month's market swing out of sample ({} months), adding temperature to the market's own last month changed the squared error by {} (Diebold-Mariano p {:.2}).\n",
+        te["mean_dispersion"]
+            .as_f64()
+            .map_or("–".into(), |x| format!("{:.2}%", x * 100.0)),
+        pct(te["mean_herding"].as_f64().unwrap_or(0.0)),
+        te["forecasts"],
+        te["mse_change"]
+            .as_f64()
+            .map_or("–".into(), |x| format!("{:+.0}%", x * 100.0)),
+        te["dm_p"].as_f64().unwrap_or(f64::NAN),
     );
     let rm = &out["random_matrices"];
     let md = format!(
@@ -421,5 +437,81 @@ fn mechanics(m: &[(f64, f64, f64, f64)]) -> serde_json::Value {
         "shares": m.len(),
         "impact_median": {"1e5": at(1e5), "1e6": at(1e6), "1e7": at(1e7)},
         "amihud_vs_spread_spearman": cov / var,
+    })
+}
+
+/// Months ahead and behind in the temperature test, and the history before the first forecast.
+const MONTH: usize = 21;
+const WARMUP: usize = 500;
+
+/// The market as a physical ensemble (#267): each day's equal-weighted market move across the
+/// liquid shares, its cross-sectional spread ("temperature") and the share moving with it
+/// ("herding"); then whether temperature helps forecast next month's market swing out of sample.
+fn temperature(
+    series: &HashMap<String, Vec<(NaiveDate, Row)>>,
+    liquid: &[String],
+) -> serde_json::Value {
+    let mut by_day: std::collections::BTreeMap<NaiveDate, Vec<f64>> = Default::default();
+    for s in liquid {
+        for (d, r) in &series[s] {
+            let x = (r.close / r.prev_close).ln();
+            if x.is_finite() && x.abs() < std::f64::consts::LN_2 {
+                by_day.entry(*d).or_default().push(x);
+            }
+        }
+    }
+    let mut m = Vec::new();
+    let mut disp = Vec::new();
+    let mut herd = Vec::new();
+    for v in by_day.values().filter(|v| v.len() >= 100) {
+        let n = v.len() as f64;
+        let mean = v.iter().sum::<f64>() / n;
+        let sd = (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+        m.push(mean);
+        disp.push(sd);
+        herd.push(v.iter().filter(|x| x.signum() == mean.signum()).count() as f64 / n);
+    }
+    let vol = |a: &[f64]| a.iter().map(|x| x * x).sum::<f64>().sqrt();
+    // Non-overlapping months: features from the month behind, target the month ahead.
+    let mut rows = Vec::new();
+    let mut t = WARMUP;
+    while t + MONTH <= m.len() {
+        let past = vol(&m[t - MONTH..t]);
+        let temp = disp[t - MONTH..t].iter().sum::<f64>() / MONTH as f64;
+        rows.push((past, temp, vol(&m[t..t + MONTH])));
+        t += MONTH;
+    }
+    let mut diff = Vec::new();
+    let (mut sse_base, mut sse_model) = (0.0, 0.0);
+    for k in 30..rows.len() {
+        let fit = &rows[..k];
+        let y: Vec<f64> = fit.iter().map(|r| r.2).collect();
+        let base = gm_domain::analysis::numeric::ols(
+            &fit.iter().map(|r| vec![1.0, r.0]).collect::<Vec<_>>(),
+            &y,
+        );
+        let model = gm_domain::analysis::numeric::ols(
+            &fit.iter().map(|r| vec![1.0, r.0, r.1]).collect::<Vec<_>>(),
+            &y,
+        );
+        let (Some(b), Some(mo)) = (base, model) else {
+            continue;
+        };
+        let (x0, x1, yy) = rows[k];
+        let eb = yy - (b.coef[0] + b.coef[1] * x0);
+        let em = yy - (mo.coef[0] + mo.coef[1] * x0 + mo.coef[2] * x1);
+        sse_base += eb * eb;
+        sse_model += em * em;
+        diff.push(em * em - eb * eb);
+    }
+    let dm = gm_domain::analysis::validation::diebold_mariano(&diff);
+    serde_json::json!({
+        "days": m.len(),
+        "mean_dispersion": disp.iter().sum::<f64>() / disp.len().max(1) as f64,
+        "mean_herding": herd.iter().sum::<f64>() / herd.len().max(1) as f64,
+        "forecasts": diff.len(),
+        "mse_change": sse_model / sse_base - 1.0,
+        "dm_stat": dm.statistic,
+        "dm_p": dm.p_value,
     })
 }
