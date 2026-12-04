@@ -1,0 +1,255 @@
+//! The UI kit (0.20, #277): the pieces every screen is built from, so the screens look like one
+//! app and lead with pictures, not paragraphs. Sizes and colours come from `tokens`.
+use gm_domain::analysis::lean::{Action as LeanAction, Vote};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::{
+    App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, PathBuilder, SharedString,
+    Styled as _, canvas, div, point, relative,
+};
+
+use crate::tokens;
+
+/// A card: a rounded, bordered panel on the page.
+pub fn card(cx: &App) -> Div {
+    let t = cx.theme();
+    v_flex()
+        .gap_2()
+        .p_4()
+        .rounded_lg()
+        .border_1()
+        .border_color(t.border)
+        .bg(t.secondary)
+}
+
+/// A section heading with the line that says how to read it.
+pub fn section(title: impl Into<SharedString>, how: impl Into<SharedString>, cx: &App) -> Div {
+    v_flex()
+        .gap_0p5()
+        .child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::BOLD)
+                .child(title.into()),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(how.into()),
+        )
+}
+
+pub fn lean_label(action: LeanAction, proven: bool) -> &'static str {
+    match (action, proven) {
+        (LeanAction::BuyNow, true) => "Buy: proven here",
+        (LeanAction::Avoid, true) => "Sell: proven here",
+        (LeanAction::BuyNow, false) => "Leaning buy now",
+        (LeanAction::Wait, _) => "Wait",
+        (LeanAction::Avoid, false) => "Avoid for now",
+    }
+}
+
+/// The lean's badge: solid for a proven call, outlined for a lean, so the two never look alike.
+pub fn lean_badge(action: LeanAction, proven: bool, cx: &App) -> Div {
+    let c = tokens::lean_color(action, cx);
+    let b = div()
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .font_weight(FontWeight::BOLD)
+        .child(lean_label(action, proven));
+    if proven {
+        b.bg(c).text_color(tokens::text_on(c, cx))
+    } else {
+        let ink = tokens::ink(c, cx);
+        b.border(tokens::OUTLINE_W)
+            .border_color(ink)
+            .text_color(ink)
+    }
+}
+
+/// One vote of the lean: a coloured dot, its name and what it says today.
+pub fn signal_light(vote: &Vote, cx: &App) -> Div {
+    h_flex()
+        .gap_1p5()
+        .items_center()
+        .child(
+            div()
+                .size(tokens::DOT)
+                .rounded_full()
+                .flex_none()
+                .bg(tokens::vote_color(vote.state, cx)),
+        )
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(vote.name.clone()),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(vote.words.clone()),
+        )
+}
+
+/// A horizontal gauge filled to `value` (0–1), with a tick at `mark` (e.g. "any day").
+pub fn meter(value: f64, mark: Option<f64>, color: Hsla, cx: &App) -> Div {
+    let pal = tokens::palette(cx);
+    let at = |x: f64| relative(x.clamp(0.0, 1.0) as f32);
+    div()
+        .relative()
+        .w(tokens::METER_W)
+        .h(tokens::METER_H)
+        .rounded_full()
+        // The page's track colour vanishes on a card; the faint text tone shows on both.
+        .bg(pal.mid)
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .h_full()
+                .rounded_full()
+                .w(at(value))
+                .bg(color),
+        )
+        .children(mark.map(|m| {
+            div()
+                .absolute()
+                .left(at(m))
+                .top(-tokens::METER_TICK_OVERHANG)
+                .h(tokens::METER_H + tokens::METER_TICK_OVERHANG * 2.0)
+                .w(tokens::METER_TICK_W)
+                .bg(pal.zero)
+        }))
+}
+
+/// A small line of recent closes, green if it ended higher than it began, red if lower.
+pub fn sparkline(closes: &[f64], large: bool, cx: &App) -> impl IntoElement {
+    let pal = tokens::palette(cx);
+    let (w, h) = if large {
+        (tokens::SPARK_L_W, tokens::SPARK_L_H)
+    } else {
+        (tokens::SPARK_W, tokens::SPARK_H)
+    };
+    let pts: Vec<f64> = closes.iter().copied().filter(|x| x.is_finite()).collect();
+    let color = match (pts.first(), pts.last()) {
+        (Some(a), Some(b)) if b < a => pal.down,
+        _ => pal.up,
+    };
+    canvas(
+        |_, _, _| {},
+        move |b, _, window, _| {
+            if pts.len() < 2 {
+                return;
+            }
+            let lo = pts.iter().copied().fold(f64::INFINITY, f64::min);
+            let hi = pts.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let span = (hi - lo).max(f64::MIN_POSITIVE);
+            let at = |i: usize, v: f64| {
+                point(
+                    b.origin.x + b.size.width * (i as f32 / (pts.len() - 1) as f32),
+                    b.origin.y + b.size.height * (((hi - v) / span) as f32),
+                )
+            };
+            let mut path = PathBuilder::stroke(tokens::LINE_BOLD);
+            path.move_to(at(0, pts[0]));
+            for (i, v) in pts.iter().enumerate().skip(1) {
+                path.line_to(at(i, *v));
+            }
+            if let Ok(p) = path.build() {
+                window.paint_path(p, color);
+            }
+        },
+    )
+    .w(w)
+    .h(h)
+    .flex_none()
+}
+
+/// A big number with the line that says what it counts.
+pub fn stat_tile(big: impl Into<SharedString>, caption: impl Into<SharedString>, cx: &App) -> Div {
+    v_flex()
+        .min_w(tokens::TILE_W)
+        .flex_1()
+        .gap_1()
+        .p_3()
+        .rounded_lg()
+        .bg(cx.theme().muted)
+        .child(
+            div()
+                .text_size(tokens::TEXT_STAT)
+                .font_weight(FontWeight::BOLD)
+                .child(big.into()),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(caption.into()),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gm_domain::analysis::lean::State;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AppContext as _, Bounds, Context, Point, Render, TestAppContext, Window, WindowBounds,
+        WindowOptions, px, size,
+    };
+
+    struct Kit;
+
+    impl Render for Kit {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let vote = Vote {
+                name: "Trend".into(),
+                state: State::For,
+                words: "above its 200-day average".into(),
+            };
+            card(cx)
+                .child(section(
+                    "Should I buy it now?",
+                    "The lean and its record",
+                    cx,
+                ))
+                .child(lean_badge(LeanAction::BuyNow, false, cx))
+                .child(lean_badge(LeanAction::Avoid, true, cx))
+                .child(signal_light(&vote, cx))
+                .child(meter(0.53, Some(0.51), cx.theme().success, cx))
+                .child(sparkline(&[1.0, 2.0, 1.5, 3.0], false, cx))
+                .child(sparkline(&[3.0, 1.0], true, cx))
+                .child(stat_tile("53%", "of 312 days like today rose", cx))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn every_piece_draws(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (window, _) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(800.), px(900.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Kit)).expect("window")
+        });
+        cx.update_window(window, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_lean_never_reads_as_proven() {
+        assert_eq!(lean_label(LeanAction::BuyNow, false), "Leaning buy now");
+        assert_eq!(lean_label(LeanAction::BuyNow, true), "Buy: proven here");
+        assert_ne!(
+            lean_label(LeanAction::Avoid, false),
+            lean_label(LeanAction::Avoid, true)
+        );
+    }
+}

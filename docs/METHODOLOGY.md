@@ -1560,7 +1560,9 @@ dropped.
   - Avoid if trend and momentum are against, or the trend is against after a big fall;
   - otherwise Wait.
   - A proven call (signals' `Basis::Proven`) replaces the lean.
-- **Record:** among past days whose month has finished, the share with
+- **Record:** if today's four votes matched fewer than `MIN_MONTHS` × 21 past days, days with
+  the same trend and momentum are used instead (`matched` says which). Among past days whose
+  month has finished, the share with
   P_{t+21}/P_t − 1 > `ROUND_TRIP_COST` among days with today's four historical votes, against all
   days. The Wilson range uses ⌊days/21⌋ separate months.
 - **NSE (`bin/physics`, run 4 Dec 2026; liquid shares, closes chained from close/prev_close):**

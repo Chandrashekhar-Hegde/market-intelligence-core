@@ -1,0 +1,219 @@
+{
+ "data": {
+  "symbol": "RELIANCE.NS",
+  "name": "Reliance Industries Limited",
+  "currency": "INR"
+ },
+ "plain": {
+  "action": "index_instead",
+  "answers": [
+   {
+    "question": "Buying for 3+ years",
+    "verdict": "Buy the index fund instead",
+    "why": "One company's past growth can't be told apart from its market's (NIFTY 50). So on its own it adds risk without adding expected return. Built from its own swings, it beat a 7% FD over 3 years in 62% of simulated futures."
+   },
+   {
+    "question": "If you own it",
+    "verdict": "Keep it all",
+    "why": "It is moving 1.0\u00d7 its usual amount, so there is no reason to hold less."
+   },
+   {
+    "question": "Trading in the next days",
+    "verdict": "Don't trade it short term",
+    "why": "No tested rule beat trading costs here, from 1 day to 3 months. Across the NIFTY 50 over 10 years, buying at the open and selling at the close lost 0.17% a trade after costs. The best signal (buying stocks that opened lower) paid in 2019-21 but has earned less than its costs since 2022. News, read by Gemini or the built-in reader, predicted nothing about the next day."
+   }
+  ],
+  "direction": "Up or down: can't be told. Guessing the direction 1 month ahead from its past was right 53% of the time, no better than always guessing up (53%).",
+  "drag": "Its swings (27% a year) cost about 3.6% a year of growth: a fall of 10% needs a rise of 11% to get back, so holdings that swing more need higher average returns just to keep up.",
+  "headline": "Buy the index fund instead. If you own it: keep it all.",
+  "how": "Worked out from every 1-month stretch in its history (2451 of them): what the money became in each, leaving out the best 5% and the worst 5%. Checked on 93 past dates without looking ahead, the range held 91% of the time (the aim is 90%).",
+  "ranges": [
+   {
+    "dip_percentiles": [],
+    "held": 0.9112125824454591,
+    "horizon_days": 1,
+    "label": "1 day",
+    "model": "past stretches",
+    "n_stretches": 2471,
+    "n_tested": 1971,
+    "peak_percentiles": [],
+    "percentiles": [],
+    "returns": [
+     -0.0230769622020239,
+     -0.008494666485830754,
+     0.0006003782931689653,
+     0.009278421855309615,
+     0.026954522537115482
+    ]
+   },
+   {
+    "dip_percentiles": [],
+    "held": 0.91324200913242,
+    "horizon_days": 3,
+    "label": "3 days",
+    "model": "past stretches",
+    "n_stretches": 2469,
+    "n_tested": 657,
+    "peak_percentiles": [],
+    "percentiles": [],
+    "returns": [
+     -0.04205940910301927,
+     -0.014632246454396784,
+     0.0017678960931362085,
+     0.01817833738310941,
+     0.05087614378051641
+    ]
+   },
+   {
+    "dip_percentiles": [],
+    "held": 0.9187817258883249,
+    "horizon_days": 5,
+    "label": "1 week",
+    "model": "past stretches",
+    "n_stretches": 2467,
+    "n_tested": 394,
+    "peak_percentiles": [],
+    "percentiles": [],
+    "returns": [
+     -0.05365454426441127,
+     -0.018466679416006035,
+     0.0037202413640310475,
+     0.02544548570545676,
+     0.0673755912961216
+    ]
+   },
+   {
+    "dip_percentiles": [],
+    "held": 0.9139784946236559,
+    "horizon_days": 21,
+    "label": "1 month",
+    "model": "past stretches",
+    "n_stretches": 2451,
+    "n_tested": 93,
+    "peak_percentiles": [],
+    "percentiles": [],
+    "returns": [
+     -0.08784643064261272,
+     -0.03313571478728498,
+     0.007231471264604006,
+     0.06520775906669771,
+     0.15367936923053488
+    ]
+   },
+   {
+    "dip_percentiles": [],
+    "held": 0.9354838709677419,
+    "horizon_days": 63,
+    "label": "3 months",
+    "model": "jump-diffusion",
+    "n_stretches": 2409,
+    "n_tested": 31,
+    "peak_percentiles": [],
+    "percentiles": [],
+    "returns": [
+     -0.15317662739661508,
+     -0.05943703921784814,
+     0.011760898340805567,
+     0.08884725634055478,
+     0.2120960579238424
+    ]
+   }
+  ],
+  "track_record": "Holding less when it swings more than usual, since Dec 2017: the worst fall was \u221235% instead of \u221245% for just holding, and it grew 11.0% a year instead of 14.4%. It saved money in the big falls but cost some growth (insurance, not extra return)."
+ },
+ "lean": {
+  "action": "buy_now",
+  "flip_level": 1317.3526685791014,
+  "headline": "Wait: the trend and the past year point different ways. On 243 past days with the same trend and momentum, 76% rose more than costs within a month (any day: 51%). Not a proven edge.",
+  "proven": false,
+  "record": {
+   "any_day": 0.5097771714415643,
+   "any_days": 2199,
+   "days": 243,
+   "high": 0.902539407099751,
+   "low": 0.43435469882387084,
+   "matched": "trend and momentum",
+   "rose": 0.757201646090535
+  },
+  "todo": {
+   "buy_near": 1341.6,
+   "stop": 1288.0,
+   "target": 1502.4,
+   "target_first": 0.27,
+   "capital": 1000000.0,
+   "shares": 111,
+   "amount": 148917.6,
+   "loss_at_stop": 5949.6,
+   "impact": 0.0011
+  },
+  "votes": [
+   {
+    "name": "Trend",
+    "state": "for",
+    "words": "above its 200-day average"
+   },
+   {
+    "name": "Momentum",
+    "state": "against",
+    "words": "down over the past year"
+   },
+   {
+    "name": "Swings",
+    "state": "against",
+    "words": "swinging more than usual"
+   },
+   {
+    "name": "Big fall",
+    "state": "neutral",
+    "words": "none this month"
+   },
+   {
+    "name": "News",
+    "state": "for",
+    "words": "strong good news"
+   },
+   {
+    "name": "5-Star",
+    "state": "neutral",
+    "words": "the checklist doesn't pass"
+   }
+  ]
+ },
+ "spark": [
+  1184.5,
+  1190.0,
+  1201.800048828125,
+  1196.199951171875,
+  1158.0,
+  1167.4000244140625,
+  1164.9000244140625,
+  1300.0,
+  1307.9000244140625,
+  1311.0,
+  1313.4000244140625,
+  1320.0,
+  1324.4000244140625,
+  1335.4000244140625,
+  1339.699951171875,
+  1339.699951171875,
+  1344.800048828125,
+  1367.0,
+  1363.0,
+  1375.5999755859375,
+  1377.5,
+  1351.0,
+  1373.9000244140625,
+  1396.199951171875,
+  1382.5999755859375,
+  1383.4000244140625,
+  1369.0999755859375,
+  1349.0999755859375,
+  1335.699951171875,
+  1341.6
+ ],
+ "report": {
+  "tails": {
+   "var_99": 0.041544663396456016
+  }
+ }
+}

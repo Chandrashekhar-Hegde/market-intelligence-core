@@ -1,0 +1,390 @@
+//! Instrument's first answer (0.20, #278): should I buy it now? The lean with its votes and
+//! record, what to do if buying, and how far the price can travel over time.
+use gm_domain::analysis::{
+    lean::{Action as LeanAction, Lean, State, Todo},
+    plain::RangeRow,
+};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::{
+    App, Bounds, Div, FontWeight, Hsla, ParentElement as _, PathBuilder, Pixels, Styled as _,
+    Window, canvas, div, point,
+};
+
+use crate::{api::Instrument, fmt, tokens, ui};
+
+/// A point as a share of the drawing's width and height.
+type Pt = (f32, f32);
+
+fn chance(x: f64) -> String {
+    format!("{:.0}%", x * 100.0)
+}
+
+pub fn lean_of(i: &Instrument) -> Option<(Lean, Option<Todo>)> {
+    let v = &i.analysis["lean"];
+    let lean: Lean = serde_json::from_value(v.clone()).ok()?;
+    let todo = serde_json::from_value(v["todo"].clone()).ok();
+    Some((lean, todo))
+}
+
+/// The lean's reason: its headline up to the first full stop, after "Leaning buy now: ".
+fn why(l: &Lean) -> String {
+    let first = l.headline.split(". ").next().unwrap_or_default();
+    let reason = first.split_once(": ").map_or(first, |(_, r)| r);
+    let mut c = reason.chars();
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_default()
+        .trim_end_matches('.')
+        .to_string()
+        + "."
+}
+
+/// The decision card: none when the history is too short for a lean.
+pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
+    let (l, todo) = lean_of(i)?;
+    let muted = cx.theme().muted_foreground;
+    let color = tokens::lean_color(l.action, cx);
+    let mut card = ui::card(cx)
+        .mt_4()
+        .child(
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child("Should I buy it now?"),
+        )
+        .child(
+            h_flex()
+                .gap_3()
+                .items_center()
+                .flex_wrap()
+                .child(ui::lean_badge(l.action, l.proven, cx))
+                .child(
+                    div()
+                        .text_size(tokens::TEXT_HERO)
+                        .font_weight(FontWeight::BOLD)
+                        .child(why(&l)),
+                ),
+        )
+        .child(
+            h_flex()
+                .mt_1()
+                .gap_x_5()
+                .gap_y_1()
+                .flex_wrap()
+                .children(l.votes.iter().map(|v| ui::signal_light(v, cx))),
+        );
+    if l.proven {
+        card = card.child(div().text_sm().child(l.headline.clone()));
+    } else if let Some(r) = &l.record {
+        card = card.child(
+            v_flex()
+                .mt_2()
+                .gap_1()
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .items_center()
+                        .child(ui::meter(r.rose, Some(r.any_day), color, cx))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(format!("{} of days like today", chance(r.rose))),
+                        ),
+                )
+                .child(div().text_sm().text_color(muted).child(format!(
+                    "On {} past days with the same {}, {} rose more than costs within a month (between {} and {}, counting separate months). On any day: {} (the tick). Not a proven edge.",
+                    fmt::count(r.days),
+                    r.matched,
+                    chance(r.rose),
+                    chance(r.low),
+                    chance(r.high),
+                    chance(r.any_day),
+                ))),
+        );
+    }
+    if let Some(t) = todo {
+        let ccy = i.currency.as_str();
+        let rel = |x: f64| fmt::pct(x / t.buy_near - 1.0);
+        card = card
+            .child(div().mt_2().font_weight(FontWeight::BOLD).child("If you buy"))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(ui::stat_tile(
+                        fmt::price(t.buy_near),
+                        "Buy near today's close, with a limit order",
+                        cx,
+                    ))
+                    .child(ui::stat_tile(
+                        fmt::price(t.stop),
+                        format!("Stop: sell if it falls here ({})", rel(t.stop)),
+                        cx,
+                    ))
+                    .child(ui::stat_tile(
+                        fmt::price(t.target),
+                        format!(
+                            "Target, three times the risk ({}): reached before the stop {} of the time if the last year repeats",
+                            rel(t.target),
+                            chance(t.target_first)
+                        ),
+                        cx,
+                    ))
+                    .child(ui::stat_tile(
+                        format!("{} shares", fmt::count(t.shares as usize)),
+                        format!(
+                            "Out of {}: {} in all; you lose {} if the stop is hit{}",
+                            fmt::money(t.capital, "INR"),
+                            fmt::money(t.amount, ccy),
+                            fmt::money(t.loss_at_stop, ccy),
+                            t.impact.map_or(String::new(), |m| format!(
+                                "; the order itself moves the price about {:.2}%",
+                                m * 100.0
+                            ))
+                        ),
+                        cx,
+                    )),
+            );
+    }
+    let trend_against = l
+        .votes
+        .iter()
+        .any(|v| v.name == "Trend" && v.state == State::Against);
+    let flip = match l.action {
+        LeanAction::BuyNow => Some(format!(
+            "It stops being a buy below {} (its 200-day average).",
+            fmt::price(l.flip_level)
+        )),
+        _ if trend_against => Some(format!(
+            "The trend turns up above {} (its 200-day average).",
+            fmt::price(l.flip_level)
+        )),
+        _ => None,
+    };
+    Some(card.children(flip.map(|f| div().text_sm().text_color(muted).child(f))))
+}
+
+/// Where the price can be after 1 day to 3 months: the middle half and 9 in 10 of past
+/// stretches, spreading out as time passes.
+fn spreading(rows: &[RangeRow], cx: &App) -> Option<impl gpui_kit::IntoElement> {
+    let rows: Vec<RangeRow> = rows
+        .iter()
+        .filter(|r| r.horizon_days > 0)
+        .cloned()
+        .collect();
+    let last = rows.iter().map(|r| r.horizon_days).max()? as f32;
+    let span = rows
+        .iter()
+        .flat_map(|r| [r.returns[0].abs(), r.returns[4].abs()])
+        .fold(0.0_f64, f64::max)
+        .max(f64::MIN_POSITIVE) as f32;
+    let pal = tokens::palette(cx);
+    // x by the square root of time, the way a random walk spreads; y: return, 0 in the middle.
+    let x = move |d: f32| (d / last).sqrt();
+    let y = move |r: f64| 0.5 - 0.45 * (r as f32 / span);
+    let band = |lo: usize, hi: usize| -> (Vec<Pt>, Vec<Pt>) {
+        let mut up = vec![(0.0, 0.5)];
+        let mut down = vec![(0.0, 0.5)];
+        for r in &rows {
+            up.push((x(r.horizon_days as f32), y(r.returns[hi])));
+            down.push((x(r.horizon_days as f32), y(r.returns[lo])));
+        }
+        (up, down)
+    };
+    let (outer, inner) = (band(0, 4), band(1, 3));
+    let median: Vec<(f32, f32)> = std::iter::once((0.0, 0.5))
+        .chain(
+            rows.iter()
+                .map(|r| (x(r.horizon_days as f32), y(r.returns[2]))),
+        )
+        .collect();
+    let fill =
+        |b: Bounds<Pixels>, up: &[(f32, f32)], down: &[(f32, f32)], c: Hsla, w: &mut Window| {
+            let at = |(px, py): (f32, f32)| {
+                point(
+                    b.origin.x + b.size.width * px,
+                    b.origin.y + b.size.height * py,
+                )
+            };
+            let mut p = PathBuilder::fill();
+            p.move_to(at(up[0]));
+            up[1..]
+                .iter()
+                .chain(down.iter().rev())
+                .for_each(|q| p.line_to(at(*q)));
+            p.close();
+            if let Ok(p) = p.build() {
+                w.paint_path(p, c);
+            }
+        };
+    let line = |b: Bounds<Pixels>, pts: &[(f32, f32)], c: Hsla, w: &mut Window| {
+        let at = |(px, py): (f32, f32)| {
+            point(
+                b.origin.x + b.size.width * px,
+                b.origin.y + b.size.height * py,
+            )
+        };
+        let mut p = PathBuilder::stroke(tokens::LINE_BOLD);
+        p.move_to(at(pts[0]));
+        pts[1..].iter().for_each(|q| p.line_to(at(*q)));
+        if let Ok(p) = p.build() {
+            w.paint_path(p, c);
+        }
+    };
+    let labels: Vec<(String, String)> = rows
+        .iter()
+        .map(|r| {
+            (
+                r.label.clone(),
+                format!("{} to {}", fmt::pct(r.returns[0]), fmt::pct(r.returns[4])),
+            )
+        })
+        .collect();
+    let muted = cx.theme().muted_foreground;
+    Some(
+        v_flex()
+            .gap_1()
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |b, _, w, _| {
+                        fill(b, &outer.0, &outer.1, pal.fan_outer, w);
+                        fill(b, &inner.0, &inner.1, pal.fan_inner, w);
+                        line(b, &[(0.0, 0.5), (1.0, 0.5)], pal.mid, w);
+                        line(b, &median, pal.zero, w);
+                    },
+                )
+                .w_full()
+                .h(tokens::MOUNTAIN_H),
+            )
+            .child(
+                h_flex()
+                    .gap_x_5()
+                    .gap_y_1()
+                    .flex_wrap()
+                    .children(labels.into_iter().map(|(label, range)| {
+                        h_flex()
+                            .gap_1()
+                            .text_sm()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
+                            .child(div().text_color(muted).child(range))
+                    })),
+            ),
+    )
+}
+
+/// "How it moves": the spreading range and three numbers from the physics of markets (0.19).
+pub fn how_it_moves(i: &Instrument, cx: &App) -> Option<Div> {
+    let picture = spreading(&i.plain.ranges, cx)?;
+    let rep = &i.analysis["report"];
+    let mut tiles = h_flex().gap_2().flex_wrap();
+    if let Some(v) = rep["tails"]["var_99"].as_f64() {
+        tiles = tiles.child(ui::stat_tile(
+            format!("−{:.1}%", (1.0 - (-v).exp()) * 100.0),
+            "A 1-in-100-day fall: about two or three days a year fall further",
+            cx,
+        ));
+    }
+    if let Some((l, todo)) = lean_of(i) {
+        if let Some(v) = l.votes.iter().find(|v| v.name == "Big fall") {
+            tiles = tiles.child(ui::stat_tile(
+                if v.state == State::Against {
+                    "Yes"
+                } else {
+                    "No"
+                },
+                format!(
+                    "A big fall this month? After one, moves stay larger for weeks ({})",
+                    v.words
+                ),
+                cx,
+            ));
+        }
+        if let Some(m) = todo.and_then(|t| t.impact) {
+            tiles = tiles.child(ui::stat_tile(
+                format!("{:.2}%", m * 100.0),
+                "How far a ₹10 lakh-sized order moves its own price",
+                cx,
+            ));
+        }
+    }
+    Some(
+        v_flex()
+            .mt_6()
+            .gap_2()
+            .child(ui::section(
+                "How far it can go",
+                "Where the price ended after 1 day to 3 months in its own past: the darker band holds the middle 50%, the lighter 90%. The range spreads out as time passes.",
+                cx,
+            ))
+            .child(picture)
+            .child(tiles),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AppContext as _, Context, IntoElement, Point, Render, TestAppContext, WindowBounds,
+        WindowOptions, px, size,
+    };
+
+    /// RELIANCE's real answer, trimmed, with the lean switched to Buy now so every part draws.
+    fn reliance() -> Instrument {
+        let a: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/analyze_buy_now.json")).unwrap();
+        Instrument {
+            symbol: "RELIANCE.NS".into(),
+            name: "Reliance Industries Limited".into(),
+            currency: "INR".into(),
+            price: 1341.6,
+            change_pct: None,
+            plain: serde_json::from_value(a["plain"].clone()).unwrap(),
+            scoreboard: vec![],
+            findings: vec![],
+            bars: vec![],
+            quality: serde_json::Value::Null,
+            analysis: a,
+        }
+    }
+
+    struct Page(Instrument);
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            v_flex()
+                .children(decision_card(&self.0, cx))
+                .children(how_it_moves(&self.0, cx))
+        }
+    }
+
+    #[test]
+    fn the_answer_reads_plainly() {
+        let (l, todo) = lean_of(&reliance()).unwrap();
+        assert_eq!(l.action, LeanAction::BuyNow);
+        assert!(todo.is_some_and(|t| t.stop < t.buy_near && t.buy_near < t.target));
+        let w = why(&l);
+        assert!(w.ends_with('.') && w.starts_with(char::is_uppercase), "{w}");
+        assert!(!w.contains("Not a proven edge"), "{w}");
+    }
+
+    #[gpui_kit::test]
+    fn the_card_and_the_spreading_range_draw(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (window, _) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(900.), px(1400.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Page(reliance())))
+                .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+    }
+}

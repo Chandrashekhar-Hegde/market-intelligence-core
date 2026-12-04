@@ -55,6 +55,26 @@ pub const LINE_BOLD: Pixels = px(2.5);
 /// A colour key next to a series name.
 pub const SWATCH: Pixels = px(10.);
 
+// The UI kit (0.20, `ui.rs`).
+/// The lean's headline and a stat tile's big number.
+pub const TEXT_HERO: Pixels = px(26.);
+pub const TEXT_STAT: Pixels = px(22.);
+/// A sparkline beside a price, and a larger one in a card's header.
+pub const SPARK_W: Pixels = px(120.);
+pub const SPARK_H: Pixels = px(32.);
+pub const SPARK_L_W: Pixels = px(220.);
+pub const SPARK_L_H: Pixels = px(48.);
+/// A meter: its track, and the tick marking the comparison (e.g. "any day").
+pub const METER_W: Pixels = px(240.);
+pub const METER_H: Pixels = px(10.);
+pub const METER_TICK_W: Pixels = px(2.);
+pub const METER_TICK_OVERHANG: Pixels = px(4.);
+/// A signal light's dot, and the outline of a lean (not proven) badge.
+pub const DOT: Pixels = px(10.);
+pub const OUTLINE_W: Pixels = px(2.);
+/// A stat tile's least width, so a row of them wraps evenly.
+pub const TILE_W: Pixels = px(200.);
+
 // Inputs.
 pub const INPUT_S: Pixels = px(130.);
 pub const INPUT_M: Pixels = px(200.);
@@ -184,6 +204,48 @@ pub fn action_colors(action: Action, cx: &App) -> (Hsla, Hsla) {
     (bg, text_on(bg, cx))
 }
 
+/// WCAG's contrast for normal-size text: what coloured words on the page are taken to.
+const INK_CONTRAST: f32 = 4.5;
+/// How far each step moves a colour's lightness while looking for that contrast.
+const INK_STEP: f32 = 0.04;
+
+/// `c` made dark enough (on a light page) or light enough (on a dark one) to read as text on
+/// the page: the theme's green on white, for one, is too pale for words.
+pub fn ink(mut c: Hsla, cx: &App) -> Hsla {
+    let page = cx.theme().background;
+    let darker = page.l > 0.5;
+    while contrast(c, page) < INK_CONTRAST && c.l > 0.0 && c.l < 1.0 {
+        c.l = if darker {
+            (c.l - INK_STEP).max(0.0)
+        } else {
+            (c.l + INK_STEP).min(1.0)
+        };
+    }
+    c
+}
+
+/// The lean's colour: green to buy now, amber to wait, red to avoid.
+pub fn lean_color(action: gm_domain::analysis::lean::Action, cx: &App) -> Hsla {
+    use gm_domain::analysis::lean::Action as L;
+    let t = cx.theme();
+    match action {
+        L::BuyNow => t.success,
+        L::Wait => t.warning,
+        L::Avoid => t.danger,
+    }
+}
+
+/// A vote's light: green for, red against, grey neutral.
+pub fn vote_color(state: gm_domain::analysis::lean::State, cx: &App) -> Hsla {
+    use gm_domain::analysis::lean::State as S;
+    let t = cx.theme();
+    match state {
+        S::For => t.success,
+        S::Against => t.danger,
+        S::Neutral => t.muted_foreground,
+    }
+}
+
 /// A small badge ("Read by ...", "Worded by ..."): background and text.
 pub fn badge(cx: &App) -> (Hsla, Hsla) {
     (cx.theme().info, text_on(cx.theme().info, cx))
@@ -230,6 +292,15 @@ mod tests {
                 {
                     // WCAG's minimum for bold or large text.
                     assert!(contrast(bg, fg) >= 3.0, "{mode:?}: {}", contrast(bg, fg));
+                }
+                // A lean's outlined badge writes its colour on the page; a proven call's is solid.
+                use gm_domain::analysis::lean::Action as L;
+                for a in [L::BuyNow, L::Wait, L::Avoid] {
+                    let c = lean_color(a, cx);
+                    let page = cx.theme().background;
+                    let o = contrast(ink(c, cx), page);
+                    assert!(o >= INK_CONTRAST, "{mode:?} {a:?} outlined: {o}");
+                    assert!(contrast(c, text_on(c, cx)) >= 3.0, "{mode:?} {a:?} solid");
                 }
             }
         });
