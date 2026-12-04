@@ -169,6 +169,13 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `SQRT_T_HORIZONS` | 5, 21, 63 days | Convention | A week, a month and a quarter, the app's own periods |
 | `BROWNIAN_ALPHA` | 5% | Convention | Significance of the Brownian check's yes/no answers, as the tests it reads |
 
+## Aftershocks (`aftershock.rs`, 0.19)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `SHOCK_Q` | 1% | Convention | A "big fall" is a 1-in-100-day loss, the same tail as the app's 99% VaR; Petersen et al. 2010 [R69] condition on similar extreme moves |
+| `HORIZON` | 60 days | Convention | About three months, the longest horizon the app forecasts; Lillo & Mantegna 2003 [R68] follow the relaxation over a similar span |
+| `GAP` | 63 days | Convention | One quarter: falls closer together are one episode, so each episode's aftershocks are counted once |
+
 ## Statistical mechanics (`statmech.rs`, 0.19)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

@@ -13,8 +13,8 @@ It follows the format of [CHART-TO-QUANT.md](CHART-TO-QUANT.md). The NSE results
 `cargo run --release -p gm-api --bin physics` (method in METHODOLOGY, "Markets as a physical
 system"). Each idea joins the app's "Is the maths real?" list only with an out-of-sample test.
 
-The plan is in [plans/phase-0.19.md](plans/phase-0.19.md). Topics are added as they are built
-(#263–#268).
+The plan is in [plans/phase-0.19.md](plans/phase-0.19.md) (#263–#268). The app's Guide has a
+plain-words summary, "Markets as a physical system".
 
 ---
 
@@ -212,5 +212,58 @@ The plan is in [plans/phase-0.19.md](plans/phase-0.19.md). Topics are added as t
      round trip in charges. A ₹1 crore order is a different matter: it pays about 0.8% to the
      market just by being big, and more in a thinly traded share.
 
-## 7. Markets as a physical system
-To come (#268): aftershocks after crashes (Omori's law), and what physics can't explain.
+## 7. Markets as a physical system: aftershocks, and the limits
+1. **The physical idea.**
+   - After an earthquake, aftershocks die away as a power of time, n(t) ∝ t^(−p) (Omori, 1894).
+   - Lillo & Mantegna found the same after the 1987 crash, and Petersen et al. after thousands of
+     smaller shocks.
+   - A power law has a long memory. GARCH, the app's volatility model, forgets exponentially, so
+     a power-law calming would be something it misses.
+2. **What we did.** `analysis/aftershock.rs` (#268):
+   - finds the big falls (a day among the worst 1%, one per 63-day episode);
+   - averages how much larger than usual each of the next 60 days' moves were;
+   - fits both laws on the earlier half of the falls and judges them on the later half.
+
+   It is tested on simulated markets: one that calms as a power law is told apart from one that
+   fades exponentially, in both directions.
+3. **The maths.**
+   - **Excess:** e(t) = mean |r_{s+t}| / mean |r| − 1 over falls s.
+   - **Omori:** ln e = a − p ln t. **Exponential:** ln e = a − λt. This is GARCH(1,1)'s shape:
+     its expected excess variance decays as (α+β)^t.
+   - **Judging:** squared error on the later falls, on the log scale (which stresses the faint
+     tail) and on the plain scale (which stresses the first weeks). A law wins only on both.
+4. **Who.** Omori (1894); Utsu (the modified Omori law); Lillo & Mantegna (2003); Petersen, Wang,
+   Havlin & Stanley (2010); Sornette (crashes as critical points).
+5. **References.** [R67] Utsu, Ogata & Matsu'ura 1995 (Omori's formula); [R68] Lillo & Mantegna
+   2003; [R69] Petersen et al. 2010; [R70] Johansen, Ledoit & Sornette 2000; [R71] Feigenbaum
+   2001.
+6. **Result on NSE** (14,902 big falls in 1,185 liquid shares, split at 12 Mar 2021).
+   - **After a big fall, moves stay larger than usual for weeks.** The next day's moves are about
+     70% larger, and a month later still about 5–10% larger.
+   - **The power law fitted on the earlier falls** (p = 0.71) beat exponential fading on the log
+     scale (error 110 against 120), but lost on the plain scale (1.16 against 1.01).
+   - **Neither shape wins on both.** So GARCH stays, and no aftershock forecast is shown.
+
+### The honest negative: predicting crashes
+Johansen, Ledoit & Sornette read a crash as a "critical point". In their model the price
+accelerates with log-periodic wiggles before a crash, and fitting those wiggles was said to time
+it. Tested on data the fit hadn't seen, the wiggles are not distinguishable from what ordinary
+models produce (Feigenbaum 2001), and published predictions have mostly failed. Nothing in the
+app is built on it.
+
+### What physics explains, and what it can't
+- **It explains the shape of risk.** Fat tails with an exponent near 3, volatility that clusters
+  and calms slowly, ranges that widen like √t, correlations that are mostly noise, and impact that
+  grows like √size all hold on NSE as they do elsewhere. The app uses them where they beat the
+  simpler choice out of sample: clipped correlations (shown, not yet in Mix), impact (in orders),
+  and the √t ranges' coverage (scored).
+- **It doesn't explain direction.**
+  - The order of moves is close to random: permutation entropy is 0.996–0.999.
+  - The market's "temperature" doesn't forecast its next month.
+  - No physical idea here produced a Buy or Sell call.
+- **Why the limits:**
+  - **No conservation laws.** Money and attention aren't conserved the way energy is.
+  - **People learn.** A pattern that is found and traded on fades (the Lucas critique; Soros's
+    reflexivity). Physical laws don't change because someone measured them.
+  - **The rules change:** tick sizes, circuit limits, taxes and who trades. A market's
+    "constants" are estimates for a period, not laws.

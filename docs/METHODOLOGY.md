@@ -1530,3 +1530,18 @@ dropped.
     errors.
 - **Run 4 Dec 2026:** mean temperature 2.44% a day; herding 65%; over 86 months, temperature
   changed the squared error by +2% (p 0.49), so no edge.
+
+### Aftershocks (`aftershock.rs`, #268)
+- **Big falls:** a day at or below the series' 1% quantile, at least 63 days after the previous
+  counted fall, with 60 days after it.
+- **Excess:** each of the next 60 days' |r|, divided by the series' mean |r|, minus 1, averaged
+  over falls. In `bin/physics` it is pooled over all liquid shares' falls, sorted by date, with
+  the earlier half to fit and the later half to judge.
+- **Fits:** OLS of ln excess on ln t (Omori) and on t (exponential, GARCH(1,1)'s shape), on days
+  with positive excess.
+- **Judging:** squared error on the later half, on the log scale (positive days) and on the plain
+  scale (all days). A law wins only on both.
+- **Run 4 Dec 2026:**
+  - 14,902 falls, split at 12 Mar 2021, p = 0.71;
+  - log scale: power 110, exponential 120; plain scale: power 1.16, exponential 1.01;
+  - no winner, so GARCH is unchanged.
