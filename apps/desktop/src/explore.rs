@@ -214,7 +214,7 @@ impl ExploreView {
         if !self.india() {
             // Funds, ETFs and the momentum lean are India's (the lean was tested on NSE only).
             self.kind = "all";
-            if matches!(self.view, "momentum" | "five_star") {
+            if matches!(self.view, "momentum" | "five_star" | "buy_now") {
                 self.view = "consider";
             }
         }
@@ -298,7 +298,8 @@ impl Render for ExploreView {
                     .child(self.tab("v-consider", "Fit to consider", Some("consider"), None, cx))
                     .child(self.tab("v-avoid", "Avoid", Some("avoid"), None, cx))
                     .when(india, |r| {
-                        r.child(self.tab("v-momentum", "Momentum lean", Some("momentum"), None, cx))
+                        r.child(self.tab("v-buy-now", "Leaning buy now", Some("buy_now"), None, cx))
+                            .child(self.tab("v-momentum", "Momentum lean", Some("momentum"), None, cx))
                             .child(self.tab("v-five-star", "5-Star watch", Some("five_star"), None, cx))
                             .child(div().w(crate::tokens::GAP))
                             .child(self.tab("k-all", "All", None, Some("all"), cx))
@@ -562,6 +563,8 @@ impl Render for ExploreView {
                                 .text_right()
                                 .child("Price"),
                         )
+                        .child(div().w(crate::tokens::COL_LABEL).pl_4().child("Lean"))
+                        .child(div().w(crate::tokens::SPARK_W).child("6 weeks"))
                         .child(sort_head(
                             "sort-1d",
                             "Today",
@@ -616,6 +619,12 @@ impl Render for ExploreView {
                                 .text_right()
                                 .child("Traded a day"),
                         )
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_NUM_L)
+                                .text_right()
+                                .child("₹10 lakh moves it"),
+                        )
                         .child(div().flex_1().pl_4().child("Why")),
                 );
                 for (k, l) in rows.iter().enumerate() {
@@ -624,6 +633,7 @@ impl Render for ExploreView {
                     let price = tick.map_or(l.last_close, |t| t.price);
                     let today = tick.map_or(l.return_1d, |t| t.change_pct / 100.0);
                     let name = u.names.get(&l.symbol).cloned();
+                    let row_lean = u.leans.get(&l.symbol).cloned().unwrap_or_default();
                     let signed = |x: f64| {
                         div()
                             .w(crate::tokens::COL_NUM)
@@ -649,6 +659,10 @@ impl Render for ExploreView {
                             .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(symbol.clone()))))
                             .child(div().w(crate::tokens::COL_LABEL).font_weight(FontWeight::SEMIBOLD).child(format!("{}{}", l.symbol, if l.etf { " · ETF" } else { "" })))
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::price(price)))
+                            .child(div().w(crate::tokens::COL_LABEL).pl_4().text_sm().font_weight(FontWeight::SEMIBOLD).children(row_lean.action.map(|a| {
+                                div().text_color(crate::tokens::ink(crate::tokens::lean_color(a, cx), cx)).child(crate::ui::lean_label(a, false))
+                            })))
+                            .child(div().w(crate::tokens::SPARK_W).child(crate::ui::sparkline(&row_lean.spark, false, cx)))
                             .child(signed(today))
                             .child(signed(l.return_3d))
                             .child(signed(l.return_1w))
@@ -658,6 +672,7 @@ impl Render for ExploreView {
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::pct(l.worst_fall_1y)))
                             // Currency pairs and the futures lists have no traded value to show.
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(if l.median_value > 0.0 { traded(l.median_value) } else { "–".to_string() }))
+                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child(row_lean.impact_10l.map_or("–".to_string(), |m| format!("{:.2}%", m * 100.0))))
                             .child(div().flex_1().min_w_0().pl_4().text_sm().text_color(muted).truncate().child(match (self.view, l.momentum_12_1) {
                                 ("momentum", Some(m)) => format!("Rose {} over the past year (skipping the last month). {}", fmt::pct(m), l.reasons.join(" ")),
                                 _ => [name.clone().unwrap_or_default(), l.reasons.join(" ")]
@@ -668,9 +683,10 @@ impl Render for ExploreView {
                             })),
                     );
                 }
-                v_flex()
-                    .child(intro)
-                    .child(crate::tokens::wide_table("stocks-table", list))
+                v_flex().child(intro).child(crate::tokens::wide_table(
+                    "stocks-table",
+                    div().min_w(crate::tokens::EXPLORE_TABLE_MIN).child(list),
+                ))
             }
         };
         v_flex().w_full().child(header).child(
