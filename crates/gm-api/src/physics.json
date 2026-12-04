@@ -21,6 +21,15 @@
     0.733219849975461
   ],
   "liquid_shares": 1185,
+  "mechanics": {
+    "amihud_vs_spread_spearman": 0.6097006269402581,
+    "impact_median": {
+      "1e5": 0.0007732645221402491,
+      "1e6": 0.0024452771237648864,
+      "1e7": 0.007732645221402491
+    },
+    "shares": 1185
+  },
   "random_matrices": {
     "realised_vol": {
       "clipped": 0.11175598784473237,

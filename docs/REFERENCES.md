@@ -65,6 +65,10 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R57 | Laloux, L., Cizeau, P., Bouchaud, J.-P. & Potters, M. (1999). Noise dressing of financial correlation matrices. *Physical Review Letters* 83(7), 1467–1470. | doi:10.1103/PhysRevLett.83.1467 |
 | R58 | Plerou, V., Gopikrishnan, P., Rosenow, B., Amaral, L. A. N. & Stanley, H. E. (1999). Universal and nonuniversal properties of cross correlations in financial time series. *Physical Review Letters* 83(7), 1471–1474. | doi:10.1103/PhysRevLett.83.1471 |
 | R59 | Ledoit, O. & Wolf, M. (2004). A well-conditioned estimator for large-dimensional covariance matrices. *Journal of Multivariate Analysis* 88(2), 365–411. | doi:10.1016/S0047-259X(03)00096-4 |
+| R60 | Tóth, B., Lempérière, Y., Deremble, C., de Lataillade, J., Kockelkoren, J. & Bouchaud, J.-P. (2011). Anomalous price impact and the critical nature of liquidity in financial markets. *Physical Review X* 1(2), 021006. | doi:10.1103/PhysRevX.1.021006 |
+| R61 | Bouchaud, J.-P., Bonart, J., Donier, J. & Gould, M. (2018). *Trades, Quotes and Prices: Financial Markets Under the Microscope*. Cambridge University Press. | doi:10.1017/9781316659335 |
+| R62 | Amihud, Y. (2002). Illiquidity and stock returns: cross-section and time-series effects. *Journal of Financial Markets* 5(1), 31–56. | doi:10.1016/S1386-4181(01)00024-6 |
+| R63 | Corwin, S. A. & Schultz, P. (2012). A simple way to estimate bid-ask spreads from daily high and low prices. *Journal of Finance* 67(2), 719–760. | doi:10.1111/j.1540-6261.2012.01729.x |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

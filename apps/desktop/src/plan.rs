@@ -414,11 +414,16 @@ pub fn orders(o: &Outcome, sell_by: Option<&str>, prices_as_of: Option<&str>) ->
         }
         let price = b.amount / b.units;
         out.push(format!(
-            "Buy {} {} at about ₹{} ({}), with a limit order at or near that price.",
+            "Buy {} {} at about ₹{} ({}), with a limit order at or near that price.{}",
             b.units,
             b.symbol,
             fmt::price(price),
-            fmt::money(b.amount, "INR")
+            fmt::money(b.amount, "INR"),
+            b.impact.map_or(String::new(), |m| format!(
+                " An order this size moves its price by about {:.2}% ({}), so a limit a little above the last price fills.",
+                m * 100.0,
+                fmt::money(m * b.amount, "INR")
+            ))
         ));
         if let Some(s) = o.stop {
             out.push(format!(
@@ -553,6 +558,7 @@ mod tests {
 
     fn etf() -> Bought {
         Bought {
+            impact: Some(0.0012),
             symbol: "NIFTYBEES".into(),
             name: "NIFTY 50 ETF (NIFTYBEES)".into(),
             units: 341.0,
@@ -566,6 +572,11 @@ mod tests {
         let lines = orders(&o, Some("2026-12-31"), Some("2026-12-02"));
         assert!(
             lines[0].starts_with("Buy 341 NIFTYBEES at about ₹292.40 (₹99,708)"),
+            "{lines:#?}"
+        );
+        // The square-root law's impact: 0.12% of ₹99,708 is ₹120.
+        assert!(
+            lines[0].contains("moves its price by about 0.12% (₹120)"),
             "{lines:#?}"
         );
         // 292.40 × (1 − 0.042) = 280.12
@@ -586,6 +597,7 @@ mod tests {
         let held = orders(&outcome("x", vec![etf()], None), None, None);
         assert!(held.iter().all(|l| !l.contains("Stop-loss")), "{held:#?}");
         let fund = Bought {
+            impact: None,
             symbol: "AMFI:147531".into(),
             name: "Canara Robeco Overnight Fund".into(),
             units: 6.943,

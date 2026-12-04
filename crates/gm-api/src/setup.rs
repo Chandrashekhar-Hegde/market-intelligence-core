@@ -119,6 +119,20 @@ pub async fn setup(
     };
     let risk = q.risk.unwrap_or_else(|| sizing::book_risk(above, 0));
     let position = sizing::position(q.capital, risk, entry, stop, COST);
+    // What the order does to the price (square-root law, 0.19): the last year's daily swing and
+    // median traded value.
+    let year = &bars[bars.len().saturating_sub(250)..];
+    let r: Vec<f64> = year
+        .windows(2)
+        .map(|w| (w[1].close / w[0].close).ln())
+        .collect();
+    let m = r.iter().sum::<f64>() / r.len().max(1) as f64;
+    let sd = (r.iter().map(|x| (x - m).powi(2)).sum::<f64>() / r.len().max(2) as f64).sqrt();
+    let mut v: Vec<f64> = year.iter().map(|b| b.close * b.volume).collect();
+    v.sort_by(f64::total_cmp);
+    let impact = position
+        .as_ref()
+        .and_then(|p| gm_domain::analysis::impact::impact(p.notional, v[v.len() / 2], sd));
 
     // The tested record: the study's row for this market filter and the nearest fixed target.
     let record: Value = serde_json::from_str(RECORD).unwrap_or(Value::Null);
@@ -159,6 +173,7 @@ pub async fn setup(
         "risk": risk,
         "risk_from": if q.risk.is_some() { "yours" } else if above { "the book's normal 0.6%" } else { "the book's 0.25% when the market is under its 10-day EMA" },
         "position": position,
+        "impact": impact,
         "no_edge_win": setup::no_edge_win(target),
         "breakeven_win": setup::breakeven_win(target, COST / ((entry - stop) / entry).max(1e-9)),
         "record": nearest,

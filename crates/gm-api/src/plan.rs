@@ -126,6 +126,8 @@ pub(crate) async fn plan_route(
         series.push(None);
     }
 
+    let mut liquidity: std::collections::HashMap<String, (f64, f64)> =
+        std::collections::HashMap::new();
     let (picks_all, momentum, skipped, last_day): (
         Vec<String>,
         Vec<String>,
@@ -141,6 +143,15 @@ pub(crate) async fn plan_route(
             if let Some(i) = holdings.iter().position(|h| h.symbol == sym) {
                 return Some(i);
             }
+            // The last year's daily swing and median traded value, for the order's impact.
+            let year = &points[points.len().saturating_sub(250)..];
+            let r: Vec<f64> = year.iter().map(|p| p.2 as f64).collect();
+            let m = r.iter().sum::<f64>() / r.len().max(1) as f64;
+            let sd =
+                (r.iter().map(|x| (x - m).powi(2)).sum::<f64>() / r.len().max(2) as f64).sqrt();
+            let mut v: Vec<f64> = year.iter().map(|p| p.3 as f64).collect();
+            v.sort_by(f64::total_cmp);
+            liquidity.insert(sym.to_string(), (sd, v[v.len() / 2]));
             holdings.push(Holding {
                 symbol: sym.to_string(),
                 name: name.to_string(),
@@ -332,6 +343,15 @@ pub(crate) async fn plan_route(
     })
     .await
     .map_err(|e| ApiError::bad_request(format!("plan task failed: {e}")))?;
+    // What each order does to its own price (square-root law).
+    let mut result = result;
+    for o in &mut result.options {
+        for b in &mut o.bought {
+            if let Some((sd, v)) = liquidity.get(&b.symbol) {
+                b.impact = gm_domain::analysis::impact::impact(b.amount, *v, *sd);
+            }
+        }
+    }
     Ok(Json(serde_json::json!({
         "plan": result,
         "history_days": common.len(),
