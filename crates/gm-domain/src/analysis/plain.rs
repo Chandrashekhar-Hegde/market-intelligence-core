@@ -936,9 +936,6 @@ mod tests {
         );
         let stormy = plain(&report(3.0), None, 0.07, Kind::Other);
         assert_eq!(stormy.action, Action::Trim, "{stormy:?}");
-        assert!(
-            stormy.answers[1].verdict.starts_with("Sell "),
-            "{stormy:?}"
-        );
+        assert!(stormy.answers[1].verdict.starts_with("Sell "), "{stormy:?}");
     }
 }
