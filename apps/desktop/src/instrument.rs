@@ -1574,7 +1574,11 @@ impl Render for InstrumentView {
                                 ),
                         )
                         .children(i.analysis["rupees"]["note"].as_str().map(|n| {
-                            div().mb_2().text_sm().text_color(muted).child(n.to_string())
+                            div()
+                                .mb_2()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(n.to_string())
                         }))
                         .child(pnl_rows(
                             &p.ranges,
