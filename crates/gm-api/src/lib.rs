@@ -1142,6 +1142,58 @@ fn asset_of(
     (class, gm_domain::asset::costs(&meta.symbol, class))
 }
 
+/// An instrument priced in another currency, seen from India: its prices in rupees (each day's
+/// price times that day's rate), with the rate's own move. None for rupee prices, for currency
+/// pairs (USD/INR already is the rupee view) and when the rate can't be fetched.
+pub(crate) struct RupeeView {
+    pub(crate) prices: Vec<(chrono::NaiveDate, f64)>,
+    pair: String,
+    currency: String,
+    rate_from: (chrono::NaiveDate, f64),
+    rate_to: (chrono::NaiveDate, f64),
+}
+
+pub(crate) async fn rupee_view(
+    state: &AppState,
+    chart: &ChartData,
+    range: &str,
+) -> Option<RupeeView> {
+    let meta = &chart.meta;
+    if asset_of(meta).0 == gm_domain::asset::AssetClass::Currency {
+        return None;
+    }
+    let cur = meta.currency.as_deref()?;
+    // London prices in pence: the pound's rate, scaled.
+    let (code, scale) = match cur {
+        "INR" => return None,
+        "GBp" | "GBX" => ("GBP", 0.01),
+        c => (c, 1.0),
+    };
+    let pair = format!("{code}INR=X");
+    let rates = state.yahoo.chart(&pair, range).await.ok()?;
+    let rate: Vec<(chrono::NaiveDate, f64)> = rates
+        .bars
+        .iter()
+        .map(|b| (b.date, b.close * scale))
+        .collect();
+    let prices: Vec<(chrono::NaiveDate, f64)> = chart
+        .bars
+        .iter()
+        .map(|b| (b.date, b.adjusted_close()))
+        .collect();
+    let prices = gm_domain::fx::in_rupees(&prices, &rate);
+    let first = prices.first()?.0;
+    let rate_from = *rate.iter().rev().find(|r| r.0 <= first)?;
+    let rate_to = *rate.last()?;
+    Some(RupeeView {
+        prices,
+        pair,
+        currency: code.to_string(),
+        rate_from,
+        rate_to,
+    })
+}
+
 /// How the plain-words module should treat an instrument.
 fn plain_kind(
     instrument_type: Option<&str>,
@@ -1331,14 +1383,43 @@ async fn analyze_instrument(
         .fd
         .filter(|r| (0.0..0.5).contains(r))
         .unwrap_or(gm_domain::analysis::DEPOSIT_RATE);
-    let plain = gm_domain::analysis::plain::plain(
+    let mut plain = gm_domain::analysis::plain::plain(
         &report,
         advice.as_ref(),
         fd,
         plain_kind(meta.instrument_type.as_deref(), meta.name.as_deref()),
     );
+    // In rupees: what an Indian holding it gets back includes the currency's own move, so the
+    // rows behind every ₹ figure are rebuilt from the price in rupees.
+    let rupees = match rupee_view(&state, &chart, range).await {
+        Some(v) => {
+            let returns = gm_domain::fx::log_returns(&v.prices);
+            let rows = tokio::task::spawn_blocking(move || {
+                gm_domain::analysis::plain::range_rows(
+                    &gm_domain::analysis::validation::chance_checks(&returns),
+                )
+            })
+            .await
+            .unwrap_or_default();
+            if !rows.is_empty() {
+                plain.ranges = rows;
+            }
+            let ((d0, r0), (d1, r1)) = (v.rate_from, v.rate_to);
+            Some(serde_json::json!({
+                "pair": v.pair,
+                "rate_from": {"date": d0, "rate": r0},
+                "rate_to": {"date": d1, "rate": r1},
+                "note": format!(
+                    "Every ₹ figure is in rupees: it includes the {}'s move against the rupee, from ₹{:.2} on {} to ₹{:.2} on {} ({:+.1}%). The other figures are in {}.",
+                    v.currency, r0, d0.format("%-d %b %Y"), r1, d1.format("%-d %b %Y"), (r1 / r0 - 1.0) * 100.0, v.currency
+                ),
+            }))
+        }
+        None => None,
+    };
     let (class, costs) = asset_of(meta);
     Ok(Json(serde_json::json!({
+        "rupees": rupees,
         "asset": {
             "class": class,
             "route": gm_domain::asset::route(&meta.symbol, class),
@@ -1405,8 +1486,14 @@ async fn goal_odds(
         .chart(&q.symbol, "10y")
         .await
         .map_err(ApiError::provider)?;
-    let closes: Vec<f64> = chart.bars.iter().map(|b| b.adjusted_close()).collect();
-    let returns: Vec<f64> = closes.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
+    // In rupees for a foreign-currency instrument, as the analysis' ₹ rows.
+    let returns: Vec<f64> = match rupee_view(&state, &chart, "10y").await {
+        Some(v) => gm_domain::fx::log_returns(&v.prices),
+        None => {
+            let closes: Vec<f64> = chart.bars.iter().map(|b| b.adjusted_close()).collect();
+            closes.windows(2).map(|w| (w[1] / w[0]).ln()).collect()
+        }
+    };
     if returns.len() < GOAL_HORIZONS[0] + 20 {
         return Err(ApiError::bad_request(format!(
             "{}: too little history",
@@ -4405,9 +4492,16 @@ mod tests {
                     // with its last trade far in the past so a live tick is newer.
                     (false, "ETH-USD") => (
                         StatusCode::OK,
-                        CHART
+                        if ten_years { CHART_10Y } else { CHART }
                             .replace("\"symbol\":\"RELIANCE.NS\"", "\"symbol\":\"ETH-USD\"")
                             .replace("\"currency\":\"INR\"", "\"currency\":\"USD\""),
+                    ),
+                    // The dollar in rupees, for the rupee view of USD instruments: the same
+                    // fixture's days, as a rate (its own moves are what is checked).
+                    (false, "USDINR=X") => (
+                        StatusCode::OK,
+                        if ten_years { CHART_10Y } else { CHART }
+                            .replace("\"symbol\":\"RELIANCE.NS\"", "\"symbol\":\"USDINR=X\""),
                     ),
                     // RELIANCE.BO: the BSE twin of the NSE fixture.
                     (false, "RELIANCE.BO") => (
@@ -6247,6 +6341,8 @@ mod tests {
         let report = &body["report"];
         assert_eq!(report["symbol"], "RELIANCE.NS");
         assert_eq!(report["n_returns"], 247);
+        // Priced in rupees: no rupee view.
+        assert!(body["rupees"].is_null(), "{}", body["rupees"]);
         // A share: NSE delivery costs, no "how to hold it" line.
         assert_eq!(body["asset"]["class"], "share", "{}", body["asset"]);
         assert_eq!(body["asset"]["costs"]["rate"], 0.0025);
@@ -6476,6 +6572,34 @@ mod tests {
             .await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "days={days}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_dollar_instruments_rupee_figures_include_the_dollars_move() {
+        let app = market_app(false, None).await;
+        let (status, body) =
+            get_json(app.clone(), "/api/v1/analyze?symbol=ETH-USD&range=10y").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let r = &body["rupees"];
+        assert_eq!(r["pair"], "USDINR=X", "{r}");
+        assert!(
+            r["note"]
+                .as_str()
+                .unwrap()
+                .contains("includes the USD's move against the rupee"),
+            "{r}"
+        );
+        // In this fixture the "rate" moves exactly as the asset, so the rupee price is the
+        // square of the dollar one: the 5-to-95 spread of every period is wider in rupees.
+        let spread = |p: &serde_json::Value| p[95].as_f64().unwrap() - p[5].as_f64().unwrap();
+        let dollar = &body["report"]["validation"]["chance_of_gain"][0]["percentiles"];
+        let rupee = &body["plain"]["ranges"][0]["percentiles"];
+        assert!(
+            spread(rupee) > 1.5 * spread(dollar),
+            "{} vs {}",
+            spread(rupee),
+            spread(dollar)
+        );
     }
 
     #[tokio::test]

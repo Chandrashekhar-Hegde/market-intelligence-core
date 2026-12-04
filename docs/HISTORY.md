@@ -617,3 +617,6 @@ The owner: "The compare feature is broken."
   - Each instrument now has a class, costs through its Indian route (from a broker's published
     schedule), and a line saying how a resident can hold it, following RBI's rules for forex.
   - WTI crude no longer fails to analyse on its −$37.63 day.
+- **3 Dec (night): results in rupees (#258).** Gold futures' "₹10,000 → profit or loss" used
+  to be a dollar return written in rupees. It now includes the dollar's move against the rupee,
+  as do goals and pasted holdings.

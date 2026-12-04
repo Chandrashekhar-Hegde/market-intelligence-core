@@ -2,8 +2,8 @@
 //! five years of daily closes. Nothing is stored (#91).
 //!
 //! Values are in rupees: each holding's last close × quantity × its currency's rupee rate
-//! (Yahoo's `{CUR}INR=X`). Each holding's returns stay in its own currency, so the volatility
-//! leaves out exchange-rate moves; the answer says so when currencies differ.
+//! (Yahoo's `{CUR}INR=X`). A foreign holding's swings are taken in rupees too (each day's price
+//! times that day's rate, 0.18), so the risk includes the currency's own moves.
 use axum::{Json, extract::State};
 use gm_domain::analysis::portfolio::{MAX_HOLDINGS, analyze};
 use serde::Deserialize;
@@ -65,13 +65,15 @@ pub async fn analyze_route(
         let value = last.close * h.quantity * rate;
         currencies.insert(currency.clone());
         values.push((chart.meta.symbol.clone(), value));
-        series.push(
-            chart
+        // In rupees, so a dollar holding's risk includes the dollar's moves.
+        series.push(match crate::rupee_view(&state, &chart, "5y").await {
+            Some(v) => v.prices,
+            None => chart
                 .bars
                 .iter()
                 .map(|b| (b.date, b.adjusted_close()))
                 .collect::<Vec<_>>(),
-        );
+        });
         rows.push(serde_json::json!({
             "symbol": chart.meta.symbol,
             "name": chart.meta.name,
@@ -90,7 +92,7 @@ pub async fn analyze_route(
         "holdings": rows,
         "stored": false,
         "note": if currencies.len() > 1 {
-            "Values are in rupees at today's rates; each holding's swings are in its own currency, so exchange-rate moves are left out of the risk."
+            "Values and swings are in rupees: a foreign holding's risk includes its currency's moves against the rupee."
         } else {
             "Nothing you paste is stored."
         },

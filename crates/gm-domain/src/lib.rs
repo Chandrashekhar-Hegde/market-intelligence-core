@@ -3,6 +3,7 @@ pub mod asset;
 pub mod context;
 pub mod event_study;
 pub mod features;
+pub mod fx;
 pub mod indicators;
 pub mod model;
 pub mod ontology;

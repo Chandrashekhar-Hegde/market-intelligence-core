@@ -1573,6 +1573,9 @@ impl Render for InstrumentView {
                                         .child(Input::new(&self.amount)),
                                 ),
                         )
+                        .children(i.analysis["rupees"]["note"].as_str().map(|n| {
+                            div().mb_2().text_sm().text_color(muted).child(n.to_string())
+                        }))
                         .child(pnl_rows(
                             &p.ranges,
                             amount.max(1.0),
