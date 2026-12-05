@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
 use gm_domain::analysis::{
-    exposure::{EXPOSURE_DAYS, Exposure, exposures},
+    exposure::{EXPOSURE_DAYS, Exposure, MIN_TIE_BETA, exposures},
     lean::Driver,
-    macro_news::{ASSETS, LEAN_SCORE},
+    macro_news::ASSETS,
     news_reader::NewsVote,
 };
 use serde::Serialize;
@@ -393,30 +393,35 @@ pub fn judge(
         });
     }
     let f = &ctx.factors;
-    // Market news: the desk's leans through those ties.
+    // Market news: the desk's leans, only through strong ties (the share moves at least half as
+    // much as the asset beyond its market). Small cross-sector betas are not a channel: summing
+    // them let one headline about carmakers move 471 IT and pharma shares (5 Dec 2026).
     let desk = &ctx.desk;
     let through: Vec<(f64, &Tie, &gm_domain::analysis::macro_news::AssetLean)> = ties
         .iter()
+        .filter(|t| t.beta.abs() >= MIN_TIE_BETA)
         .filter_map(|t| {
             let l = desk
                 .leans
                 .iter()
                 .find(|l| l.asset == t.asset && l.lean != 0)?;
-            Some((l.score * t.beta, t, l))
+            Some((f64::from(l.lean) * t.beta.signum(), t, l))
         })
         .collect();
-    let total: f64 = through.iter().map(|x| x.0).sum();
-    if total.abs() >= LEAN_SCORE
-        && let Some((_, t, l)) = through
-            .iter()
-            .filter(|x| x.0.signum() == total.signum())
-            .max_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+    let ups = through.iter().any(|x| x.0 > 0.0);
+    let downs = through.iter().any(|x| x.0 < 0.0);
+    if ups != downs
+        && let Some((sign, t, l)) = through.iter().max_by(|a, b| {
+            (a.2.score * a.1.beta)
+                .abs()
+                .total_cmp(&(b.2.score * b.1.beta).abs())
+        })
     {
         let story = l.drivers.first().and_then(|&i| desk.stories.get(i));
         let way = if l.lean > 0 { "up" } else { "down" };
         parts.push(Part {
             source: "market news",
-            stance: total.signum() as i8,
+            stance: *sign as i8,
             words: format!(
                 "{}Today's market news points {way} for {}; {name} usually moves {:.1}× as much as them, beyond the market.",
                 story.map_or(String::new(), |s| format!("\"{}\" ({}). ", s.title, s.publisher)),
@@ -638,6 +643,17 @@ mod tests {
             w.starts_with("Copper") && w.contains(" fell ") && w.contains("Hindalco"),
             "{w}"
         );
+
+        // A small cross-sector tie carries no news (production, 5 Dec 2026: one headline moved
+        // 471 shares through betas of −0.1 to −0.3).
+        let weak = Tie {
+            asset: "banks",
+            label: "Indian banks",
+            beta: -0.3,
+            next_day: false,
+        };
+        let it = judge(&ctx, "Infosys", &walk(&mkt, shares_days), vec![weak], None);
+        assert_eq!(it.stance, 0, "{it:?}");
 
         // Company news against the market news: no stance, and the words say why.
         let vote = NewsVote {

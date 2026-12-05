@@ -289,7 +289,7 @@ with numbers.
      ties; and what the next-day assets did since its last close, when β × the move reaches a
      typical day. Parts that agree change the lean; parts that disagree change nothing.
 3. **The maths.** r_share = a + β_m·r_market + β·r_asset + e (OLS, 500 days). Desk part:
-   Σ score_asset × β ≥ 0.25 (one fresh story through a β of 1). Moves part: Σ β × (asset's log
+   each leaning asset with |β| ≥ 0.5 gives lean × sign(β), and all must agree (summing small betas moved 471 shares on 5 Dec 2026, so it was dropped). Moves part: Σ β × (asset's log
    move since the share's last close) ≥ the share's daily σ over the last year.
 4. **Who.** Factor exposure of shares to a commodity: Tufano (gold miners move about 2% per 1%
    in gold). US moves lead other markets the next day: Eun & Shim. Market-model abnormal
