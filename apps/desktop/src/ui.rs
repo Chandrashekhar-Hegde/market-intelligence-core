@@ -3,7 +3,8 @@
 use gm_domain::analysis::lean::{Action as LeanAction, Vote};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    App, Div, FontWeight, Hsla, IntoElement, ParentElement as _, PathBuilder, SharedString,
+    App, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathBuilder, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, canvas, div, point, relative,
 };
 
@@ -37,6 +38,48 @@ pub fn section(title: impl Into<SharedString>, how: impl Into<SharedString>, cx:
                 .text_color(cx.theme().muted_foreground)
                 .child(how.into()),
         )
+}
+
+/// Text that opens `url` in the browser (a new tab on the web), so a headline can be read and
+/// checked at its source. Plain text when there is no link.
+pub fn link(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    url: &str,
+    cx: &App,
+) -> Stateful<Div> {
+    let text: SharedString = text.into();
+    let d = div().id(id);
+    if url.is_empty() {
+        return d.child(text);
+    }
+    let url = url.to_string();
+    d.cursor_pointer()
+        .text_color(cx.theme().link)
+        .hover(|s| s.bg(cx.theme().secondary_hover))
+        .on_click(move |_, _, cx| cx.open_url(&url))
+        .child(format!("{text} ↗"))
+}
+
+/// Why today's news changed the lean, with the story's link: "Changed by today's news: …".
+pub fn news_reason(
+    id: impl Into<ElementId>,
+    driver: &gm_domain::analysis::lean::Driver,
+    changed: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let lead = if changed {
+        "Changed by today's news (no track record yet): "
+    } else {
+        "Today's news: "
+    };
+    link(
+        id,
+        format!("{lead}{}", driver.words),
+        driver.url.as_deref().unwrap_or_default(),
+        cx,
+    )
+    .text_sm()
 }
 
 pub fn lean_label(action: LeanAction, proven: bool) -> &'static str {

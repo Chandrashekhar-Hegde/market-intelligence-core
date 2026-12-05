@@ -521,8 +521,10 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
 
 ## Market news desk (`/api/v1/desk`, `analysis/macro_news.rs`)
 
-- **Sources.** The ET, Mint, Business Standard, BusinessLine, CNBC and Bloomberg Markets RSS feeds
-  (headlines and links only), and three Google News searches over the last day (India: RBI,
+- **Sources.** The RBI's press releases and SEBI (the regulators' own decisions, added 5 Dec 2026),
+  the ET, Mint, Business Standard, BusinessLine, The Hindu, Indian Express, NDTV Profit,
+  CNBC-TV18, CNBC and Bloomberg Markets RSS feeds and NSE's three filing feeds (headlines and
+  links only; read every minute in NSE hours, every 30 minutes otherwise), and Google News searches over the last day (India: RBI,
   rupee, FII, Sensex, Nifty; global: Fed, crude, gold, silver, Wall Street, dollar; AI: Groq,
   OpenAI, Nvidia, xAI, Anthropic). Stories are de-duplicated by title, kept for 36 hours from the
   newest one, newest first, at most 150. Moneycontrol's RSS was dropped: on 27 Nov 2026 it served
@@ -534,7 +536,10 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
 
   | News | Effect |
   |---|---|
-  | RBI rate hike | banks ↓, NIFTY ↓ |
+  | RBI rate hike | property developers ↓, carmakers ↓, NIFTY ↓ (banks only when the model reads them: a hike can widen their margins, as on 4 Dec 2026) |
+  | Inflation up | property developers ↓, carmakers ↓, NIFTY ↓ (a hike more likely) |
+  | Copper up | copper ↑, metal makers ↑ |
+  | Aluminium, zinc, steel, iron ore up | metal makers ↑ |
   | Fed hike | US shares ↓, Nasdaq ↓, gold ↓, dollar/rupee ↑ |
   | Crude up | crude ↑, oil marketers ↓, dollar/rupee ↑ |
   | Gold or silver up | gold or silver ↑ |
@@ -547,12 +552,41 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
 - **Leans.** Per asset: Σ direction × 0.5 × ½^(hours / 48). Within a theme the stories count for
   no more than the strongest one, since many outlets cover one event. A lean shows from
   |score| ≥ 0.25, about one fresh story.
-- **Uncalibrated, so shown as leans, never calls.** The 0.5 weight and the 0.25 threshold are
-  judgement. #127 records headlines and what prices did afterwards, to test them. The leans do
-  not feed the advice.
+- **Uncalibrated.** The 0.5 weight and the 0.25 threshold are judgement. #127 records headlines
+  and what prices did afterwards, to test them. Since 0.21 the leans reach each share through its
+  measured ties (below) and can change its lean, labelled "no track record yet".
 - **Known limits.** It reads keywords, not meaning. For example, "eases pressure on RBI to use
   rate hikes" still reads as a hike. An optional model reader (`GM_LLM_*`) or Claude (#121) can
   replace it.
+
+## News moves the lean (`analysis/exposure.rs`, `gm-api/src/news_move.rs`, 0.21)
+
+Owner decision, 5 Dec 2026: today's news changes the action both ways.
+- **Ties.** For each news asset, an OLS of the share's daily log return on its market's (NIFTY 50
+  for Indian listings, the S&P 500 otherwise) and the asset's, over the last 500 sessions (at
+  least 120). The asset's β counts when |β/se| ≥ 2. For an Indian share, assets that trade while
+  India is closed (copper, crude, the rupee, the S&P 500, the Nasdaq 100) enter one session late:
+  their move up to the day before is regressed on the share's move that day (Eun & Shim 1989:
+  US moves reach other markets the next day). Ties are worked out once a day per NSE listing.
+- **Three parts, each +1, −1 or 0.**
+  1. *Company news:* the judgement news vote on headlines naming the company (strong = |score|
+     ≥ 0.9). The fitted weights (below) found no kind of news that kept moving prices after the
+     day; they are reported as evidence and no longer silence the vote.
+  2. *Market news:* Σ over the share's ties of the desk's lean score × β; it counts at ≥ 0.25,
+     the desk's own threshold for one fresh story (through a β of 1).
+  3. *Market moves:* Σ over next-session ties of β × the asset's log move since the share's last
+     close; it counts when it reaches one typical day of the share (its daily σ over the last
+     year). Judgement, uncalibrated.
+- **The lean.** Parts that agree give the stance; any disagreement gives none ("points both
+  ways"). Good news makes a share that isn't falling Buy now; bad news makes a rising share Wait
+  and a falling one Avoid. A proven rule still overrides. A changed lean says "Changed by today's
+  news (no track record yet)" and links to the story.
+- **Scored.** Each change is kept once per listing, action and day in `news_flips.jsonl`;
+  `/calibration` reports the move after that day, 1 and 5 sessions on, signed by the news, and
+  the share that beat a round trip's cost.
+- **Known limits.** Explore's company news covers NIFTY 50 names only (whole-name matches); Today's
+  cards are refreshed every 30 minutes, so a change can reach them that much later than
+  Instrument and Explore (a minute).
 
 ## Calibration run (`/api/v1/calibration`, `gm-api/src/recorder.rs`)
 
@@ -580,8 +614,10 @@ now, calibrate later, compare with a model reader once one is configured).
   `model_readings.jsonl`.
 - **Study.** Uses five years of prices. For each (kind or asset, direction): n, mean and
   standard error, and the share that moved the way the reading said.
-- **Fitted weights replace the judgement ones** (`news_reader::fit_weights`, refitted on every
-  recorder pass).
+- **Fitted weights** (`news_reader::fit_weights`, refitted on every recorder pass). Until 5 Dec
+  2026 they replaced the judgement ones, which left no kind voting; since 0.21 the vote uses the
+  judgement weights (owner decision) and the fit is reported as evidence (`news_weights.used_for_vote:
+  false`). What follows describes the fit.
   - For each kind of company news, the weight is the average move beyond NIFTY 50 from the close
     of the day the news came out to 5 sessions later, signed by the reading's direction. That is
     what someone reading the headline could still earn; the same-day reaction is reported but

@@ -180,6 +180,14 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MIN_MONTHS` | 10 months | Convention | A record from fewer separate months has a 95% range wider than about ±28 points; rarer mixes fall back to days with the same trend and momentum |
 | `SHOCK_DAYS` | 21 days | Data | After a big fall, NSE's moves stay larger for about a month (0.19 aftershock study: +5–10% still at a month) |
 
+## Exposure to market-news assets (`exposure.rs`, 0.21)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `EXPOSURE_DAYS` | 500 days | Convention | About two years of sessions: long enough for a stable beta, short enough to follow a business that changes |
+| `EXPOSURE_T` | 2.0 | Convention | The usual two-sided 5% test: a share counts as tied to copper, crude or banks only when its beta beyond the market is clearly not zero |
+| `MIN_EXPOSURE_DAYS` | 120 days | Convention | About six months: fewer days give betas too noisy to act on |
+| News-driven change threshold | 1 typical day | Judgement, uncalibrated | Today's moves in the assets a share is tied to change its action only when β × the move reaches one typical daily move of that share; scored in `news_flips.jsonl` (0.21) |
+
 ## Aftershocks (`aftershock.rs`, 0.19)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

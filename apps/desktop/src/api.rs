@@ -414,6 +414,9 @@ pub struct Impact {
 #[derive(Clone, Deserialize)]
 pub struct Story {
     pub title: String,
+    /// The article, to read and check it at its source.
+    #[serde(default)]
+    pub url: String,
     pub publisher: String,
     /// When it was published (the feed's own date).
     #[serde(default)]
@@ -548,6 +551,11 @@ pub struct Listing {
 #[derive(Clone, Default, Deserialize)]
 pub struct RowLean {
     pub action: Option<gm_domain::analysis::lean::Action>,
+    /// Today's news changed the action (0.21), and why.
+    #[serde(default)]
+    pub news_driven: bool,
+    #[serde(default)]
+    pub driver: Option<gm_domain::analysis::lean::Driver>,
     #[serde(default)]
     pub spark: Vec<f64>,
     pub impact_10l: Option<f64>,

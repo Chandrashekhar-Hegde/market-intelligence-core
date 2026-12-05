@@ -275,6 +275,32 @@ with numbers.
      at three times the risk cut the average to +0.3% and was dropped. Choosing Buy now from the
      share's own record made the lean worse, and was dropped.
 
+## 12. "The news should change it": news and commodity moves change the action
+
+1. **Original idea.** The owner's, 5 Dec 2026: the RBI raised the repo rate by 0.5 points on
+   4 Dec and nothing in the app moved. If copper moves, a copper company's action should move.
+   Decided "both ways": good news can make it Buy now, bad news Wait or Avoid.
+2. **What we did.** `gm_domain::analysis::exposure` and `gm-api/src/news_move.rs`.
+   - Each share's **ties**: its daily return beyond its market, regressed on each news asset
+     (banks, IT, oil marketers, metal makers, property, carmakers, gold, silver, copper, crude,
+     the rupee, US shares). A tie counts at |t| ≥ 2. Assets that trade while India is closed
+     (copper, crude, the rupee, Wall Street) are tied to the next Indian session.
+   - Three parts: the company's own headlines; the desk's lean on each asset through the share's
+     ties; and what the next-day assets did since its last close, when β × the move reaches a
+     typical day. Parts that agree change the lean; parts that disagree change nothing.
+3. **The maths.** r_share = a + β_m·r_market + β·r_asset + e (OLS, 500 days). Desk part:
+   Σ score_asset × β ≥ 0.25 (one fresh story through a β of 1). Moves part: Σ β × (asset's log
+   move since the share's last close) ≥ the share's daily σ over the last year.
+4. **Who.** Factor exposure of shares to a commodity: Tufano (gold miners move about 2% per 1%
+   in gold). US moves lead other markets the next day: Eun & Shim. Market-model abnormal
+   returns: MacKinlay.
+5. **References.** [R72] Tufano 1998 (DOI checked, 10.1111/0022-1082.00042); [R73] Eun & Shim
+   1989 (source record checked); MacKinlay 1997.
+6. **Result on NSE.** Not yet known. On three years of headlines, prices moved on the day the
+   news came out and not after (METHODOLOGY, calibration), so a news-driven lean is a quick
+   reaction with no track record. Every change is recorded and scored after 1 and 5 sessions
+   against costs in `/calibration` → `news_flips`; the label stays until that record exists.
+
 ---
 
 ## Not covered yet

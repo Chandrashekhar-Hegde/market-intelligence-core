@@ -317,6 +317,8 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
         .map(|l| {
             if l.proven {
                 l.headline.clone()
+            } else if let Some(d) = l.driver.as_ref().filter(|_| l.news_driven) {
+                format!("Changed by today's news: {}", d.words)
             } else {
                 crate::decision::why(l)
             }

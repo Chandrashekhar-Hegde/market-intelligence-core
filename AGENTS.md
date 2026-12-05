@@ -36,6 +36,11 @@ out of sample on that instrument (Phase 0.6).
    the 5-Star check (`analysis/lean.rs`). A lean is not a call. It is drawn outlined (a proven
    call is solid), always carries its record on that instrument ("On N days like today, X% rose
    more than costs within a month (any day: Y%)") and says "Not a proven edge".
+   Since 2026-12-05 (owner decision, `docs/plans/phase-0.21.md`) today's news and market moves
+   change the lean **both ways**: strong good news, or a move in an asset the share is measured
+   to follow (copper, crude, banks, the rupee, ...), can make it Buy now; bad news makes it Wait
+   or Avoid. Such a lean says "Changed by today's news (no track record yet)", links to the
+   story, and is recorded in `news_flips.jsonl` to be scored (`/calibration` `news_flips`).
 2. **A model earns its place.** It must beat historical simulation out of sample (Diebold–Mariano)
    and pass VaR backtests (Kupiec, Christoffersen). Otherwise the app says "no evidence".
 3. **Cite or calibrate.** Every constant is estimated from data or cites a source, and is listed
