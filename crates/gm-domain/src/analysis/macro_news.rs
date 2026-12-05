@@ -234,6 +234,7 @@ const RATE_DOUBT: &[&str] = &[
     "forecast",
     "to keep",
     "outlook",
+    " looks ",
 ];
 /// The look-back stops at these: what comes before belongs to another clause
 /// ("Silver extends rebound as dollar stalls").
@@ -488,6 +489,11 @@ mod tests {
             &[],
         );
         // Forecasts and a minister's comment: no direction (production, 5 Dec 2026).
+        reads(
+            "Federal Reserve: A December Rate Hike Looks Almost Certain. Here's How I'm Investing Through It.",
+            "Rates",
+            &[],
+        );
         reads(
             "Fed rate hike seen next week, with two on tap in 2027",
             "Rates",

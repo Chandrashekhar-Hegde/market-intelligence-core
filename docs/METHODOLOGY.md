@@ -531,7 +531,7 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
   one item from 2017.
 - **Reading.** Each headline is matched to themes. A theme's direction comes from the first
   direction word in the 4 words after its subject, else the 3 words before it, stopping at a clause
-  break ("as", "amid", "against", ...). Rates use hike/cut words, and only when the headline names a rate ("rate", "repo", "bps", "policy"): "RBI raises MSME loan limit" is not a hike. Forecasts and commentary ("seen", "expected", "likely", "may", "could", "to keep", "outlook") carry no direction (5 Dec 2026). Flows use buy/sell words.
+  break ("as", "amid", "against", ...). Rates use hike/cut words, and only when the headline names a rate ("rate", "repo", "bps", "policy"): "RBI raises MSME loan limit" is not a hike. Forecasts and commentary ("seen", "expected", "likely", "may", "could", "to keep", "outlook", "looks") carry no direction (5 Dec 2026). Flows use buy/sell words.
   The usual effects:
 
   | News | Effect |
@@ -580,7 +580,8 @@ Owner decision, 5 Dec 2026: today's news changes the action both ways.
      year). Judgement, uncalibrated.
 - **The lean.** Parts that agree give the stance; any disagreement gives none ("points both
   ways"). Good news makes a share that isn't falling Buy now; bad news makes a rising share Wait
-  and a falling one Avoid. A proven rule still overrides. A changed lean says "Changed by today's
+  and a falling one Avoid. A proven rule still overrides. A lean is marked as changed only when
+  its action differs from what it would be without the news. A changed lean says "Changed by today's
   news (no track record yet)" and links to the story.
 - **Scored.** Each change is kept once per listing, action and day in `news_flips.jsonl`;
   `/calibration` reports the move after that day, 1 and 5 sessions on, signed by the news, and
