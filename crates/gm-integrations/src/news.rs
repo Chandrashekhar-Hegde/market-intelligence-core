@@ -37,6 +37,10 @@ pub const ET_STOCKS: &str = "Economic Times: stocks";
 pub const MINT_COMPANIES: &str = "Mint: companies";
 pub const BS_COMPANIES: &str = "Business Standard: companies";
 pub const BUSINESSLINE_COMPANIES: &str = "BusinessLine: companies";
+pub const RBI: &str = "RBI press releases";
+pub const SEBI: &str = "SEBI";
+pub const THE_HINDU: &str = "The Hindu: markets";
+pub const INDIAN_EXPRESS: &str = "Indian Express: markets";
 /// NSE's own feeds: company announcements, board meetings and corporate actions.
 pub const NSE_ANNOUNCEMENTS: &str = "NSE announcements";
 pub const NSE_BOARD_MEETINGS: &str = "NSE board meetings";
@@ -50,7 +54,26 @@ const GOOGLE_BASE: &str = "https://news.google.com";
 /// Moneycontrol's RSS was dropped on 27 Nov 2026 (one item from 2017), and on 30 Nov it and Zee
 /// Business answered 403 to automated clients; Financial Express has no market feed. Checked live
 /// on 30 Nov 2026: every feed below answered with items dated that day or the day before.
-const FEEDS: [(&str, &str, &str); 15] = [
+/// The RBI and SEBI publish their own decisions (a rate decision reaches the desk from the
+/// source, not hours later through Google News); added with The Hindu and Indian Express on
+/// 5 Dec 2026, when each answered with that week's items.
+const FEEDS: &[(&str, &str, &str)] = &[
+    (
+        RBI,
+        "rbi_press.xml",
+        "https://www.rbi.org.in/pressreleases_rss.xml",
+    ),
+    (SEBI, "sebi.xml", "https://www.sebi.gov.in/sebirss.xml"),
+    (
+        THE_HINDU,
+        "thehindu_markets.xml",
+        "https://www.thehindu.com/business/markets/feeder/default.rss",
+    ),
+    (
+        INDIAN_EXPRESS,
+        "indianexpress_markets.xml",
+        "https://indianexpress.com/section/business/market/feed/",
+    ),
     (
         ET_MARKETS,
         "et.xml",
@@ -128,13 +151,23 @@ const FEEDS: [(&str, &str, &str); 15] = [
     ),
 ];
 
-/// A feed's date: RFC 2822 (every publisher), or NSE's "27-Nov-2026 06:11:55" in IST.
+/// A feed's date: RFC 2822 (every publisher), or in IST without a zone: NSE's
+/// "27-Nov-2026 06:11:55" and the RBI's "Fri, 04 Dec 2026 19:20:00".
 fn feed_date(raw: &str) -> Option<DateTime<Utc>> {
     if let Ok(t) = DateTime::parse_from_rfc2822(raw) {
         return Some(t.with_timezone(&Utc));
     }
     let ist = chrono::FixedOffset::east_opt(330 * 60)?;
+    // SEBI dates its items by day only ("04 Dec, 2026 +0530"): the start of that day in IST.
+    if let Ok(d) = chrono::NaiveDate::parse_from_str(raw.trim_end_matches(" +0530"), "%d %b, %Y") {
+        return d
+            .and_hms_opt(0, 0, 0)?
+            .and_local_timezone(ist)
+            .single()
+            .map(|t| t.with_timezone(&Utc));
+    }
     chrono::NaiveDateTime::parse_from_str(raw, "%d-%b-%Y %H:%M:%S")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(raw, "%a, %d %b %Y %H:%M:%S"))
         .ok()?
         .and_local_timezone(ist)
         .single()
@@ -416,6 +449,39 @@ mod tests {
     use chrono::Datelike;
 
     use super::*;
+
+    /// Recorded 5 Dec 2026: the RBI and SEBI publish their own decisions.
+    #[test]
+    fn regulator_and_paper_feeds_parse() {
+        let rbi = parse_rss(include_str!("../tests/fixtures/rbi_press.xml"), RBI).unwrap();
+        assert_eq!(rbi.len(), 4);
+        // "Fri, 04 Dec 2026 19:20:00" is IST: 13:50 UTC.
+        assert!(
+            rbi.iter()
+                .any(|s| s.seen_at.to_rfc3339() == "2026-12-04T13:50:00+00:00")
+        );
+        assert!(rbi.iter().all(|s| s.url.contains("rbi.org.in")));
+        for (body, name) in [
+            (include_str!("../tests/fixtures/sebi.xml"), SEBI),
+            (
+                include_str!("../tests/fixtures/thehindu_markets.xml"),
+                THE_HINDU,
+            ),
+            (
+                include_str!("../tests/fixtures/indianexpress_markets.xml"),
+                INDIAN_EXPRESS,
+            ),
+        ] {
+            let s = parse_rss(body, name).unwrap();
+            assert_eq!(s.len(), 4, "{name}");
+            assert!(
+                s.iter().all(|x| x.seen_at.year() == 2026
+                    && x.url.starts_with("http")
+                    && !x.title.contains("CDATA")),
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn new_feeds_parse_including_nses_own_date_format() {

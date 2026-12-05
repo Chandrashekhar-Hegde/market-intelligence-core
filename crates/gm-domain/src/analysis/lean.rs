@@ -34,7 +34,7 @@ pub const SHOCK_DAYS: usize = 21;
 /// and momentum only are used. Ten months already give a 95% range of about ±28 points.
 pub const MIN_MONTHS: usize = 10;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     BuyNow,
@@ -87,6 +87,19 @@ pub struct Lean {
     pub flip_level: f64,
     /// "Not a proven edge", or what replaced the lean.
     pub proven: bool,
+    /// Today's news or market moves decided the action (no track record yet).
+    #[serde(default)]
+    pub news_driven: bool,
+    /// What the news was, in words, with a link where there is one (set by the caller).
+    #[serde(default)]
+    pub driver: Option<Driver>,
+}
+
+/// The story or move behind a news-driven lean.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Driver {
+    pub words: String,
+    pub url: Option<String>,
 }
 
 /// The trade on offer for every instrument: buy at today's close, sell if a close breaks the
@@ -384,28 +397,39 @@ fn pct(x: f64) -> String {
     format!("{:.0}%", x * 100.0)
 }
 
-/// The lean from the four historical votes and the news, with its reason.
-fn decide(p: &Pattern, news: Option<i8>) -> (Action, &'static str) {
+/// The lean from the four historical votes and the news, with its reason. News works both ways
+/// (owner decision, 5 Dec 2026): strong good news buys a share that isn't falling, strong bad
+/// news holds back a rising one and sinks a falling one. The bool says the news decided it.
+fn decide(p: &Pattern, news: Option<i8>) -> (Action, &'static str, bool) {
     let [trend, momentum, swings, fall] = *p;
     let up = trend == State::For && momentum == State::For;
     let down = trend == State::Against && momentum == State::Against;
+    let falling = down || (trend == State::Against && fall == State::Against);
     let calm = swings == State::For && fall != State::Against;
-    let bad_news = news.is_some_and(|s| s < 0);
-    if up && calm && !bad_news {
-        (Action::BuyNow, "it is rising and calm")
-    } else if down || (trend == State::Against && fall == State::Against) {
-        (Action::Avoid, "it is falling")
-    } else if up && bad_news {
-        (Action::Wait, "it is rising, but today's news is bad")
+    let news = news.unwrap_or(0).signum();
+    if up && calm && news >= 0 {
+        (Action::BuyNow, "it is rising and calm", false)
+    } else if falling {
+        (Action::Avoid, "it is falling", news < 0)
+    } else if news > 0 {
+        (
+            Action::BuyNow,
+            "today's news is good and it isn't falling",
+            true,
+        )
+    } else if news < 0 {
+        (Action::Wait, "today's news is bad", up)
     } else if up {
         (
             Action::Wait,
             "it is rising, but stormy after a fall or swinging more than usual",
+            false,
         )
     } else {
         (
             Action::Wait,
             "the trend and the past year point different ways",
+            false,
         )
     }
 }
@@ -484,8 +508,8 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
                 _ => State::Neutral,
             },
             words: match s.signum() {
-                1 => "strong good news".into(),
-                -1 => "strong bad news".into(),
+                1 => "good for it today (below)".into(),
+                -1 => "bad for it today (below)".into(),
                 _ => "nothing strong".into(),
             },
         });
@@ -501,13 +525,16 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
             },
         });
     }
-    let (action, why) = decide(&today, news);
+    let (action, why, news_driven) = decide(&today, news);
     let lead = match action {
         Action::BuyNow => "Buy now, hold about a month",
         Action::Wait => "Wait",
         Action::Avoid => "Don't buy now",
     };
     let headline = match &rec {
+        _ if news_driven => {
+            format!("{lead}: {why}. Driven by today's news: no track record yet.")
+        }
         Some(r) => format!(
             "{lead}: {why}. On {} past days with the same {}, {} rose more than costs within a month (any day: {}). Not a proven edge.",
             r.days,
@@ -524,6 +551,8 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
         record: rec,
         flip_level,
         proven: false,
+        news_driven,
+        driver: None,
     })
 }
 
@@ -547,6 +576,20 @@ mod tests {
     }
 
     #[test]
+    fn good_news_turns_a_mixed_share_into_buy_now() {
+        use State::*;
+        let mixed = [For, Against, For, Neutral];
+        assert_eq!(decide(&mixed, None).0, Action::Wait);
+        assert_eq!(
+            decide(&mixed, Some(1)),
+            (Action::BuyNow, decide(&mixed, Some(1)).1, true)
+        );
+        let stormy_rise = [For, For, Against, Neutral];
+        assert_eq!(decide(&stormy_rise, Some(1)).0, Action::BuyNow);
+        assert_eq!(decide(&[For, For, For, Neutral], Some(-1)).0, Action::Wait);
+    }
+
+    #[test]
     fn a_steady_rise_leans_buy_and_a_steady_fall_leans_avoid() {
         let up = lean(&walk(0.002, 1), Some(0), None).unwrap();
         assert_eq!(up.action, Action::BuyNow, "{}", up.headline);
@@ -554,7 +597,15 @@ mod tests {
         assert!(up.record.as_ref().unwrap().days > 100);
         let down = lean(&walk(-0.002, 2), None, None).unwrap();
         assert_eq!(down.action, Action::Avoid, "{}", down.headline);
-        // Bad news holds a rising share back to Wait.
+        // News works both ways (owner, 5 Dec 2026): bad news holds a rising share back to
+        // Wait, good news can't lift a falling one, and both are marked news-driven.
+        let held = lean(&walk(0.002, 1), Some(-1), None).unwrap();
+        assert!(held.news_driven && held.headline.contains("no track record yet"));
+        assert_eq!(
+            lean(&walk(-0.002, 2), Some(1), None).unwrap().action,
+            Action::Avoid
+        );
+        assert!(!up.news_driven);
         assert_eq!(
             lean(&walk(0.002, 1), Some(-1), None).unwrap().action,
             Action::Wait

@@ -76,6 +76,8 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R68 | Lillo, F. & Mantegna, R. N. (2003). Power-law relaxation in a complex system: Omori law after a financial market crash. *Physical Review E* 68(1), 016119. | doi:10.1103/PhysRevE.68.016119 |
 | R69 | Petersen, A. M., Wang, F., Havlin, S. & Stanley, H. E. (2010). Market dynamics immediately before and after financial shocks: quantifying the Omori, productivity, and Bath laws. *Physical Review E* 82(3), 036114. | doi:10.1103/PhysRevE.82.036114 |
 | R70 | Johansen, A., Ledoit, O. & Sornette, D. (2000). Crashes as critical points. *International Journal of Theoretical and Applied Finance* 3(2), 219–255. | doi:10.1142/S0219024900000115 |
+| R72 | Tufano, P. (1998). The determinants of stock price exposure: financial engineering and the gold mining industry. *Journal of Finance* 53(3), 1015–1052. | doi:10.1111/0022-1082.00042 |
+| R73 | Eun, C. S. & Shim, S. (1989). International transmission of stock market movements. *Journal of Financial and Quantitative Analysis* 24(2), 241–256. | RePEc:cup:jfinqa:v:24:y:1989:i:02:p:241-256_01 (Cambridge record S0022109000013508; DOI not confirmed) |
 | R71 | Feigenbaum, J. A. (2001). A statistical analysis of log-periodic precursors to financial crashes. *Quantitative Finance* 1(3), 346–360. | doi:10.1088/1469-7688/1/3/306 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):

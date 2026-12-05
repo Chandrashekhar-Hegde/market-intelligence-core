@@ -2,7 +2,7 @@
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::{
     Context, FontWeight, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task,
-    Window, div,
+    TestSupportExt as _, Window, div,
 };
 
 use crate::api;
@@ -111,16 +111,16 @@ impl Render for NewsView {
                 div().child(h_flex().flex_wrap().gap_3().children(leaning.iter().map(|l| div().child(format!("{} {}", arrow(l.lean), l.label)))))
             })
             .child(div().text_sm().text_color(muted).child(
-                "Tested on 3 years of headlines: news moves prices on the day it comes out, not after, so it explains the day but doesn't make calls.",
+                "These leans reach every share tied to them: a bank share follows Indian banks, a metal maker follows copper. When they are strong they change that share's answer, marked \"Changed by today's news (no track record yet)\". On 3 years of headlines, prices moved on the day the news came out and not after, so treat a news-driven answer as a quick reaction. Click a headline to read it at its source.",
             ))
             .child(div().mt_4().font_weight(FontWeight::BOLD).child(format!("{} headlines", desk.stories.len())))
-            .children(desk.stories.iter().take(60).map(|s| {
+            .children(desk.stories.iter().take(60).enumerate().map(|(ix, s)| {
                 let effects = s.impacts.iter().map(|i| format!("{} {}", arrow(i.direction), i.asset)).collect::<Vec<_>>().join("  ");
                 v_flex()
                     .py_1p5()
                     .border_b_1()
                     .border_color(border)
-                    .child(div().child(s.title.clone()))
+                    .child(crate::ui::link(("story", ix), s.title.clone(), &s.url, cx).test_support())
                     .child(div().text_xs().text_color(muted).child(format!("{} · {} · {}{}", ago(desk.as_of, s.seen_at), s.publisher, s.theme, if effects.is_empty() { String::new() } else { format!(" · {effects}") })))
             }))
     }
@@ -152,6 +152,51 @@ mod tests {
     }
 
     use super::*;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AppContext as _, Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size,
+    };
+
+    /// A headline opens its article, so it can be read and checked at the source.
+    #[gpui_kit::test]
+    async fn clicking_a_headline_opens_the_article(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::settings::init(cx);
+        });
+        let (window, view) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1200.), px(1600.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(NewsView::new)).expect("window")
+        });
+        let desk: api::Desk = serde_json::from_value(serde_json::json!({
+            "reader": "built-in", "leans": [],
+            "stories": [{"title": "RBI raises repo rate by 50 bps to 6%", "publisher": "RBI press releases",
+                "url": "https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=1", "theme": "Rates"}],
+        }))
+        .unwrap();
+        cx.update(|cx| {
+            view.update(cx, |v, cx| {
+                v.desk = Some(Ok(desk));
+                cx.notify();
+            })
+        });
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(("story", 0usize), cx);
+        })
+        .unwrap();
+        assert_eq!(
+            cx.opened_url().as_deref(),
+            Some("https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=1")
+        );
+    }
 
     #[test]
     fn ages_read_plainly() {

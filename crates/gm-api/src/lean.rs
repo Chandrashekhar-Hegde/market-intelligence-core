@@ -39,7 +39,7 @@ pub fn view(
     symbol: &str,
     bars: &[PriceBar],
     single: bool,
-    news: Option<i8>,
+    news: Option<&crate::news_move::NewsMove>,
     advice: Option<&Advice>,
 ) -> serde_json::Value {
     let closes: Vec<f64> = bars.iter().map(|b| b.adjusted_close()).collect();
@@ -66,9 +66,13 @@ pub fn view(
             .map(|c| c.passes)
         })
         .flatten();
-    let Some(mut l) = lean::lean(&closes, news, five_star) else {
+    let Some(mut l) = lean::lean(&closes, news.map(|n| n.stance), five_star) else {
         return serde_json::Value::Null;
     };
+    // What the news was, with its link (shown on its own line; the News dot stays short).
+    if let Some(d) = news.and_then(|n| n.driver.as_ref()) {
+        l.driver = Some(d.clone());
+    }
     // A proven call replaces the lean.
     if let Some(a) = advice.filter(|a| a.basis == Basis::Proven && a.stance != Stance::Hold) {
         l.action = if a.stance == Stance::Buy {
@@ -78,6 +82,7 @@ pub fn view(
         };
         l.headline = a.headline.clone();
         l.proven = true;
+        l.news_driven = false;
     }
     // Every instrument gets the trade and its replayed record, so a Wait or Avoid shows what
     // buying anyway has done on days like today.

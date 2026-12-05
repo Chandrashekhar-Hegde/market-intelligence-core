@@ -335,12 +335,14 @@ impl Render for HomeView {
                     .children((!leans.is_empty()).then(|| {
                         div().child(format!("Where the news leans: {}", leans.join(" · ")))
                     }))
-                    .children(
-                        d.stories
-                            .iter()
-                            .take(HEADLINES)
-                            .map(|s| div().child(format!("• {} ({})", s.title, s.publisher))),
-                    )
+                    .children(d.stories.iter().take(HEADLINES).enumerate().map(|(ix, s)| {
+                        crate::ui::link(
+                            ("headline", ix),
+                            format!("• {} ({})", s.title, s.publisher),
+                            &s.url,
+                            cx,
+                        )
+                    }))
                     .child(
                         div()
                             .text_sm()

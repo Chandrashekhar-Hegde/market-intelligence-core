@@ -707,7 +707,7 @@ impl Render for ExploreView {
                             .child(div().w(crate::tokens::COL_LABEL).font_weight(FontWeight::SEMIBOLD).child(format!("{}{}", l.symbol, if l.etf { " · ETF" } else { "" })))
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::price(price)))
                             .child(div().w(crate::tokens::COL_ACTION).pl_4().text_sm().font_weight(FontWeight::SEMIBOLD).children(row_lean.action.map(|a| {
-                                div().text_color(crate::tokens::ink(crate::tokens::lean_color(a, cx), cx)).child(crate::ui::lean_label(a, false))
+                                div().text_color(crate::tokens::ink(crate::tokens::lean_color(a, cx), cx)).child(format!("{}{}", crate::ui::lean_label(a, false), if row_lean.news_driven { " · news" } else { "" }))
                             })))
                             .child(div().w(crate::tokens::SPARK_W).child(crate::ui::sparkline(&row_lean.spark, false, cx)))
                             .child(signed(today))
@@ -722,7 +722,7 @@ impl Render for ExploreView {
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(row_lean.impact_10l.map_or("–".to_string(), |m| format!("{:.2}%", m * 100.0))))
                             .child(div().flex_1().min_w_0().pl_4().text_sm().text_color(muted).truncate().child(match (self.view, l.momentum_12_1) {
                                 ("momentum", Some(m)) => format!("Rose {} over the past year (skipping the last month). {}", fmt::pct(m), l.reasons.join(" ")),
-                                _ => [name.clone().unwrap_or_default(), l.reasons.join(" ")]
+                                _ => [row_lean.driver.as_ref().map(|d| format!("Changed by today's news: {}", d.words)).unwrap_or_default(), name.clone().unwrap_or_default(), l.reasons.join(" ")]
                                     .into_iter()
                                     .filter(|s| !s.is_empty())
                                     .collect::<Vec<_>>()

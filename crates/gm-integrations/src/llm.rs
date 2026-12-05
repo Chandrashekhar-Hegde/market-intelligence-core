@@ -151,10 +151,11 @@ headline, in order, return one JSON object: {\"theme\": one of Rates, Currency, 
 Flows, AI & tech, Market report, Other; \"impacts\": a list of {\"asset\": one of nifty \
 (Indian shares), banks (Indian banks), it (Indian IT exporters), omc (Indian oil marketers), \
 gold, silver, usdinr (dollar in rupees; up = weaker rupee), crude, us (US shares), nasdaq (US \
-tech); \"direction\": 1 if the news usually pushes it up, -1 down; \"reason\": one short \
+tech), metals (Indian metal makers), copper, realty (Indian property developers), auto (Indian \
+carmakers); \"direction\": 1 if the news usually pushes it up, -1 down; \"reason\": one short \
 plain-English sentence}}. Be strict: list an asset only when the headline reports a new event \
-that moves it through a well-known channel (a rate decision, a change in crude or gold prices, \
-a currency move, foreign-investor flows, a policy that changes earnings). Give NO impacts for: \
+that moves it through a well-known channel (a rate decision, inflation data, a change in crude, \
+metal or gold prices, a currency move, foreign-investor flows, a policy that changes earnings). Give NO impacts for: \
 reports that a price or index already moved (\"stock slips\", \"shares rally\", \"futures \
 climb\"), forecasts and analyst chatter, speeches without a decision, routine regulatory \
 housekeeping, or one company's news. Most headlines have no impacts. Always give the theme, \

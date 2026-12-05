@@ -51,6 +51,21 @@ struct ModelRow {
     reading: Reading,
 }
 
+/// A lean that today's news changed (0.21), kept so the change can be scored: did buying (or
+/// holding off) on the news pay after costs?
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Flip {
+    pub at: DateTime<Utc>,
+    pub symbol: String,
+    /// The lean the news gave: buy_now, wait or avoid.
+    pub action: gm_domain::analysis::lean::Action,
+    /// +1 the news favoured buying, −1 against.
+    pub stance: i8,
+    pub driver: String,
+}
+
+pub const FLIPS_FILE: &str = "news_flips.jsonl";
+
 pub struct Recorder {
     path: PathBuf,
     seen: Mutex<HashSet<String>>,
@@ -232,6 +247,42 @@ impl Recorder {
             .append(true)
             .open(self.path.with_file_name(MODEL_FILE))?
             .write_all(text.as_bytes())
+    }
+
+    /// Appends a news-driven change once per listing, action and day.
+    pub fn record_flip(&self, flip: &Flip) -> std::io::Result<()> {
+        let mut seen = self.seen.lock().expect("recorder lock");
+        let key = format!(
+            "flip:{}:{}:{:?}",
+            flip.symbol,
+            event_date(flip.at),
+            flip.action
+        );
+        if !seen.insert(key) {
+            return Ok(());
+        }
+        let mut line = serde_json::to_string(flip).expect("serialises");
+        line.push('\n');
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.path.with_file_name(FLIPS_FILE))?
+            .write_all(line.as_bytes())
+    }
+
+    /// Every news-driven change recorded, one per listing, action and day.
+    pub fn flips(&self) -> Vec<Flip> {
+        let _guard = self.seen.lock().expect("recorder lock");
+        let Ok(f) = std::fs::File::open(self.path.with_file_name(FLIPS_FILE)) else {
+            return Vec::new();
+        };
+        let mut seen = HashSet::new();
+        BufReader::new(f)
+            .lines()
+            .map_while(Result::ok)
+            .filter_map(|l| serde_json::from_str::<Flip>(&l).ok())
+            .filter(|f| seen.insert((f.symbol.clone(), event_date(f.at), f.action)))
+            .collect()
     }
 
     /// Every record: the live file and, beside it, the historical backfill.

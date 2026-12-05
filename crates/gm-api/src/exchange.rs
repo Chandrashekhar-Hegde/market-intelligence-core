@@ -672,6 +672,13 @@ pub async fn universe(
     let view = q.view.as_deref().unwrap_or("consider");
     let kind = q.kind.as_deref().unwrap_or("all");
     let needle = q.q.as_deref().map(str::to_ascii_uppercase);
+    // Today's news can change an NSE listing's lean (owner decision, 5 Dec 2026).
+    let overlay = if matches!(market, "nse" | "bse") {
+        crate::news_move::nse_overlay(&state).await
+    } else {
+        Default::default()
+    };
+    let lean_of = |s: &Screened| overlay.get(&s.symbol).map(|o| o.action).or(s.lean);
     let guard = state.exchange.read().expect("exchange lock");
     let (store, screened) = &*guard;
     // Every market on offer, with how fresh it is, for the picker.
@@ -848,7 +855,7 @@ pub async fn universe(
             "all" => true,
             "buy_now" => {
                 s.verdict == Verdict::Consider
-                    && s.lean == Some(gm_domain::analysis::lean::Action::BuyNow)
+                    && lean_of(s) == Some(gm_domain::analysis::lean::Action::BuyNow)
             }
             _ => s.verdict == Verdict::Consider,
         })
@@ -895,13 +902,13 @@ pub async fn universe(
         "currency": "INR",
         "note": market_note.map(str::to_string).or_else(structure_note),
         "names": names_of(&store.names, &items),
-        "leans": leans_of(&store.series, &items),
+        "leans": leans_of(&store.series, &items, &overlay),
         "items": items,
     }))
 }
 
 /// Split-adjusted closes: walked back from the last close through the stored returns.
-fn closes_of(pts: &[Point]) -> Vec<f64> {
+pub(crate) fn closes_of(pts: &[Point]) -> Vec<f64> {
     let last = pts.last().map_or(f64::NAN, |p| f64::from(p.1));
     let mut closes = vec![last; pts.len()];
     for i in (0..pts.len().saturating_sub(1)).rev() {
@@ -915,6 +922,7 @@ fn closes_of(pts: &[Point]) -> Vec<f64> {
 fn leans_of<'a>(
     series: &'a HashMap<String, Vec<Point>>,
     items: &[&Screened],
+    news: &HashMap<String, crate::news_move::NewsLean>,
 ) -> HashMap<&'a String, serde_json::Value> {
     use gm_domain::analysis::{impact, lean};
     items
@@ -934,10 +942,13 @@ fn leans_of<'a>(
                 .collect();
             v.sort_by(f64::total_cmp);
             let l = lean::lean(&closes, None, None);
+            let n = news.get(sym.as_str());
             (
                 sym,
                 serde_json::json!({
-                    "action": l.as_ref().map(|l| l.action),
+                    "action": n.map(|n| n.action).or(l.as_ref().map(|l| l.action)),
+                    "news_driven": n.is_some(),
+                    "driver": n.and_then(|n| n.driver.as_ref()),
                     "headline": l.as_ref().map(|l| l.headline.as_str()),
                     "spark": &closes[closes.len().saturating_sub(crate::lean::SPARK_DAYS)..],
                     "impact_10l": v.get(v.len() / 2).and_then(|d| impact::impact(1e6, *d, sd)),

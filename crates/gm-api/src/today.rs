@@ -147,8 +147,12 @@ pub(crate) fn universe() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Per NIFTY 50 company: its news vote, the headlines behind it, and the strongest story.
+pub(crate) type CompanyNews =
+    HashMap<String, (NewsVote, Vec<String>, Option<gm_integrations::news::Story>)>;
+
 /// Today's news vote per NIFTY 50 company, from the desk's headlines that name it.
-async fn company_news(state: &AppState) -> HashMap<String, (NewsVote, Vec<String>)> {
+pub(crate) async fn company_news(state: &AppState) -> CompanyNews {
     let (_, stories) = desk_stories(state).await;
     let mut by_symbol: HashMap<String, Vec<gm_integrations::news::Story>> = HashMap::new();
     for story in stories {
@@ -163,7 +167,9 @@ async fn company_news(state: &AppState) -> HashMap<String, (NewsVote, Vec<String
     for (symbol, stories) in by_symbol {
         // read_stories never waits on the model, so this loop stays fast.
         let readings = read_stories(state, &stories).await;
-        out.insert(symbol, vote_on(state, &stories, &readings));
+        let (vote, headlines) = vote_on(state, &stories, &readings);
+        let story = vote.drivers.first().and_then(|&i| stories.get(i)).cloned();
+        out.insert(symbol, (vote, headlines, story));
     }
     out
 }
@@ -172,7 +178,7 @@ async fn entry(
     state: &AppState,
     symbol: &str,
     group: &str,
-    news: &HashMap<String, (NewsVote, Vec<String>)>,
+    news: &CompanyNews,
 ) -> Result<serde_json::Value, String> {
     let chart = state
         .yahoo
@@ -232,9 +238,28 @@ async fn entry(
     let single = is_single_stock(meta.instrument_type.as_deref(), meta.name.as_deref());
     let vote = single.then(|| news.get(&meta.symbol)).flatten();
     let advice = signals.as_ref().map(|(signals, every_day)| {
-        let input = vote.map(|(vote, headlines)| NewsInput { vote, headlines });
+        let input = vote.map(|(vote, headlines, _)| NewsInput { vote, headlines });
         advise_with_news(signals, *every_day, input.as_ref())
     });
+    let news_move = crate::news_move::for_share(
+        &*crate::news_move::context(state).await,
+        &meta.symbol,
+        meta.name.as_deref().unwrap_or(&meta.symbol),
+        &chart
+            .bars
+            .iter()
+            .map(|b| (b.date, b.adjusted_close()))
+            .collect::<Vec<_>>(),
+        vote.map(|(v, _, story)| (v, story.as_ref())),
+    );
+    let lean = crate::lean::view(
+        &meta.symbol,
+        &chart.bars,
+        single,
+        Some(&news_move),
+        advice.as_ref(),
+    );
+    crate::news_move::remember(state, &meta.symbol, &lean, news_move.stance);
     let lead = report
         .projections
         .iter()
@@ -317,16 +342,11 @@ async fn entry(
         "single_stock": single,
         "vol_ratio": vol_ratio,
         "es95": es95,
-        "lean": crate::lean::view(
-            &meta.symbol,
-            &chart.bars,
-            single,
-            vote.map(|(v, _)| v.stance),
-            advice.as_ref(),
-        ),
+        "lean": lean,
+        "news_move": news_move,
         "spark": crate::lean::spark(&chart.bars),
         "advice": advice,
-        "news_vote": vote.map(|(v, _)| v),
+        "news_vote": vote.map(|(v, _, _)| v),
     }))
 }
 
@@ -340,7 +360,7 @@ async fn cached_entry(
     state: &AppState,
     symbol: &str,
     group: &str,
-    news: &HashMap<String, (NewsVote, Vec<String>)>,
+    news: &CompanyNews,
     max_age: Duration,
 ) -> serde_json::Value {
     if let Some((at, value)) = state.today.lock().expect("today lock").get(symbol)

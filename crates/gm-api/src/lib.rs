@@ -102,6 +102,7 @@ mod exchange;
 mod explain;
 mod funds;
 mod lean;
+mod news_move;
 pub mod plan;
 mod portfolio;
 pub mod recorder;
@@ -131,6 +132,8 @@ struct AppState {
     /// News weights fitted by the calibration run; None until enough has been recorded.
     news_weights: Arc<std::sync::RwLock<Option<gm_domain::analysis::news_reader::FittedWeights>>>,
     today: today::Cache,
+    /// Asset prices, the desk reading and Explore's news-changed leans (`news_move`).
+    news_moves: news_move::Caches,
     brief: brief::Cache,
     /// Gemini's plain-words explanations, per section and facts (`explain`).
     explained: explain::Cache,
@@ -393,6 +396,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         news_weights: Arc::default(),
         rule_priors: Arc::default(),
         today: Arc::default(),
+        news_moves: Default::default(),
         brief: Arc::default(),
         explained: Arc::default(),
         exchange: Arc::default(),
@@ -1316,6 +1320,7 @@ async fn analyze_instrument(
     // Rules are tested on up to 10 years: the 3-month horizon needs 30+ separate calls.
     // Best-effort: the rest of the analysis does not depend on it.
     let mut news_vote = None;
+    let mut company_story: Option<gm_integrations::news::Story> = None;
     let (signals, advice, signals_note) = match state.yahoo.chart(&meta.symbol, "10y").await {
         Ok(long) => match tokio::task::spawn_blocking(move || trading_signals(&long))
             .await
@@ -1335,7 +1340,10 @@ async fn analyze_instrument(
                         true => match gather_news(&state, &name).await {
                             Ok((_, stories, _)) => {
                                 let readings = read_stories(&state, &stories).await;
-                                Some(vote_on(&state, &stories, &readings))
+                                let v = vote_on(&state, &stories, &readings);
+                                company_story =
+                                    v.0.drivers.first().and_then(|&i| stories.get(i)).cloned();
+                                Some(v)
                             }
                             Err(_) => None,
                         },
@@ -1419,15 +1427,31 @@ async fn analyze_instrument(
         None => None,
     };
     let (class, costs) = asset_of(meta);
+    // Today's news and market moves, for every instrument (owner decision, 5 Dec 2026).
+    let ctx = news_move::context(&state).await;
+    let dated: Vec<(chrono::NaiveDate, f64)> = chart
+        .bars
+        .iter()
+        .map(|b| (b.date, b.adjusted_close()))
+        .collect();
+    let news_move = news_move::for_share(
+        &ctx,
+        &meta.symbol,
+        meta.name.as_deref().unwrap_or(&meta.symbol),
+        &dated,
+        news_vote.as_ref().map(|v| (v, company_story.as_ref())),
+    );
     let lean = lean::view(
         &meta.symbol,
         &chart.bars,
         single,
-        news_vote.as_ref().map(|v| v.stance),
+        Some(&news_move),
         advice.as_ref(),
     );
+    news_move::remember(&state, &meta.symbol, &lean, news_move.stance);
     Ok(Json(serde_json::json!({
         "lean": lean,
+        "news_move": news_move,
         "spark": lean::spark(&chart.bars),
         "rupees": rupees,
         "asset": {
@@ -2188,6 +2212,8 @@ fn weights_summary(state: &AppState) -> serde_json::Value {
     match state.news_weights.read().expect("weights lock").as_ref() {
         Some(w) if w.is_authoritative() => serde_json::json!({
             "fitted": true,
+            // Since 0.21 the vote uses the judgement weights; the fit is the evidence.
+            "used_for_vote": false,
             "n_events": w.n_events,
             "first": w.first,
             "last": w.last,
@@ -2197,10 +2223,10 @@ fn weights_summary(state: &AppState) -> serde_json::Value {
     }
 }
 
-/// Fitted weights from the calibration run when it has any voting kind (the vote is then the
-/// expected move beyond the market, against a round trip's cost); judgement weights otherwise.
+/// The news vote on a company's headlines, with the judgement weights (owner decision, 5 Dec
+/// 2026); the calibration's fitted weights are reported beside it as evidence.
 fn vote_on(
-    state: &AppState,
+    _state: &AppState,
     stories: &[gm_integrations::news::Story],
     readings: &[gm_domain::analysis::news_reader::Reading],
 ) -> (gm_domain::analysis::news_reader::NewsVote, Vec<String>) {
@@ -2211,15 +2237,11 @@ fn vote_on(
         .zip(stories)
         .map(|(r, s)| (r, (now - s.seen_at).num_minutes() as f64 / 60.0))
         .collect();
-    let fitted = state.news_weights.read().expect("weights lock").clone();
-    let vote = match fitted.filter(|w| w.is_authoritative()) {
-        Some(w) => gm_domain::analysis::news_reader::news_vote_fitted(
-            &aged,
-            &w,
-            gm_domain::analysis::signals::ROUND_TRIP_COST,
-        ),
-        None => gm_domain::analysis::news_reader::news_vote(&aged),
-    };
+    // The judgement weights decide the stance (owner decision, 5 Dec 2026: news changes the
+    // action both ways, labelled "no track record yet"). The fitted study found no kind of news
+    // that kept moving prices after the day; it is shown as the evidence, not used to silence
+    // the vote.
+    let vote = gm_domain::analysis::news_reader::news_vote(&aged);
     let headlines = vote
         .drivers
         .iter()
@@ -2426,9 +2448,9 @@ async fn calibrate(
         news_reader::{NON_VOTING, fit_weights},
     };
     use recorder::{event_date, window_after, window_return};
-    let (records, model) = tokio::task::spawn_blocking(move || {
+    let (records, model, flips) = tokio::task::spawn_blocking(move || {
         rec.read_all()
-            .map(|records| (records, rec.model_readings()))
+            .map(|records| (records, rec.model_readings(), rec.flips()))
     })
     .await
     .map_err(|e| ApiError::bad_request(format!("calibration task failed: {e}")))?
@@ -2474,6 +2496,7 @@ async fn calibrate(
     let mut symbols: std::collections::BTreeSet<String> =
         company.iter().map(|e| e.0.clone()).collect();
     symbols.extend(market.iter().map(|e| e.0.clone()));
+    symbols.extend(flips.iter().map(|f| f.symbol.clone()));
     symbols.insert("^NSEI".to_string());
     // Five years of prices: the backfill reaches three years back.
     let bars: std::collections::HashMap<String, Vec<(chrono::NaiveDate, f64)>> =
@@ -2546,7 +2569,30 @@ async fn calibrate(
         days.iter().min().copied(),
         days.iter().max().copied(),
     );
+    // News-driven leans (0.21): the move after the day the news changed the lean, signed by
+    // which way the news pointed, against a round trip's cost.
+    let flip_score = |h: usize| {
+        let moves: Vec<f64> = flips
+            .iter()
+            .filter_map(|f| {
+                let r = window_after(bars.get(&f.symbol)?, event_date(f.at), h)?;
+                Some(f64::from(f.stance) * r)
+            })
+            .collect();
+        let n = moves.len();
+        serde_json::json!({
+            "n": n,
+            "mean": (n > 0).then(|| moves.iter().sum::<f64>() / n as f64),
+            "beat_costs": (n > 0).then(|| moves.iter().filter(|m| **m > gm_domain::analysis::signals::ROUND_TRIP_COST).count() as f64 / n as f64),
+        })
+    };
     let json = serde_json::json!({
+        "news_flips": {
+            "recorded": flips.len(),
+            "after_1_session": flip_score(1),
+            "after_5_sessions": flip_score(5),
+            "note": "Leans that today's news changed, scored once their days have passed: the move after the day, signed by which way the news pointed. 'beat_costs' is the share that earned more than a round trip's cost.",
+        },
         "recording": true,
         "reader": match choice { ReaderChoice::Best => "best", ReaderChoice::BuiltIn => "built-in", ReaderChoice::Model => "model" },
         "n_records": records.len(),
@@ -2590,10 +2636,20 @@ async fn calibration(
     Ok(Json(calibrate(&state, rec, choice).await?.0))
 }
 
-async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
+/// The desk's headlines, each read (by the model where it has read it), and the leans per asset.
+struct DeskRead {
+    sources: Vec<serde_json::Value>,
+    stories: Vec<gm_integrations::news::Story>,
+    readings: Vec<(gm_domain::analysis::macro_news::MacroReading, f64)>,
+    leans: Vec<gm_domain::analysis::macro_news::AssetLean>,
+    now: chrono::DateTime<chrono::Utc>,
+    n_model: usize,
+}
+
+async fn desk_read(state: &AppState) -> DeskRead {
     use gm_domain::analysis::macro_news::{asset_leans, read_macro};
     use gm_integrations::news::Story;
-    let (sources, mut stories) = desk_stories(&state).await;
+    let (sources, mut stories) = desk_stories(state).await;
     // Ages run from the newest story (never later than now): in a session that is minutes ago;
     // over a weekend the desk reads "as of" Friday's news instead of decaying it to nothing.
     let now = stories
@@ -2631,6 +2687,25 @@ async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
         })
         .collect();
     let leans = asset_leans(&readings);
+    DeskRead {
+        sources,
+        stories,
+        readings,
+        leans,
+        now,
+        n_model,
+    }
+}
+
+async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let DeskRead {
+        sources,
+        stories,
+        readings,
+        leans,
+        now,
+        n_model,
+    } = desk_read(&state).await;
     let items: Vec<_> = stories
         .iter()
         .zip(&readings)
@@ -3766,7 +3841,7 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "fd", "in": "query", "required": false, "description": "Fixed-deposit rate a year that plain.answers compares with", "schema": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0.07 } }
                     ],
                     "responses": {
-                        "200": { "description": "report (distribution, predictability, volatility, projections, risk, benchmark exposure, findings), data provenance and quality, benchmark choice; lean (Buy now / Wait / Avoid with its record and what to do) and spark (the last 30 closes)" },
+                        "200": { "description": "report (distribution, predictability, volatility, projections, risk, benchmark exposure, findings), data provenance and quality, benchmark choice; lean (Buy now / Wait / Avoid with its record and what to do; news_driven and driver when today's news changed it) and spark (the last 30 closes); news_move (today's news and market moves for this instrument: stance, driver, parts, and ties to copper, crude, banks and the other news assets)" },
                         "400": { "description": "Invalid input or too little history" },
                         "404": { "description": "Unknown symbol or requested benchmark" },
                         "503": { "description": "Upstream data provider unavailable" }
@@ -4603,6 +4678,7 @@ mod tests {
     const GOOGLE_RSS: &str =
         include_str!("../../gm-integrations/tests/fixtures/googlenews_reliance.xml");
     const ET_RSS: &str = include_str!("../../gm-integrations/tests/fixtures/et_markets.xml");
+    const EMPTY_RSS: &str = "<rss version=\"2.0\"><channel><title>empty</title></channel></rss>";
     const MINT_RSS: &str = include_str!("../../gm-integrations/tests/fixtures/mint_markets.xml");
     const BS_RSS: &str = include_str!("../../gm-integrations/tests/fixtures/bs_markets.xml");
     const BUSINESSLINE_RSS: &str =
@@ -4643,7 +4719,13 @@ mod tests {
             )
             .route("/nse_announcements.xml", get(|| async { NSE_RSS }))
             .route("/nse_board_meetings.xml", get(|| async { NSE_RSS }))
-            .route("/nse_corporate_action.xml", get(|| async { NSE_RSS }));
+            .route("/nse_corporate_action.xml", get(|| async { NSE_RSS }))
+            // The newer feeds answer with no items here: their recorded stories (5 Dec 2026) are
+            // days newer than the rest and would push them out of the desk's 36 hours.
+            .route("/rbi_press.xml", get(|| async { EMPTY_RSS }))
+            .route("/sebi.xml", get(|| async { EMPTY_RSS }))
+            .route("/thehindu_markets.xml", get(|| async { EMPTY_RSS }))
+            .route("/indianexpress_markets.xml", get(|| async { EMPTY_RSS }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, stub).await.unwrap() });
@@ -4793,9 +4875,10 @@ mod tests {
         let (status, body) = get_json(news_app(false, true).await, "/api/v1/desk").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let sources = body["sources"].as_array().unwrap();
-        // Fifteen publisher and NSE feeds and four topic searches (Moneycontrol among them),
-        // each reported.
-        assert_eq!(sources.len(), 19, "{sources:?}");
+        // Nineteen publisher, regulator and NSE feeds and four topic searches (Moneycontrol
+        // among them), each reported.
+        assert_eq!(sources.len(), 23, "{sources:?}");
+        assert!(sources.iter().any(|s| s["name"] == "RBI press releases"));
         assert!(
             sources
                 .iter()
@@ -4820,7 +4903,7 @@ mod tests {
                 .any(|s| s["theme"] == "Currency" && !s["impacts"].as_array().unwrap().is_empty())
         );
         let leans = body["leans"].as_array().unwrap();
-        assert_eq!(leans.len(), 10);
+        assert_eq!(leans.len(), 14);
         assert!(
             leans
                 .iter()

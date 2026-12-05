@@ -7,6 +7,7 @@ pub mod close_range;
 pub mod company;
 pub mod diffusion;
 pub mod distribution;
+pub mod exposure;
 pub mod filtered;
 pub mod goal;
 pub mod impact;

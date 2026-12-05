@@ -13,7 +13,7 @@ use serde::Serialize;
 use super::news_reader::{DOWN, HALF_LIFE_HOURS, UP, words};
 
 /// The assets market news is mapped to, with the symbol the app analyses for each.
-pub const ASSETS: [(&str, &str, &str); 10] = [
+pub const ASSETS: [(&str, &str, &str); 14] = [
     ("nifty", "Indian shares (NIFTY 50)", "^NSEI"),
     ("banks", "Indian banks", "^NSEBANK"),
     ("it", "Indian IT exporters", "^CNXIT"),
@@ -24,6 +24,14 @@ pub const ASSETS: [(&str, &str, &str); 10] = [
     ("crude", "Crude oil", "BZ=F"),
     ("us", "US shares (S&P 500)", "^GSPC"),
     ("nasdaq", "US tech (Nasdaq 100)", "^NDX"),
+    ("metals", "Indian metal makers (Nifty Metal)", "^CNXMETAL"),
+    ("copper", "Copper (US$, COMEX)", "HG=F"),
+    (
+        "realty",
+        "Indian property developers (Nifty Realty)",
+        "^CNXREALTY",
+    ),
+    ("auto", "Indian carmakers (Nifty Auto)", "^CNXAUTO"),
 ];
 
 /// Weight of one market story (the company reader's "medium"), and the |score| from which a
@@ -62,9 +70,19 @@ const RULES: &[Rule] = &[
             &["mpc"],
         ],
         words: Words::Rate,
-        effects: &[("banks", -1), ("nifty", -1)],
-        why_up: "A higher RBI rate raises borrowing costs, which usually weighs on banks and shares.",
-        why_down: "An RBI rate cut lowers borrowing costs, which usually helps banks and shares.",
+        // Banks are left to the model reader: a hike can widen their margins (it did on
+        // 4 Dec 2026, when Nifty Bank rose 1% on a 0.5-point hike) or hurt their bonds.
+        effects: &[("realty", -1), ("auto", -1), ("nifty", -1)],
+        why_up: "A higher RBI rate makes home and car loans dearer, which usually weighs on property developers, carmakers and shares.",
+        why_down: "An RBI rate cut makes home and car loans cheaper, which usually helps property developers, carmakers and shares.",
+    },
+    Rule {
+        theme: "Rates",
+        subject: &[&["inflation"], &["cpi"], &["wpi"]],
+        words: Words::Price,
+        effects: &[("realty", -1), ("auto", -1), ("nifty", -1)],
+        why_up: "Rising inflation makes an RBI rate hike more likely, which weighs on rate-sensitive shares.",
+        why_down: "Easing inflation leaves room for an RBI rate cut, which helps rate-sensitive shares.",
     },
     Rule {
         theme: "Rates",
@@ -86,6 +104,30 @@ const RULES: &[Rule] = &[
         effects: &[("crude", 1), ("omc", -1), ("usdinr", 1)],
         why_up: "Dearer crude squeezes India's oil marketers and weighs on the rupee (India imports most of its oil).",
         why_down: "Cheaper crude helps India's oil marketers and the rupee.",
+    },
+    Rule {
+        theme: "Commodities",
+        subject: &[&["copper"]],
+        words: Words::Price,
+        effects: &[("copper", 1), ("metals", 1)],
+        why_up: "Dearer copper lifts what India's metal makers (Hindalco, Vedanta, Hindustan Copper) earn.",
+        why_down: "Cheaper copper cuts what India's metal makers (Hindalco, Vedanta, Hindustan Copper) earn.",
+    },
+    Rule {
+        theme: "Commodities",
+        subject: &[
+            &["aluminium"],
+            &["aluminum"],
+            &["zinc"],
+            &["steel", "prices"],
+            &["iron", "ore"],
+            &["metal", "prices"],
+            &["base", "metals"],
+        ],
+        words: Words::Price,
+        effects: &[("metals", 1)],
+        why_up: "Dearer metals lift what India's metal makers earn.",
+        why_down: "Cheaper metals cut what India's metal makers earn.",
     },
     Rule {
         theme: "Commodities",
@@ -436,7 +478,7 @@ mod tests {
         reads(
             "RBI cuts repo rate by 25 basis points",
             "Rates",
-            &[("banks", 1), ("nifty", 1)],
+            &[("realty", 1), ("auto", 1), ("nifty", 1)],
         );
         reads(
             "FIIs turn net sellers, pull out Rs 5,000 crore",

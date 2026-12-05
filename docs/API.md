@@ -254,6 +254,12 @@ limit, the reader moves to the next.
   - A proven call replaces the lean (`proven: true`, the call's headline).
   - Otherwise the headline ends "Not a proven edge".
   - `/api/v1/today` items carry the same `lean`.
+  - Since 5 Dec 2026 (0.21): `news_driven` (today's news decided the action, no track record
+    yet) and `driver` `{words, url}` (the story or move behind it, with its link).
+- `news_move` (0.21; also on `/api/v1/today` items): `{stance: -1 | 0 | 1, driver, parts[{source:
+  company news | market news | market moves, stance, words, url}], ties[{asset, label, beta,
+  next_day}]}`. `ties` are the news assets the instrument moves with beyond its market (|t| ≥ 2
+  over two years); `next_day` marks assets that trade while India is closed.
 - `spark` (0.20): the last 30 adjusted closes, for a sparkline. Also on `/api/v1/today` items.
 - `plain.ranges[]` (0.12) cover 1, 3, 5, 21 and 63 sessions, each with `percentiles` and `dip_percentiles` (0–100) and `model` (`past stretches`, or `jump-diffusion` at 63); `plain.drag` states Itô's volatility drag.
 - `report.validation.chance_of_gain[]` gains `range_held`, `direction_right`, `range_now` and
@@ -416,6 +422,8 @@ also carries `lean` (the action alone), worked out once a day when the store is 
 `view=buy_now` lists the shares fit to consider whose lean is Buy now, ranked by the past
 year's rise skipping the last month (the ranking the momentum study backs) unless `sort` is
 given. Since 5 Dec 2026:
+- (0.21) each `leans` entry adds `news_driven` and `driver` when today's news changed its action,
+  and `view=buy_now` counts that changed action.
 - `sort=1d|3d|1w|1m|1y|vol` orders the whole list, highest first, before `limit` (every market).
 - `q` matches a company name as well as a symbol on NSE and BSE.
 - The other markets (exchanges' index members, `fx`, `cmd`) return `leans` too, as

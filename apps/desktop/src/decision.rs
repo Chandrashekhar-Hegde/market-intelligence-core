@@ -39,6 +39,37 @@ pub fn why(l: &Lean) -> String {
         + "."
 }
 
+/// What the share moves with beyond its market (0.21), strongest first: the channel through
+/// which copper, crude, banks or rates news reaches it.
+pub fn ties_line(i: &Instrument) -> Option<String> {
+    let ties = i.analysis["news_move"]["ties"].as_array()?;
+    let mut t: Vec<(f64, String)> = ties
+        .iter()
+        .filter_map(|t| {
+            let b = t["beta"].as_f64()?;
+            let label = t["label"].as_str()?;
+            let when = if t["next_day"] == true {
+                " the next day"
+            } else {
+                ""
+            };
+            Some((b, format!("{label} {b:.2}×{when}").replace('-', "−")))
+        })
+        .collect();
+    if t.is_empty() {
+        return None;
+    }
+    t.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+    Some(format!(
+        "News reaches it through what it moves with, beyond the market: {}. Measured on its last two years; a minus means it moves the other way.",
+        t.into_iter()
+            .take(4)
+            .map(|(_, s)| s)
+            .collect::<Vec<_>>()
+            .join(" · ")
+    ))
+}
+
 /// The decision card: none when the history is too short for a lean.
 pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
     let (l, todo) = lean_of(i)?;
@@ -72,7 +103,13 @@ pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
                 .gap_y_1()
                 .flex_wrap()
                 .children(l.votes.iter().map(|v| ui::signal_light(v, cx))),
-        );
+        )
+        .children(
+            l.driver
+                .as_ref()
+                .map(|d| ui::news_reason("news-reason", d, l.news_driven, cx)),
+        )
+        .children(ties_line(i).map(|t| div().text_sm().text_color(muted).child(t)));
     if l.proven {
         card = card.child(div().text_sm().child(l.headline.clone()));
     } else if let Some(r) = &l.record {
