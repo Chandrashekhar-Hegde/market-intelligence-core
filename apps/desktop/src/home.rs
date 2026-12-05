@@ -1,5 +1,5 @@
-//! The Instrument screen's home: where the markets stand, what moved on NSE, what you opened
-//! last, and the day's headlines. Every item opens its instrument.
+//! The Markets screen: where the markets stand, what moved on NSE, what you opened last, and
+//! the day's headlines. Every item opens its instrument.
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     Context, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -129,7 +129,7 @@ fn open(
 impl Render for HomeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.market.is_some() && self.desk.is_some() {
-            crate::ready(window, cx, "instrument");
+            crate::ready(window, cx, "markets");
         }
         let t = cx.theme();
         let (muted, border, hover, danger) = (t.muted_foreground, t.border, t.list_hover, t.danger);
