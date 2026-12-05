@@ -77,8 +77,8 @@ pub const MARKETS: [(&str, &str, &str, &str); 10] = [
     ),
     (
         "cmd",
-        "Metals & energy",
-        "gold, silver, metals, oil and gas futures",
+        "World metals & energy (US$)",
+        "gold, silver, copper, oil and gas futures on US exchanges (COMEX, NYMEX), in US dollars, not India's MCX",
         include_str!("index_members/commodities.txt"),
     ),
 ];
@@ -161,6 +161,8 @@ pub fn spawn(state: AppState) {
                     .read()
                     .expect("markets lock")
                     .get(code)
+                    // A board saved before rows carried their lean (0.20) is rebuilt at once.
+                    .filter(|b| b.items.iter().any(|s| s.lean.is_some()))
                     .and_then(|b| b.refreshed)
                     .is_some_and(|t| Utc::now() - t < STALE);
                 if !fresh {
@@ -183,7 +185,9 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
                 // The list's own name ("USD/INR", "Gold"), not Yahoo's ("GOLD DEC 26").
                 board.names.insert(symbol.to_string(), name.to_string());
                 board.as_of = board.as_of.max(c.bars.last().map(|b| b.date));
-                board.items.push(screen_market_chart(symbol, &c));
+                board
+                    .items
+                    .push(with_lean(screen_market_chart(symbol, &c), &c));
             }
             Ok(c) if c.bars.len() > 1 => {
                 board.names.insert(
@@ -200,7 +204,9 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
                     }
                 }
                 board.as_of = board.as_of.max(c.bars.last().map(|b| b.date));
-                board.items.push(screen_chart(symbol, &c, board.inr_rate));
+                board
+                    .items
+                    .push(with_lean(screen_chart(symbol, &c, board.inr_rate), &c));
             }
             _ => board.failed.push(symbol.to_string()),
         }
@@ -224,6 +230,13 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
         .expect("markets lock")
         .insert(code.to_string(), board);
     save(state);
+}
+
+/// The row's Buy now / Wait / Avoid, from its own adjusted closes.
+fn with_lean(mut s: Screened, c: &gm_integrations::yahoo::ChartData) -> Screened {
+    let closes: Vec<f64> = c.bars.iter().map(|b| b.adjusted_close()).collect();
+    s.lean = gm_domain::analysis::lean::lean(&closes, None, None).map(|l| l.action);
+    s
 }
 
 /// The NSE screen on Yahoo bars: adjusted log returns, and traded value in rupees.

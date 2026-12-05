@@ -503,9 +503,9 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
     }
     let (action, why) = decide(&today, news);
     let lead = match action {
-        Action::BuyNow => "Leaning buy now",
+        Action::BuyNow => "Buy now, hold about a month",
         Action::Wait => "Wait",
-        Action::Avoid => "Avoid for now",
+        Action::Avoid => "Don't buy now",
     };
     let headline = match &rec {
         Some(r) => format!(

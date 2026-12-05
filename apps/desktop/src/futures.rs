@@ -43,6 +43,35 @@ const CANDLE_FILL: f32 = 0.7;
 const Y_PAD: f64 = 0.05;
 /// Trading days in a year, for "in N years of history".
 const DAYS_A_YEAR: usize = 250;
+/// Steps drawn between today and the fan's first day: spread grows with the square root of
+/// time, so the first stretch is a curve, not a straight line (it is all of the 1-day fan).
+const CONE_STEPS: usize = 16;
+
+/// The futures moved with the live price: every simulated price times `scale` (the live price
+/// over the price they were simulated from), so the fan follows each trade between re-runs.
+fn scaled(f: &api::Futures, scale: f64) -> api::Futures {
+    let mut f = f.clone();
+    let p = &mut f.projection;
+    p.fan
+        .iter_mut()
+        .for_each(|x| x.price.iter_mut().for_each(|v| *v *= scale));
+    p.sample_paths
+        .iter_mut()
+        .chain(p.highlights.iter_mut().map(|h| &mut h.path))
+        .for_each(|path| path.iter_mut().for_each(|v| *v *= scale));
+    f
+}
+
+/// Prices between `from` (now) and `to` (on day `d1`) along the square-root-of-time curve:
+/// (fractional day, price) for each step, `to` itself excluded.
+fn cone(from: f64, to: f64, d1: usize) -> Vec<(f64, f64)> {
+    (1..CONE_STEPS)
+        .map(|s| {
+            let t = s as f64 / CONE_STEPS as f64;
+            (t * d1 as f64, from * (to / from).powf(t.sqrt()))
+        })
+        .collect()
+}
 
 pub struct FuturesView {
     symbol: String,
@@ -57,6 +86,8 @@ pub struct FuturesView {
     tested: Vec<(usize, f64, usize)>,
     /// Where the mouse is across the chart (0 to 1), while it is over it.
     hover: Option<f32>,
+    /// The latest live price, which the drawn fan follows until the next re-run.
+    live: Option<f64>,
     /// Wheel movement not yet turned into a range step.
     wheel: f32,
     bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -78,6 +109,7 @@ impl FuturesView {
             last: None,
             tested: Vec::new(),
             hover: None,
+            live: None,
             wheel: 0.0,
             bounds: Rc::default(),
             _task: None,
@@ -99,6 +131,7 @@ impl FuturesView {
         }
         if symbol != self.symbol {
             self.last = None;
+            self.live = None;
         }
         (self.symbol, self.price, self.bars) = (symbol, price, bars);
         self.cache.clear();
@@ -148,6 +181,14 @@ impl FuturesView {
     }
 
     /// The price the futures start from (0 before any instrument).
+    /// A live trade: the fan on screen moves with it.
+    pub(crate) fn set_live(&mut self, price: f64, cx: &mut Context<Self>) {
+        if price > 0.0 && self.live != Some(price) {
+            self.live = Some(price);
+            cx.notify();
+        }
+    }
+
     pub(crate) fn anchored_at(&self) -> f64 {
         self.price
     }
@@ -400,8 +441,8 @@ impl Frame {
         (1.0 - FUTURE_SHARE) * (i as f32 + 0.5) / self.past.max(1) as f32
     }
 
-    /// Across the chart for trading day `d` ahead (0 = now).
-    fn x_future(&self, d: usize) -> f32 {
+    /// Across the chart for trading day `d` ahead (0 = now; fractions allowed).
+    fn x_future(&self, d: f64) -> f32 {
         (1.0 - FUTURE_SHARE) + FUTURE_SHARE * d as f32 / self.days.max(1) as f32
     }
 
@@ -411,7 +452,7 @@ impl Frame {
     }
 }
 
-fn paint_line(
+pub(crate) fn paint_line(
     b: Bounds<Pixels>,
     pts: &[(f32, f32)],
     width: Pixels,
@@ -433,7 +474,7 @@ fn paint_line(
     }
 }
 
-fn paint_band(
+pub(crate) fn paint_band(
     b: Bounds<Pixels>,
     upper: &[(f32, f32)],
     lower: &[(f32, f32)],
@@ -502,9 +543,15 @@ impl Render for FuturesView {
         let Some(f) = self.last.clone() else {
             return head.child(div().w_full().h(tokens::FUTURES_H));
         };
-        let p = &f.projection;
+        let scale = self
+            .live
+            .filter(|l| self.price > 0.0 && *l > 0.0)
+            .map_or(1.0, |l| l / self.price);
+        let moved = scaled(&f, scale);
+        let now = self.price * scale;
+        let p = &moved.projection;
         let past = self.past().to_vec();
-        let frame = Frame::new(&past, &f, self.price);
+        let frame = Frame::new(&past, &moved, now);
         let when = label(f.days);
         let end = |name: &str| {
             p.highlights
@@ -585,40 +632,56 @@ impl Render for FuturesView {
                 }),
             );
         // What the mouse points at: a past session, or a day ahead with its spread.
-        let hover = self.hover.map(|fx| {
+        // What the mouse points at, snapped to a past session or a day ahead: where it sits
+        // across the chart, the prices to mark there, and the words.
+        let snapped: Option<(f32, Vec<f64>, String)> = self.hover.and_then(|fx| {
             if fx < 1.0 - FUTURE_SHARE {
-                let i = ((fx / (1.0 - FUTURE_SHARE)) * past.len() as f32) as usize;
-                past.get(i.min(past.len().saturating_sub(1)))
-                    .map(|b| format!("{}: closed at {}", b.date, fmt::price(b.close)))
-                    .unwrap_or_default()
-            } else {
-                let d = ((fx - (1.0 - FUTURE_SHARE)) / FUTURE_SHARE * f.days as f32).round() as usize;
-                let pt = p.fan.iter().min_by_key(|x| x.day.abs_diff(d.max(1)));
-                pt.map(|x| {
-                    format!(
-                        "{} trading day{} ahead: 90% of futures between {} and {}; half between {} and {}; middle {}",
-                        x.day,
-                        if x.day == 1 { "" } else { "s" },
-                        fmt::price(x.price[0]),
-                        fmt::price(x.price[4]),
-                        fmt::price(x.price[1]),
-                        fmt::price(x.price[3]),
-                        fmt::price(x.price[2])
+                let i = (((fx / (1.0 - FUTURE_SHARE)) * past.len() as f32) as usize)
+                    .min(past.len().saturating_sub(1));
+                past.get(i).map(|b| {
+                    (
+                        frame.x_past(i),
+                        vec![b.close],
+                        format!(
+                            "{}: closed at {} ({} from then to now)",
+                            b.date,
+                            fmt::price(b.close),
+                            fmt::pct(now / b.close - 1.0)
+                        ),
                     )
                 })
-                .unwrap_or_default()
+            } else {
+                let d = ((fx - (1.0 - FUTURE_SHARE)) / FUTURE_SHARE * f.days as f32).round() as usize;
+                let x = p.fan.iter().min_by_key(|x| x.day.abs_diff(d.max(1)))?;
+                let rs = |v: f64| format!("{} ({})", fmt::price(v), fmt::pct(v / now - 1.0));
+                Some((
+                    frame.x_future(x.day as f64),
+                    x.price.to_vec(),
+                    format!(
+                        "In {} trading day{}: 90% of futures end between {} and {}; half between {} and {}; the middle one at {}.",
+                        x.day,
+                        if x.day == 1 { "" } else { "s" },
+                        rs(x.price[0]),
+                        rs(x.price[4]),
+                        rs(x.price[1]),
+                        rs(x.price[3]),
+                        rs(x.price[2])
+                    ),
+                ))
             }
         });
+        let hover = snapped.as_ref().map(|s| s.2.clone());
+        let marks = snapped.as_ref().map(|s| (s.0, s.1.clone()));
 
-        let (proj, price, hover_x, bounds) =
-            (p.clone(), self.price, self.hover, Rc::clone(&self.bounds));
+        let (proj, price, bounds) = (p.clone(), now, Rc::clone(&self.bounds));
+        let (fg, bg) = (cx.theme().foreground, cx.theme().background);
         let chart = canvas(
             move |b, _, _| bounds.set(b),
             move |b, _, window, _| {
                 // The faint futures may run past the 9-in-10 band: keep them inside the chart.
                 window.with_content_mask(Some(ContentMask { bounds: b }), |window| {
                     let fr = frame;
-                    let today = (fr.x_future(0), fr.y(price));
+                    let today = (fr.x_future(0.0), fr.y(price));
                     // The past: candles while they are wide enough to read, a line after that.
                     if past.len() <= MAX_CANDLES {
                         let slot = b.size.width * ((1.0 - FUTURE_SHARE) / past.len().max(1) as f32);
@@ -657,12 +720,20 @@ impl Render for FuturesView {
                         paint_line(b, &pts, tokens::LINE_THIN, pal.zero, window);
                     }
                     // The fan: 9-in-10 band, middle half, then the faint futures and the three.
+                    // The first stretch bends along the square root of time.
+                    let first_day = proj.fan.first().map_or(1, |x| x.day);
+                    let bend = |to: f64| {
+                        cone(price, to, first_day)
+                            .into_iter()
+                            .map(|(d, v)| (fr.x_future(d), fr.y(v)))
+                    };
                     let track = |k: usize| -> Vec<(f32, f32)> {
                         std::iter::once(today)
+                            .chain(proj.fan.first().into_iter().flat_map(|x| bend(x.price[k])))
                             .chain(
                                 proj.fan
                                     .iter()
-                                    .map(|x| (fr.x_future(x.day), fr.y(x.price[k]))),
+                                    .map(|x| (fr.x_future(x.day as f64), fr.y(x.price[k]))),
                             )
                             .collect()
                     };
@@ -670,11 +741,12 @@ impl Render for FuturesView {
                     paint_band(b, &track(3), &track(1), pal.fan_inner, window);
                     let along = |path: &[f64]| -> Vec<(f32, f32)> {
                         std::iter::once(today)
+                            .chain(path.first().into_iter().flat_map(|v| bend(*v)))
                             .chain(
                                 proj.fan
                                     .iter()
                                     .zip(path)
-                                    .map(|(x, v)| (fr.x_future(x.day), fr.y(*v))),
+                                    .map(|(x, v)| (fr.x_future(x.day as f64), fr.y(*v))),
                             )
                             .collect()
                     };
@@ -690,7 +762,7 @@ impl Render for FuturesView {
                         paint_line(b, &along(&h.path), tokens::LINE_BOLD, color, window);
                     }
                     // Today, and the mouse.
-                    let x0 = b.origin.x + b.size.width * fr.x_future(0);
+                    let x0 = b.origin.x + b.size.width * fr.x_future(0.0);
                     window.paint_quad(fill(
                         Bounds::from_corners(
                             point(x0, b.origin.y),
@@ -698,8 +770,8 @@ impl Render for FuturesView {
                         ),
                         pal.track,
                     ));
-                    if let Some(fx) = hover_x {
-                        let x = b.origin.x + b.size.width * fx;
+                    if let Some((fx, prices)) = &marks {
+                        let x = b.origin.x + b.size.width * *fx;
                         window.paint_quad(fill(
                             Bounds::from_corners(
                                 point(x, b.origin.y),
@@ -707,6 +779,19 @@ impl Render for FuturesView {
                             ),
                             pal.mid,
                         ));
+                        // A dot on each price the words read out.
+                        let r = tokens::DOT / 2.0;
+                        for v in prices {
+                            let y = b.origin.y + b.size.height * fr.y(*v);
+                            let dot =
+                                Bounds::from_corners(point(x - r, y - r), point(x + r, y + r));
+                            window.paint_quad(fill(dot, fg).corner_radii(tokens::DOT));
+                            let inner = Bounds::from_corners(
+                                point(x - r / 2.0, y - r / 2.0),
+                                point(x + r / 2.0, y + r / 2.0),
+                            );
+                            window.paint_quad(fill(inner, bg).corner_radii(tokens::DOT));
+                        }
                     }
                 });
             },
@@ -907,6 +992,36 @@ mod tests {
         );
         f.projection.model = "bootstrap".into();
         assert!(swings_line(&f).starts_with("Swings replay the past unchanged"));
+    }
+
+    #[test]
+    fn the_first_stretch_spreads_with_the_square_root_of_time() {
+        // From 100 to 110 over one day: a quarter of the way in, half the move (√¼ = ½).
+        let c = cone(100.0, 110.0, 1);
+        assert_eq!(c.len(), CONE_STEPS - 1);
+        let (d, v) = c[CONE_STEPS / 4 - 1];
+        assert!((d - 0.25).abs() < 1e-9);
+        assert!((v - 100.0 * 1.1f64.powf(0.5)).abs() < 1e-9, "{v}");
+        assert!(c.windows(2).all(|w| w[1].1 > w[0].1), "it keeps rising");
+    }
+
+    #[test]
+    fn the_fan_moves_with_the_live_price() {
+        let f = fake(21);
+        let up = scaled(&f, 1.02);
+        assert!((up.projection.fan[0].price[2] - f.projection.fan[0].price[2] * 1.02).abs() < 1e-9);
+        assert!(
+            up.projection
+                .highlights
+                .iter()
+                .zip(&f.projection.highlights)
+                .all(|(a, b)| {
+                    a.path
+                        .iter()
+                        .zip(&b.path)
+                        .all(|(x, y)| (x - y * 1.02).abs() < 1e-9)
+                })
+        );
     }
 
     #[test]

@@ -31,7 +31,27 @@ pub const EXPLORE_TABLE_MIN: Pixels = px(1700.);
 pub const PLAN_TABLE_MIN: Pixels = px(1180.);
 
 // Charts.
-pub const PRICE_CHART_H: Pixels = px(320.);
+pub const PRICE_CHART_H: Pixels = px(360.);
+/// The price chart's price axis (right) and time labels (below), and the price tags on the axis.
+pub const CHART_AXIS_W: Pixels = px(72.);
+pub const CHART_AXIS_H: Pixels = px(20.);
+pub const CHART_TAG_H: Pixels = px(18.);
+/// One time label under the price chart.
+pub const CHART_TIME_W: Pixels = px(110.);
+/// Nothing: a zero offset or size.
+pub const ZERO: Pixels = px(0.);
+/// See-through, for a label with no fill.
+pub const TRANSPARENT: Hsla = Hsla {
+    h: 0.,
+    s: 0.,
+    l: 0.,
+    a: 0.,
+};
+
+/// A position worked out from a chart's own geometry (not a design size).
+pub fn at(v: f32) -> Pixels {
+    px(v)
+}
 pub const MOUNTAIN_H: Pixels = px(220.);
 /// One line of a scroll wheel, for turning line scrolls into pixels.
 pub const SCROLL_LINE: Pixels = px(16.);
@@ -92,6 +112,8 @@ pub const COL_NUM: Pixels = px(90.);
 pub const COL_NUM_L: Pixels = px(110.);
 pub const COL_MONEY: Pixels = px(130.);
 pub const COL_LABEL: Pixels = px(160.);
+/// The "What to do" column: wide enough for "Buy now · hold 1 month".
+pub const COL_ACTION: Pixels = px(210.);
 pub const COL_NAME: Pixels = px(200.);
 pub const COL_WIDE: Pixels = px(300.);
 

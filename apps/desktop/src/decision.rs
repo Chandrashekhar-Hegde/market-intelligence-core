@@ -26,7 +26,7 @@ pub fn lean_of(i: &Instrument) -> Option<(Lean, Option<Todo>)> {
     Some((lean, todo))
 }
 
-/// The lean's reason: its headline up to the first full stop, after "Leaning buy now: ".
+/// The lean's reason: its headline up to the first full stop, after "Buy now, hold about a month: ".
 pub fn why(l: &Lean) -> String {
     let first = l.headline.split(". ").next().unwrap_or_default();
     let reason = first.split_once(": ").map_or(first, |(_, r)| r);

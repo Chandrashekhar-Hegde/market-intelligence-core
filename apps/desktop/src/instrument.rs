@@ -516,6 +516,8 @@ impl InstrumentView {
         if *symbol != i.symbol || !q.market_open {
             return;
         }
+        let live = q.last_price;
+        self.futures.update(cx, |f, cx| f.set_live(live, cx));
         let from = self.futures.read(cx).anchored_at();
         self.polls_since_reanchor += 1;
         if should_reanchor(from, q.last_price, self.polls_since_reanchor) {
@@ -789,7 +791,7 @@ fn quality_note(q: &serde_json::Value, cx: &App) -> gpui_kit::Div {
         .mt_1()
         .text_xs()
         .text_color(t.warning)
-        .child("Data checks found:")
+        .child("Checks on the price data found:")
         .children(warnings.into_iter().map(|w| div().child(format!("• {w}"))))
 }
 
@@ -1252,7 +1254,7 @@ fn pnl_rows(
                     .w(crate::tokens::COL_NUM_S)
                     .flex_none()
                     .child(div().font_weight(FontWeight::BOLD).child(row.label.clone()))
-                    .when(row.model == "jump-diffusion", |d| d.child(div().text_xs().text_color(t.muted_foreground).child("jump-diffusion"))),
+                    .when(row.model == "jump-diffusion", |d| d.child(div().text_xs().text_color(t.muted_foreground).child("allows for sudden jumps"))),
             )
             .child(
                 div()

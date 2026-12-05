@@ -268,23 +268,16 @@ impl Render for TodayView {
         };
         let titles = [
             "Proven calls",
-            "Leaning buy now: going up, calm, no bad news",
+            "Buy now, hold about a month: going up, calm, no bad news",
             "Wait: the signs disagree or it is swinging hard",
-            "Avoid for now: going down",
+            "Don't buy now: going down",
             "Too little history for a lean",
         ];
         let mut list = v_flex().child(header).child(self.brief_card(cx));
         for (k, title) in titles.iter().enumerate() {
-            let mut rows: Vec<&api::TodayItem> =
+            // Not sorted by each share's own record: on NSE, ranking by it did worse than chance.
+            let rows: Vec<&api::TodayItem> =
                 ok.iter().copied().filter(|i| group_of(i) == k).collect();
-            // Best past result on days like today first.
-            let worth = |i: &api::TodayItem| {
-                i.lean
-                    .as_ref()
-                    .and_then(|l| l.todo.as_ref()?.record.as_ref())
-                    .map_or(f64::NEG_INFINITY, |r| r.hold.expected)
-            };
-            rows.sort_by(|a, b| worth(b).total_cmp(&worth(a)));
             if rows.is_empty() {
                 continue;
             }
