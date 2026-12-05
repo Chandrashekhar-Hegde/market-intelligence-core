@@ -67,12 +67,13 @@ Item states (GitHub labels):
 | 14 | [#266](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/266) | 0.19 physics: mechanics (square-root impact in orders) | done (#272) | — |
 | 15 | [#267](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/267) | 0.19 physics: statistical mechanics (entropy, temperature) | done (#273) | — |
 | 16 | [#268](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/268) | 0.19 physics: aftershocks, the synthesis and the Guide section | done (#274) | — |
-| 17 | [#275](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/275) | 0.20 the lean: Buy now / Wait / Avoid with its record | in review (this PR) | — |
-| 18 | [#276](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/276) | 0.20 serve the lean, sparklines and cost of ₹10 lakh | `agent-ready` | — |
-| 19 | [#277](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/277) | 0.20 UI kit: cards, badges, lights, meters, sparklines, tiles | `agent-ready` | — |
-| 20 | [#278](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/278) | 0.20 Instrument: decision card, tiles, How it moves | `agent-ready` | — |
-| 21 | [#279](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/279) | 0.20 Today cards by lean; Explore lean, sparkline and cost columns | `agent-ready` | — |
+| 17 | [#275](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/275) | 0.20 the lean: Buy now / Wait / Avoid with its record | done (#281) | — |
+| 18 | [#276](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/276) | 0.20 serve the lean, sparklines and cost of ₹10 lakh | done (#282) | — |
+| 19 | [#277](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/277) | 0.20 UI kit: cards, badges, lights, meters, sparklines, tiles | done (#283) | — |
+| 20 | [#278](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/278) | 0.20 Instrument: decision card, tiles, How it moves | done (#283) | — |
+| 21 | [#279](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/279) | 0.20 Today cards by lean; Explore lean, sparkline and cost columns | done (#284) | — |
 | 22 | [#280](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/280) | 0.20 Plan and Compare cards, News lights, Guide, open UI fixes | `agent-ready` | — |
+| 22a | — | 0.21 news, rates and commodity moves change the action ([plan](plans/phase-0.21.md)); the owner's 5 Dec rounds also shipped in #285 and #287 | in review (#288) | — |
 | 23 | [#238](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/238) | 0.17 delayed feeds (BSE, CME) labelled as delayed, not live | partly done (#260: Instrument; Explore and Today left) | — |
 | 24 | [#239](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/239) | 0.17 production speed in market hours (smoke test fails on warm analyze) | `agent-ready` | — |
 | 25 | [#240](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/240) | 0.17 Gemini news reader: keep partial replies, smaller batches on timeout, health records success | `agent-ready` | — |
