@@ -3644,10 +3644,11 @@ async fn openapi() -> Json<serde_json::Value> {
                 "get": {
                     "summary": "An exchange screened: NSE whole, BSE as the BSE listings of NSE's shares, elsewhere the main index's members. What to consider and what to avoid, each with its reason",
                     "parameters": [
-                        { "name": "market", "in": "query", "required": false, "schema": { "type": "string", "enum": ["nse", "bse", "us", "uk", "de", "eu", "jp", "hk", "cn", "sg"], "default": "nse" } },
+                        { "name": "market", "in": "query", "required": false, "schema": { "type": "string", "enum": ["nse", "bse", "us", "uk", "de", "eu", "jp", "hk", "cn", "sg", "fx", "cmd"], "default": "nse" } },
                         { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "buy_now", "momentum", "five_star", "all"], "default": "consider" } },
                         { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["stock", "etf", "all"], "default": "all" } },
-                        { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
+                        { "name": "q", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Part of a symbol or company name." },
+                        { "name": "sort", "in": "query", "required": false, "schema": { "type": "string", "enum": ["1d", "3d", "1w", "1m", "1y", "vol"] }, "description": "Highest first over the whole list, before the limit." },
                         { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "default": 200, "maximum": 2000 } }
                     ],
                     "responses": { "200": { "description": "market, markets [{code, name, index, as_of}], suffix (added to a symbol to open it), currency, note, names {symbol: name}, as_of, days_of_history, n_listings, n_consider, n_avoid, items [{symbol, etf, n_days, median_value (rupees), vol_annual, return_1y, worst_fall_1y, last_close, verdict, reasons}]" } }

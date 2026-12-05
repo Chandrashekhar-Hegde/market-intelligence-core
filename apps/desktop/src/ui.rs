@@ -43,9 +43,9 @@ pub fn lean_label(action: LeanAction, proven: bool) -> &'static str {
     match (action, proven) {
         (LeanAction::BuyNow, true) => "Buy: proven here",
         (LeanAction::Avoid, true) => "Sell: proven here",
-        (LeanAction::BuyNow, false) => "Leaning buy now",
+        (LeanAction::BuyNow, false) => "Buy now · hold 1 month",
         (LeanAction::Wait, _) => "Wait",
-        (LeanAction::Avoid, false) => "Avoid for now",
+        (LeanAction::Avoid, false) => "Don't buy now",
     }
 }
 
@@ -245,7 +245,10 @@ mod tests {
 
     #[test]
     fn a_lean_never_reads_as_proven() {
-        assert_eq!(lean_label(LeanAction::BuyNow, false), "Leaning buy now");
+        assert_eq!(
+            lean_label(LeanAction::BuyNow, false),
+            "Buy now · hold 1 month"
+        );
         assert_eq!(lean_label(LeanAction::BuyNow, true), "Buy: proven here");
         assert_ne!(
             lean_label(LeanAction::Avoid, false),

@@ -8,7 +8,7 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _,
+    App, AppContext as _, Context, Div, Entity, EventEmitter, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Task, TestSupportExt as _, Window, div, prelude::FluentBuilder as _,
 };
@@ -16,6 +16,7 @@ use gpui_kit::{
 use gpui_kit::component::Disableable as _;
 
 use crate::{api, fmt, today::Open};
+use gm_domain::analysis::lean::Action as LeanAction;
 
 pub struct ExploreView {
     /// The exchange shown: nse, bse or a code from the server's market list.
@@ -171,6 +172,7 @@ impl ExploreView {
             self.kind,
             self.search.read(cx).value().to_string(),
         );
+        let sort = self.sort.and_then(|s| s.strip_prefix("sort-"));
         if let Some(use_for) = kind.strip_prefix("fund-") {
             let use_for = use_for.to_string();
             self._task = Some(cx.spawn(async move |this, cx| {
@@ -183,12 +185,12 @@ impl ExploreView {
             }));
             return;
         }
-        if let Some((u, _)) = api::from_disk(|| api::universe(&market, view, kind, &q)) {
+        if let Some((u, _)) = api::from_disk(|| api::universe(&market, view, kind, &q, sort)) {
             self.data = Some(Ok(u));
         }
         self.loading = true;
         self._task = Some(cx.spawn(async move |this, cx| {
-            let data = api::universe(&market, view, kind, &q).await;
+            let data = api::universe(&market, view, kind, &q, sort).await;
             this.update(cx, |v, cx| {
                 if let Ok(u) = &data
                     && !u.markets.is_empty()
@@ -230,7 +232,9 @@ impl ExploreView {
         kind: Option<&'static str>,
         cx: &mut Context<Self>,
     ) -> Button {
-        let on = view.is_some_and(|v| v == self.view) || kind.is_some_and(|k| k == self.kind);
+        let funds = self.kind.starts_with("fund-");
+        let on =
+            view.is_some_and(|v| v == self.view && !funds) || kind.is_some_and(|k| k == self.kind);
         Button::new(id)
             .label(label)
             .ghost()
@@ -239,6 +243,10 @@ impl ExploreView {
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(v) = view {
                     this.view = v;
+                    // Leaving the fund lists for a list of shares.
+                    if this.kind.starts_with("fund-") {
+                        this.kind = "all";
+                    }
                 }
                 if let Some(k) = kind {
                     this.kind = k;
@@ -256,7 +264,7 @@ impl Render for ExploreView {
         let header = v_flex()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Explore the markets"))
             .child(div().w_full().text_sm().text_color(muted).child(
-                "Pick an exchange. For India's NSE every stock and ETF is here (from NSE's own daily files); elsewhere, the main index's members. Nothing here picks winners, because no tested method does. The screen keeps you out of what is costly to sell, too new to judge, or swings too much.",
+                "Pick an exchange. For India's NSE every stock and ETF is here (from NSE's own daily files); elsewhere, the main index's members. Each Indian row says what to do now, from one rule tested on 1,185 NSE shares; open a row for how much to buy, where to sell if it falls, and its odds. Shares that are costly to sell, too new to judge or swing too much are moved to Avoid.",
             ))
             .child(
                 h_flex()
@@ -296,22 +304,23 @@ impl Render for ExploreView {
                     .gap_2()
                     .items_center()
                     .child(self.tab("v-consider", "Fit to consider", Some("consider"), None, cx))
-                    .child(self.tab("v-avoid", "Avoid", Some("avoid"), None, cx))
+                    .child(self.tab("v-avoid", "Avoid: costly or risky", Some("avoid"), None, cx))
                     .when(india, |r| {
-                        r.child(self.tab("v-buy-now", "Leaning buy now", Some("buy_now"), None, cx))
-                            .child(self.tab("v-momentum", "Momentum lean", Some("momentum"), None, cx))
+                        r.child(self.tab("v-buy-now", "Buy now", Some("buy_now"), None, cx))
+                            .child(self.tab("v-momentum", "Rose most in a year", Some("momentum"), None, cx))
                             .child(self.tab("v-five-star", "5-Star watch", Some("five_star"), None, cx))
                             .child(div().w(crate::tokens::GAP))
                             .child(self.tab("k-all", "All", None, Some("all"), cx))
                             .child(self.tab("k-stock", "Stocks", None, Some("stock"), cx))
                             .child(self.tab("k-etf", "ETFs", None, Some("etf"), cx))
                             .child(div().w(crate::tokens::GAP))
-                            .child(self.tab("f-parking", "Park money", None, Some("fund-parking"), cx))
+                            .child(self.tab("f-parking", "Park cash", None, Some("fund-parking"), cx))
                             .child(self.tab("f-index", "Index funds", None, Some("fund-index"), cx))
                             .child(self.tab("f-active", "Active funds", None, Some("fund-active"), cx))
                     })
                     .child(div().w(crate::tokens::INPUT_L).child(Input::new(&self.search)))
             })
+            .when(!self.kind.starts_with("fund-"), |h| h.child(what_to_do_key(self.india(), cx)))
             .child(
                 div()
                     .id("explore-status")
@@ -331,52 +340,72 @@ impl Render for ExploreView {
                     }),
             );
         if self.kind.starts_with("fund-") {
-            let body = match &self.funds {
-                None => div().mt_6().child("Loading AMFI's fund list…"),
-                Some(Err(e)) => div().mt_6().child(SharedString::from(e.clone())),
+            // The words stay as wide as the panel; only the table scrolls sideways.
+            let (intro, body) = match &self.funds {
+                None => (div(), div().mt_6().child("Loading AMFI's fund list…")),
+                Some(Err(e)) => (div(), div().mt_6().child(SharedString::from(e.clone()))),
                 Some(Ok(f)) => {
                     crate::ready(window, cx, "explore");
                     let pct = |r: Option<f64>| r.map(fmt::pct).unwrap_or_else(|| "–".into());
-                    let mut list = v_flex()
+                    let mut intro = v_flex()
                         .mt_3()
                         .child(div().w_full().text_sm().child(f.note.clone()))
                         .child(div().text_xs().text_color(muted).child(format!(
                             "{} direct-growth schemes, NAVs as of {} (AMFI).",
                             f.n,
                             f.as_of.clone().unwrap_or_default()
-                        )))
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .mt_2()
-                                .py_1()
-                                .border_b_1()
-                                .border_color(border)
-                                .text_xs()
-                                .text_color(muted)
-                                .child(div().w(crate::tokens::COL_LABEL).child("Follows"))
-                                .child(div().flex_1().child("Fund"))
-                                .child(div().w(crate::tokens::COL_NUM).text_right().child("NAV"))
-                                .child(
-                                    div()
-                                        .w(crate::tokens::COL_NUM_S)
-                                        .text_right()
-                                        .child("1 month"),
-                                )
-                                .child(
-                                    div()
-                                        .w(crate::tokens::COL_NUM_S)
-                                        .text_right()
-                                        .child("3 months"),
-                                )
-                                .child(
-                                    div()
-                                        .w(crate::tokens::COL_NUM_S)
-                                        .text_right()
-                                        .child("1 year"),
-                                ),
-                        );
+                        )));
+                    let mut list = v_flex().child(
+                        h_flex()
+                            .w_full()
+                            .mt_2()
+                            .py_1()
+                            .border_b_1()
+                            .border_color(border)
+                            .text_xs()
+                            .text_color(muted)
+                            .child(div().w(crate::tokens::COL_LABEL).child("Follows"))
+                            .child(div().flex_1().child("Fund"))
+                            .child(div().w(crate::tokens::COL_NUM).text_right().child("NAV"))
+                            .child(
+                                div()
+                                    .w(crate::tokens::COL_NUM_S)
+                                    .text_right()
+                                    .child("Past month"),
+                            )
+                            .child(
+                                div()
+                                    .w(crate::tokens::COL_NUM_S)
+                                    .text_right()
+                                    .child("Past 3 months"),
+                            )
+                            .child(
+                                div()
+                                    .w(crate::tokens::COL_NUM_S)
+                                    .text_right()
+                                    .child("Past year"),
+                            ),
+                    );
+                    // The pick: the top fund for each index (the list comes best first within
+                    // each), or the top parking fund. Active funds get none.
+                    let mut picked = std::collections::HashSet::new();
+                    let parking = self.kind == "fund-parking";
+                    let active = self.kind == "fund-active";
+                    if let Some(top) = f.items.first().filter(|_| parking) {
+                        intro = intro.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(format!(
+                            "Pick: {}. It earned {} over the past year and its value barely moves; the next few are as good.",
+                            top.name,
+                            pct(top.return_1y)
+                        )));
+                    } else if !active {
+                        intro = intro.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(
+                            "Pick (★): for each index, the fund that kept the most of the index's return over the past year, which mostly means the lowest costs.",
+                        ));
+                    }
                     for x in &f.items {
+                        let pick = !active
+                            && picked.insert(x.index.clone())
+                            && (parking || x.index.is_some());
                         list = list.child(
                             h_flex()
                                 .w_full()
@@ -390,7 +419,18 @@ impl Render for ExploreView {
                                         .text_color(muted)
                                         .child(x.index.clone().unwrap_or_default()),
                                 )
-                                .child(div().flex_1().min_w_0().truncate().child(x.name.clone()))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .when(pick, |d| d.font_weight(FontWeight::BOLD))
+                                        .child(if pick {
+                                            format!("★ {}", x.name)
+                                        } else {
+                                            x.name.clone()
+                                        }),
+                                )
                                 .child(
                                     div()
                                         .w(crate::tokens::COL_NUM)
@@ -417,12 +457,13 @@ impl Render for ExploreView {
                                 ),
                         );
                     }
-                    list
+                    (div().child(intro), list)
                 }
             };
             return v_flex()
                 .w_full()
                 .child(header)
+                .child(intro)
                 .child(crate::tokens::wide_table("funds-table", body));
         }
         let body = match &self.data {
@@ -480,7 +521,8 @@ impl Render for ExploreView {
                             } else {
                                 Some(id)
                             };
-                            this.page = 0;
+                            // Sorted at once on screen, then over the whole list by the server.
+                            this.load(cx);
                             cx.notify();
                         }))
                 };
@@ -537,11 +579,11 @@ impl Render for ExploreView {
                             .text_color(muted)
                             .child(match &newest {
                                 Some(at) => format!(
-                                    "Live prices for the rows shown, every 2 s (last trade {}). Click a column to sort.",
+                                    "Live prices for the rows shown, every 2 s (last trade {}). The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
                                     fmt::ist(at)
                                 ),
                                 None => format!(
-                                    "Prices are the last close (as of {}); live prices appear while the exchange trades. Click a column to sort.",
+                                    "Prices are the last close (as of {}); live prices appear while the exchange trades. The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
                                     u.as_of.clone().unwrap_or_default()
                                 ),
                             }),
@@ -563,46 +605,51 @@ impl Render for ExploreView {
                                 .text_right()
                                 .child("Price"),
                         )
-                        .child(div().w(crate::tokens::COL_LABEL).pl_4().child("Lean"))
-                        .child(div().w(crate::tokens::SPARK_W).child("6 weeks"))
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_ACTION)
+                                .pl_4()
+                                .child("What to do"),
+                        )
+                        .child(div().w(crate::tokens::SPARK_W).child("Past 6 weeks"))
                         .child(sort_head(
                             "sort-1d",
-                            "Today",
+                            "Today so far",
                             crate::tokens::COL_NUM,
                             self,
                             cx,
                         ))
                         .child(sort_head(
                             "sort-3d",
-                            "3 days",
+                            "Past 3 days",
                             crate::tokens::COL_NUM,
                             self,
                             cx,
                         ))
                         .child(sort_head(
                             "sort-1w",
-                            "1 week",
+                            "Past week",
                             crate::tokens::COL_NUM,
                             self,
                             cx,
                         ))
                         .child(sort_head(
                             "sort-1m",
-                            "1 month",
+                            "Past month",
                             crate::tokens::COL_NUM,
                             self,
                             cx,
                         ))
                         .child(sort_head(
                             "sort-1y",
-                            "1 year",
+                            "Past year",
                             crate::tokens::COL_NUM,
                             self,
                             cx,
                         ))
                         .child(sort_head(
                             "sort-vol",
-                            "Swings/yr",
+                            "Swings a year",
                             crate::tokens::COL_NUM,
                             self,
                             cx,
@@ -611,7 +658,7 @@ impl Render for ExploreView {
                             div()
                                 .w(crate::tokens::COL_NUM_L)
                                 .text_right()
-                                .child("Worst fall"),
+                                .child("Worst fall, 1 yr"),
                         )
                         .child(
                             div()
@@ -659,7 +706,7 @@ impl Render for ExploreView {
                             .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(symbol.clone()))))
                             .child(div().w(crate::tokens::COL_LABEL).font_weight(FontWeight::SEMIBOLD).child(format!("{}{}", l.symbol, if l.etf { " · ETF" } else { "" })))
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::price(price)))
-                            .child(div().w(crate::tokens::COL_LABEL).pl_4().text_sm().font_weight(FontWeight::SEMIBOLD).children(row_lean.action.map(|a| {
+                            .child(div().w(crate::tokens::COL_ACTION).pl_4().text_sm().font_weight(FontWeight::SEMIBOLD).children(row_lean.action.map(|a| {
                                 div().text_color(crate::tokens::ink(crate::tokens::lean_color(a, cx), cx)).child(crate::ui::lean_label(a, false))
                             })))
                             .child(div().w(crate::tokens::SPARK_W).child(crate::ui::sparkline(&row_lean.spark, false, cx)))
@@ -699,6 +746,60 @@ impl Render for ExploreView {
 }
 
 /// A day's traded value in rupees, short enough for its column: ₹2.7 lakh cr, ₹842 cr, ₹74 lakh.
+/// What each action means, with how it did across NSE (`guide::LEAN_STUDY`).
+fn what_to_do_key(india: bool, cx: &App) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let study = |a: Option<LeanAction>| {
+        crate::guide::LEAN_STUDY
+            .iter()
+            .find(|(x, _, _)| *x == a)
+            .map_or((0.0, 0.0), |(_, p, m)| (*p, *m))
+    };
+    let row = |a: LeanAction, meaning: &str| {
+        let (p, m) = study(Some(a));
+        h_flex()
+            .gap_2()
+            .items_start()
+            .child(
+                div()
+                    .w(crate::tokens::COL_ACTION)
+                    .flex_none()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(crate::tokens::ink(crate::tokens::lean_color(a, cx), cx))
+                    .child(crate::ui::lean_label(a, false)),
+            )
+            .child(div().flex_1().min_w_0().child(format!(
+                "{meaning} Bought on such days and held a month: {:.0}% made money, {} on average after costs.",
+                p * 100.0,
+                fmt::pct(m)
+            )))
+    };
+    let (p, m) = study(None);
+    v_flex()
+        .mt_2()
+        .p_3()
+        .gap_1()
+        .rounded_md()
+        .bg(cx.theme().muted)
+        .text_sm()
+        .child(row(
+            LeanAction::BuyNow,
+            "Up over the past year and above its 200-day average, swings calm, no big fall this month.",
+        ))
+        .child(row(LeanAction::Wait, "The signs disagree, or it is swinging hard."))
+        .child(row(LeanAction::Avoid, "Falling: down over the year and below its 200-day average."))
+        .child(div().text_color(muted).child(format!(
+            "Any NSE share on any day: {:.0}%, {}. Tested on 1,185 NSE shares, 2016 to 2026. The edge is small and holds on average, not for every share: spread money over several, and open a row for its stop and amount.{}",
+            p * 100.0,
+            fmt::pct(m),
+            if india {
+                ""
+            } else {
+                " Outside India the same rule is applied but these figures are NSE's: following the past year's trend in futures, currencies and share indices is the original finding of Moskowitz, Ooi and Pedersen (2012), not tested here."
+            }
+        )))
+}
+
 fn traded(v: f64) -> String {
     if v >= 1e12 {
         format!("₹{:.1} lakh cr", v / 1e12)

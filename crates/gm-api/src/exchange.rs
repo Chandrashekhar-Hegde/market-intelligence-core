@@ -640,9 +640,27 @@ pub struct UniverseQuery {
     view: Option<String>,
     /// stock | etf | all (default all).
     kind: Option<String>,
-    /// Part of a symbol.
+    /// Part of a symbol or name.
     q: Option<String>,
     limit: Option<usize>,
+    /// Highest first, over the whole list before the limit: 1d | 3d | 1w | 1m | 1y | vol.
+    sort: Option<String>,
+}
+
+/// Rows highest first by a column; an unknown or missing column keeps the list's own order.
+fn sort_rows(rows: &mut [&Screened], by: Option<&str>) {
+    let key = |s: &Screened| match by {
+        Some("1d") => s.return_1d,
+        Some("3d") => s.return_3d,
+        Some("1w") => s.return_1w,
+        Some("1m") => s.return_1m,
+        Some("1y") => s.return_1y,
+        Some("vol") => s.vol_annual,
+        _ => 0.0,
+    };
+    if matches!(by, Some("1d" | "3d" | "1w" | "1m" | "1y" | "vol")) {
+        rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
+    }
 }
 
 /// The screened exchange: what is fit to consider and what to avoid, each with its reason.
@@ -683,12 +701,9 @@ pub async fn universe(
                         .is_some_and(|x| x.to_ascii_uppercase().contains(n.as_str()))
             })
         };
-        let items: Vec<&Screened> = b
-            .items
-            .iter()
-            .filter(|s| fits(s) && matches(s))
-            .take(q.limit.unwrap_or(200).min(2000))
-            .collect();
+        let mut items: Vec<&Screened> = b.items.iter().filter(|s| fits(s) && matches(s)).collect();
+        sort_rows(&mut items, q.sort.as_deref());
+        items.truncate(q.limit.unwrap_or(200).min(2000));
         let consider = b
             .items
             .iter()
@@ -722,6 +737,8 @@ pub async fn universe(
             },
             "source": if crate::boards::is_curated(code) { "Yahoo Finance daily bars; list chosen from NSE's currency derivatives and RBI's rules" } else { "Yahoo Finance daily bars; members from Wikipedia" },
             "names": names,
+            // Each row's lean (no sparkline: a board keeps only its screened rows).
+            "leans": items.iter().map(|s| (&s.symbol, serde_json::json!({"action": s.lean}))).collect::<HashMap<_, _>>(),
             "items": items,
         }));
     }
@@ -778,11 +795,15 @@ pub async fn universe(
             "n_listings": screened.len(),
             "n_consider": screened.iter().filter(|s| s.verdict == Verdict::Consider).count(),
             "n_avoid": screened.iter().filter(|s| s.verdict == Verdict::Avoid).count(),
-            "note": if m.is_empty() {
-                format!("No stock matches the whole checklist today; most days only a few do (about 12 breakouts a year passed it since 2016). {FIVE_STAR_NOTE}")
-            } else {
-                FIVE_STAR_NOTE.to_string()
-            },
+            // Few is normal: the study found 141 breakouts passing the whole checklist in 12 years.
+            "note": format!(
+                "{} today. That is normal: the whole checklist is strict, and about 12 breakouts a year passed it across all of NSE since 2016, so most days show 0 to 3. {FIVE_STAR_NOTE}",
+                match m.len() {
+                    0 => "No stock matches".to_string(),
+                    1 => "1 stock matches".to_string(),
+                    n => format!("{n} stocks match"),
+                }
+            ),
             "source": "NSE bhavcopy (nsearchives)",
             "market": market,
             "markets": list,
@@ -820,7 +841,7 @@ pub async fn universe(
             "items": m,
         }));
     }
-    let items: Vec<&Screened> = screened
+    let mut items: Vec<&Screened> = screened
         .iter()
         .filter(|s| match view {
             "avoid" => s.verdict == Verdict::Avoid,
@@ -837,12 +858,26 @@ pub async fn universe(
             _ => true,
         })
         .filter(|s| {
-            needle
-                .as_ref()
-                .is_none_or(|n| s.symbol.contains(n.as_str()))
+            needle.as_ref().is_none_or(|n| {
+                s.symbol.contains(n.as_str())
+                    || store
+                        .names
+                        .get(&s.symbol)
+                        .is_some_and(|x| x.to_ascii_uppercase().contains(n.as_str()))
+            })
         })
-        .take(q.limit.unwrap_or(200).min(2000))
         .collect();
+    match q.sort.as_deref() {
+        // Buy now is ranked by the past year's rise (skipping the last month): the one ranking
+        // the NSE study backs (MOMENTUM_EVIDENCE).
+        None if view == "buy_now" => items.sort_by(|a, b| {
+            b.momentum_12_1
+                .unwrap_or(f64::MIN)
+                .total_cmp(&a.momentum_12_1.unwrap_or(f64::MIN))
+        }),
+        by => sort_rows(&mut items, by),
+    }
+    items.truncate(q.limit.unwrap_or(200).min(2000));
     let consider = screened
         .iter()
         .filter(|s| s.verdict == Verdict::Consider)
@@ -921,12 +956,11 @@ fn structure_note() -> Option<String> {
     let s = &v["random_matrices"]["spectrum"];
     let rv = &v["random_matrices"]["realised_vol"];
     Some(format!(
-        "How NSE's shares move together: of the {} most traded, only {} patterns in their day-to-day moves stand out from chance; the biggest, the whole market moving as one, explains {:.0}% of their swings. The rest is noise, and cleaning it out made a lowest-risk mix of these shares swing {:.0}% a year instead of {:.0}% (tested on {} later quarters).",
-        s["n"],
-        s["n_signal"],
+        "Why to own several shares, not one: NSE's shares mostly rise and fall together (the whole market moving as one is {:.0}% of their daily ups and downs; {} most-traded shares studied). Mixing them carefully cut the swings from {:.0}% a year to {:.0}% (checked on {} later quarters).",
         s["market_share"].as_f64()? * 100.0,
-        rv["clipped"].as_f64()? * 100.0,
+        s["n"],
         rv["raw"].as_f64()? * 100.0,
+        rv["clipped"].as_f64()? * 100.0,
         v["random_matrices"]["windows"]
     ))
 }
@@ -1017,6 +1051,26 @@ mod tests {
         let screened = s.screen();
         assert_eq!(screened.len(), 1);
         assert_eq!(screened[0].symbol, "AAA");
+    }
+
+    #[test]
+    fn a_column_sorts_the_whole_list_highest_first() {
+        let row = |sym: &str, year: f64| {
+            let mut x = gm_domain::analysis::screen::screen(sym, &[0.01; 300], &[1e8; 301], 100.0);
+            x.return_1y = year;
+            x
+        };
+        let (a, b, c) = (row("A", 0.1), row("B", 0.5), row("C", -0.2));
+        let mut rows = vec![&a, &b, &c];
+        sort_rows(&mut rows, Some("1y"));
+        assert_eq!(
+            rows.iter().map(|s| s.symbol.as_str()).collect::<Vec<_>>(),
+            ["B", "A", "C"]
+        );
+        // An unknown column keeps the list's order.
+        let mut rows = vec![&a, &b, &c];
+        sort_rows(&mut rows, Some("nonsense"));
+        assert_eq!(rows[0].symbol, "A");
     }
 
     #[test]

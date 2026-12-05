@@ -610,12 +610,19 @@ pub async fn live(symbols: &[String]) -> Result<std::collections::HashMap<String
 }
 
 /// The screened exchange (`market` nse | bse | us | …, `view` consider | avoid, `kind` stock |
-/// etf | all).
-pub async fn universe(market: &str, view: &str, kind: &str, q: &str) -> Result<Universe, String> {
+/// etf | all), sorted on the server over the whole list by `sort` (1d | 3d | 1w | 1m | 1y | vol).
+pub async fn universe(
+    market: &str,
+    view: &str,
+    kind: &str,
+    q: &str,
+    sort: Option<&str>,
+) -> Result<Universe, String> {
     serde_json::from_value(
         get(&format!(
-            "/api/v1/universe?market={market}&view={view}&kind={kind}&q={}&limit=300",
-            enc(q)
+            "/api/v1/universe?market={market}&view={view}&kind={kind}&q={}&limit=300{}",
+            enc(q),
+            sort.map(|s| format!("&sort={s}")).unwrap_or_default()
         ))
         .await?,
     )

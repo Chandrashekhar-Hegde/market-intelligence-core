@@ -11,7 +11,7 @@ use crate::{tokens, ui};
 
 /// The NSE study of the lean (`bin/physics`, 1,185 liquid shares since 2016): the share of
 /// months that rose more than costs after each kind of day, and the average month after costs.
-const LEAN_STUDY: [(Option<LeanAction>, f64, f64); 4] = [
+pub(crate) const LEAN_STUDY: [(Option<LeanAction>, f64, f64); 4] = [
     (Some(LeanAction::BuyNow), 0.533, 0.0227),
     (Some(LeanAction::Wait), 0.507, 0.0160),
     (Some(LeanAction::Avoid), 0.495, 0.0105),
@@ -103,7 +103,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         &[
             "Today: each holding as a card with its lean (buy now, wait or avoid), six weeks of prices and the one reason, and the morning brief worded from the app's own numbers.",
             "Instrument: opens on the markets home (the indices, the rupee, gold and Bitcoin, NSE's biggest movers, what you opened last, the headlines); pick anything, or search, for one instrument in full, including your odds of a profit goal. The answer, profit or loss after costs from 1 day to 3 months, the probability mountain, the price chart, possible futures from 1 day to 5 years, whether the advice has paid off here, and every number behind it.",
-            "Explore: pick an exchange. India's NSE complete (every stock and ETF from its daily files) and its BSE listings; the US, UK, Germany, Europe, Japan, Hong Kong, China and Singapore through their main index's members. Each is screened the same way; India also has every index mutual fund. For NSE and BSE each row shows its lean, six weeks of prices and how far a ₹10 lakh order moves the price, and \"Leaning buy now\" lists only the shares leaning buy now.",
+            "Explore: pick an exchange. India's NSE complete (every stock and ETF from its daily files) and its BSE listings; the US, UK, Germany, Europe, Japan, Hong Kong, China and Singapore through their main index's members. Each is screened the same way; India also has every index mutual fund. For NSE and BSE each row shows its lean, six weeks of prices and how far a ₹10 lakh order moves the price, and \"Buy now\" lists only the shares to buy now, ranked by their past year's rise.",
             "Plan: say how much, for how long, the most you can lose and (if you like) how much you want to make; each real choice is played out 10,000 times in whole units after every charge.",
             "Your mix: up to ten holdings sized so each adds about the same risk; or paste your own holdings (symbol and quantity) for their risk and which holding carries it. Nothing you paste is stored.",
             "Compare: two to ten instruments side by side, whether they move together, and what holding them all would do to the swing.",

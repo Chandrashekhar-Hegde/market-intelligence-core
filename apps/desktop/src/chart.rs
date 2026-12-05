@@ -1,12 +1,9 @@
 //! A price chart you can work with: scroll (or pinch) to zoom around the mouse, drag to move
-//! through time, double-click to see everything, hover for the day's open/high/low/close.
+//! through time, double-click to see everything, hover for a crosshair that snaps to each bar
+//! and reads its open/high/low/close, and draw lines that show the % move between two points.
 use std::{cell::Cell, rc::Rc};
 
-use gpui_kit::component::{
-    ActiveTheme,
-    chart::{AreaChart, CandlestickChart, LineChart},
-    h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, EventEmitter, InteractiveElement as _, IntoElement,
     MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, PinchEvent, Pixels, Render,
@@ -144,6 +141,72 @@ pub(crate) fn pinch_out_by(ev: &PinchEvent) -> f32 {
     -ev.delta / ZOOM_PER_PIXEL
 }
 
+/// A line drawn on the chart from `a` to `b`, each (where, price). "Where" is the daily bar's
+/// index, or for intraday bars their start time in Unix seconds, so a line stays put as bars
+/// arrive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Drawn {
+    intraday: bool,
+    a: (f64, f64),
+    b: (f64, f64),
+}
+
+/// A drawn line as shown: its ends as (bar of the window, price), and its words.
+type Segment = ((f64, f64), (f64, f64), String);
+
+/// Where bars and prices sit in the plot (pixels from its top-left corner); the price axis and
+/// time labels sit outside it, to the right and below.
+#[derive(Clone, Copy, Debug)]
+struct Geo {
+    w: f32,
+    h: f32,
+    n: usize,
+    lo: f64,
+    hi: f64,
+}
+
+impl Geo {
+    /// Across the plot for bar `i` of the window (its middle); fractions allowed.
+    fn x(&self, i: f64) -> f32 {
+        ((i + 0.5) / self.n.max(1) as f64) as f32 * self.w
+    }
+    fn y(&self, p: f64) -> f32 {
+        ((self.hi - p) / (self.hi - self.lo).max(f64::MIN_POSITIVE)) as f32 * self.h
+    }
+    /// The bar of the window under `x`, snapped to the nearest one.
+    fn bar_at(&self, x: f32) -> usize {
+        let i = (x / self.w.max(1.0)) as f64 * self.n as f64 - 0.5;
+        (i.round().max(0.0) as usize).min(self.n.saturating_sub(1))
+    }
+    fn price_at(&self, y: f32) -> f64 {
+        self.hi - (y / self.h.max(1.0)) as f64 * (self.hi - self.lo)
+    }
+}
+
+/// A round step for about `count` price lines across `range` (1, 2 or 5 times a power of ten).
+fn nice_step(range: f64, count: f64) -> f64 {
+    let raw = (range / count).max(f64::MIN_POSITIVE);
+    let mag = 10f64.powf(raw.log10().floor());
+    let f = raw / mag;
+    mag * if f < 1.5 {
+        1.0
+    } else if f < 3.0 {
+        2.0
+    } else if f < 7.0 {
+        5.0
+    } else {
+        10.0
+    }
+}
+
+/// A drawn point sticks to the bar's open, high, low or close when the mouse is this close to it.
+const MAGNET_PX: f32 = 12.0;
+/// About this many price lines on the axis, and time labels under the chart.
+const PRICE_LINES: f64 = 5.0;
+const TIME_LABELS: usize = 5;
+/// Candles' bodies take this share of their slot.
+const CANDLE_BODY: f32 = 0.7;
+
 pub struct PriceChart {
     bars: Vec<Bar>,
     start: usize,
@@ -156,6 +219,12 @@ pub struct PriceChart {
     today: Option<String>,
     /// The style chosen here; until then, the one saved in Settings (candles without them).
     style: Option<&'static str>,
+    /// The mouse over the chart, in pixels from its top-left corner.
+    hover: Option<(f32, f32)>,
+    /// "Draw a line" is on: dragging draws instead of moving through time.
+    draw: bool,
+    lines: Vec<Drawn>,
+    drawing: Option<Drawn>,
 }
 
 impl EventEmitter<WantIntraday> for PriceChart {}
@@ -171,12 +240,21 @@ impl PriceChart {
             intraday: None,
             today: None,
             style: None,
+            hover: None,
+            draw: false,
+            lines: Vec::new(),
+            drawing: None,
         }
     }
 
     /// New bars, showing the last `sessions` of them. A short range on show keeps its tab but
     /// asks for the new bars' intraday ones: the old instrument's must never take a live trade.
+    /// Lines drawn on another instrument go.
     pub fn set(&mut self, bars: Vec<Bar>, sessions: usize, cx: &mut Context<Self>) {
+        let first = |b: &[Bar]| b.first().map(|x| (x.date.clone(), x.close.to_bits()));
+        if first(&self.bars) != first(&bars) {
+            self.lines.clear();
+        }
         self.end = bars.len();
         self.start = self.end.saturating_sub(sessions);
         self.bars = bars;
@@ -195,7 +273,8 @@ impl PriceChart {
         cx.notify();
     }
 
-    /// Intraday bars for a short range (1D, 3D, 1W, 1M), from the owner's fetch.
+    /// Intraday bars for a short range (1D, 3D, 1W, 1M), from the owner's fetch. A new range
+    /// shows all its bars; the same range fetched again keeps the zoom.
     pub fn set_intraday(
         &mut self,
         range: &'static str,
@@ -212,6 +291,13 @@ impl PriceChart {
             .filter(|d| *d > 0)
             .min()
             .unwrap_or(60);
+        let same = self.intraday.as_ref().is_some_and(|i| i.range == range);
+        let len = bars.len();
+        if !same || self.end > len || self.end == self.series().len() {
+            let width = if same { self.end - self.start } else { len };
+            self.end = len;
+            self.start = len.saturating_sub(width);
+        }
         self.intraday = Some(Intraday {
             range,
             bars,
@@ -226,10 +312,15 @@ impl PriceChart {
         self.intraday.as_ref().map(|i| i.range)
     }
 
+    /// The bars on show: the short range's, or the daily ones.
+    fn series(&self) -> &[Bar] {
+        self.intraday.as_ref().map_or(&self.bars, |i| &i.bars)
+    }
+
     /// Today's session so far as the last daily bar (replacing it if it is already today's), so
     /// the daily ranges move during the session.
     pub fn set_today(&mut self, bar: Bar, cx: &mut Context<Self>) {
-        let at_end = self.end == self.bars.len();
+        let at_end = self.intraday.is_none() && self.end == self.bars.len();
         if self.bars.last().is_some_and(|b| b.date == bar.date) {
             *self.bars.last_mut().expect("non-empty") = bar.clone();
         } else {
@@ -265,6 +356,7 @@ impl PriceChart {
                     .unwrap_or_default()
                     .format(fmt)
                     .to_string();
+                let following = self.end == i.bars.len();
                 i.bars.push(Bar {
                     date,
                     open: price,
@@ -273,6 +365,9 @@ impl PriceChart {
                     close: price,
                 });
                 i.starts.push(begin);
+                if following {
+                    self.end = i.bars.len();
+                }
             }
             cx.notify();
         } else if let (Some(today), Some(last)) = (&self.today, self.bars.last_mut())
@@ -283,6 +378,78 @@ impl PriceChart {
             last.low = last.low.min(price);
             cx.notify();
         }
+    }
+
+    /// The plot's geometry for the bars on show, from the chart's size at the last frame.
+    fn geo(&self) -> Option<Geo> {
+        let b = self.bounds.get();
+        let shown = self.series().get(self.start..self.end)?;
+        if shown.is_empty() {
+            return None;
+        }
+        let (lo, hi) = shown
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), b| {
+                (lo.min(b.low), hi.max(b.high))
+            });
+        let pad = (hi - lo).max(hi.abs() * 1e-4) * 0.05;
+        Some(Geo {
+            w: (f32::from(b.size.width) - f32::from(crate::tokens::CHART_AXIS_W)).max(1.0),
+            h: (f32::from(b.size.height) - f32::from(crate::tokens::CHART_AXIS_H)).max(1.0),
+            n: shown.len(),
+            lo: lo - pad,
+            hi: hi + pad,
+        })
+    }
+
+    /// "Where" for a bar position of the whole series (fractions allowed): the daily index, or
+    /// the intraday time.
+    fn key_of(&self, pos: f64) -> f64 {
+        match &self.intraday {
+            None => pos,
+            Some(i) => {
+                let k = (pos.floor().max(0.0) as usize).min(i.starts.len().saturating_sub(1));
+                i.starts[k] as f64 + (pos - k as f64) * i.step as f64
+            }
+        }
+    }
+
+    /// The bar position of the whole series for a "where".
+    fn pos_of(&self, key: f64) -> f64 {
+        match &self.intraday {
+            None => key,
+            Some(i) => {
+                let k = i
+                    .starts
+                    .partition_point(|s| *s as f64 <= key)
+                    .saturating_sub(1);
+                k as f64 + (key - i.starts.get(k).copied().unwrap_or(0) as f64) / i.step as f64
+            }
+        }
+    }
+
+    /// The point under the mouse (pixels in the plot) as (where, price): on the nearest bar,
+    /// and on its open, high, low or close when the mouse is within `MAGNET_PX` of one.
+    fn point_at(&self, (x, y): (f32, f32)) -> Option<(f64, f64)> {
+        let g = self.geo()?;
+        let k = g.bar_at(x);
+        let bar = self.series().get(self.start + k)?;
+        let price = [bar.open, bar.high, bar.low, bar.close]
+            .into_iter()
+            .map(|p| (p, (g.y(p) - y).abs()))
+            .filter(|(_, d)| *d <= MAGNET_PX)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or_else(|| g.price_at(y), |(p, _)| p);
+        Some((self.key_of((self.start + k) as f64), price))
+    }
+
+    /// The mouse relative to the chart's top-left corner.
+    fn local(&self, p: gpui_kit::Point<Pixels>) -> (f32, f32) {
+        let b = self.bounds.get();
+        (
+            f32::from(p.x) - f32::from(b.origin.x),
+            f32::from(p.y) - f32::from(b.origin.y),
+        )
     }
 
     /// Where the mouse is across the chart, 0 at the left edge and 1 at the right.
@@ -296,40 +463,72 @@ impl PriceChart {
         // A plain wheel scrolls the page; only Ctrl/⌘ + wheel zooms (and then the page stays).
         let Some(dy) = zoom_request(ev) else { return };
         cx.stop_propagation();
-        if self.intraday.is_some() {
-            return;
-        }
         (self.start, self.end) = zoom_window(
             self.start,
             self.end,
-            self.bars.len(),
+            self.series().len(),
             dy,
             self.across(ev.position.x),
         );
         cx.notify();
     }
 
-    fn pan(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some((x0, s0, e0)) = self.drag else {
-            return;
-        };
-        if !ev.dragging() || self.intraday.is_some() {
-            self.drag = None;
+    fn mouse_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let at = self.local(ev.position);
+        self.hover = Some(at);
+        if let Some(d) = self.drawing {
+            if ev.dragging()
+                && let Some(p) = self.point_at(at)
+            {
+                self.drawing = Some(Drawn { b: p, ..d });
+            }
+            cx.stop_propagation();
+            cx.notify();
             return;
         }
-        cx.stop_propagation();
-        let w = f32::from(self.bounds.get().size.width).max(1.0);
-        (self.start, self.end) =
-            pan_window(s0, e0, self.bars.len(), (f32::from(ev.position.x) - x0) / w);
+        if let Some((x0, s0, e0)) = self.drag {
+            if !ev.dragging() {
+                self.drag = None;
+            } else {
+                cx.stop_propagation();
+                let w = f32::from(self.bounds.get().size.width).max(1.0);
+                (self.start, self.end) = pan_window(
+                    s0,
+                    e0,
+                    self.series().len(),
+                    (f32::from(ev.position.x) - x0) / w,
+                );
+            }
+        }
         cx.notify();
     }
 
-    /// The + / − buttons: zoom around the latest day.
-    fn step(&mut self, dy: f32, cx: &mut Context<Self>) {
-        if self.intraday.is_some() {
-            return;
+    fn mouse_down(&mut self, ev: &MouseDownEvent) {
+        if self.draw {
+            let intraday = self.intraday.is_some();
+            self.drawing = self.point_at(self.local(ev.position)).map(|p| Drawn {
+                intraday,
+                a: p,
+                b: p,
+            });
+        } else {
+            self.drag = Some((f32::from(ev.position.x), self.start, self.end));
         }
-        (self.start, self.end) = zoom_window(self.start, self.end, self.bars.len(), dy, 1.0);
+    }
+
+    fn mouse_up(&mut self, cx: &mut Context<Self>) {
+        self.drag = None;
+        if let Some(d) = self.drawing.take()
+            && d.a != d.b
+        {
+            self.lines.push(d);
+        }
+        cx.notify();
+    }
+
+    /// The + / − buttons: zoom around the latest bar.
+    fn step(&mut self, dy: f32, cx: &mut Context<Self>) {
+        (self.start, self.end) = zoom_window(self.start, self.end, self.series().len(), dy, 1.0);
         cx.notify();
     }
 
@@ -381,25 +580,71 @@ impl Render for PriceChart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::Selectable as _;
         use gpui_kit::component::button::{Button, ButtonVariants as _};
-        let muted = cx.theme().muted_foreground;
+        use gpui_kit::prelude::FluentBuilder as _;
+        use gpui_kit::{ContentMask, fill, point};
+        let t = cx.theme();
+        let (muted, fg, bg) = (t.muted_foreground, t.foreground, t.background);
         let pal = crate::tokens::palette(cx);
         if self.bars.is_empty() {
             return v_flex().child(div().text_color(muted).child("No prices."));
         }
-        let style: String = match self.style {
-            Some(s) => s.to_string(),
-            None => cx
-                .try_global::<crate::settings::Prefs>()
-                .map_or_else(|| "candles".to_string(), |p| p.chart_style.clone()),
+        let style: &'static str = match self.style {
+            Some(s) => s,
+            None => {
+                let saved = cx
+                    .try_global::<crate::settings::Prefs>()
+                    .map(|p| p.chart_style.clone());
+                STYLES
+                    .iter()
+                    .find(|(k, _)| Some(*k) == saved.as_deref())
+                    .map_or("candles", |(k, _)| k)
+            }
         };
-        let (shown, unit) = match &self.intraday {
-            Some(i) => (i.bars.clone(), "bars"),
-            None => (self.bars[self.start..self.end].to_vec(), "sessions"),
-        };
-        let (first, last) = (shown[0].date.clone(), shown[shown.len() - 1].date.clone());
-        let change = shown[shown.len() - 1].close / shown[0].close - 1.0;
+        let intraday = self.intraday.is_some();
+        let unit = if intraday { "bars" } else { "sessions" };
+        let all = self.series().to_vec();
+        let shown = all[self.start..self.end].to_vec();
         let n = shown.len();
-        let bounds = Rc::clone(&self.bounds);
+        let drawn_bars = if style == "heikin" {
+            heikin_ashi(&shown)
+        } else {
+            shown.clone()
+        };
+        let last = shown[n - 1].clone();
+        let geo = self.geo();
+        // The mouse, snapped to its bar.
+        let hovered = self.hover.zip(geo).and_then(|((x, y), g)| {
+            (x >= 0.0 && x <= g.w && y >= 0.0 && y <= g.h).then(|| (g.bar_at(x), y))
+        });
+        let readout = match hovered {
+            Some((k, _)) => {
+                let b = &shown[k];
+                let prev = (self.start + k)
+                    .checked_sub(1)
+                    .and_then(|i| all.get(i))
+                    .map(|p| p.close);
+                format!(
+                    "{} · Open {} · High {} · Low {} · Close {}{} · from then to the latest: {}",
+                    b.date,
+                    fmt::price(b.open),
+                    fmt::price(b.high),
+                    fmt::price(b.low),
+                    fmt::price(b.close),
+                    prev.map_or(String::new(), |p| format!(
+                        " ({} that {})",
+                        fmt::pct(b.close / p - 1.0),
+                        if intraday { "bar" } else { "day" }
+                    )),
+                    fmt::pct(last.close / b.close - 1.0)
+                )
+            }
+            None => format!(
+                "{} to {} · {n} {unit} · {}",
+                shown[0].date,
+                last.date,
+                fmt::pct(last.close / shown[0].close - 1.0)
+            ),
+        };
         let short = self.intraday_range();
         let range_row = h_flex()
             .gap_1()
@@ -425,69 +670,292 @@ impl Render for PriceChart {
                     )
                     .on_click(cx.listener(move |c, _, _, cx| c.show_last(sessions, cx)))
             }));
-        let style_row = h_flex().gap_1().children(STYLES.map(|(key, label)| {
-            Button::new(SharedString::from(format!("style-{key}")))
-                .label(label)
-                .ghost()
-                .compact()
-                .selected(style == key)
-                .on_click(cx.listener(move |c, _, _, cx| {
-                    c.style = Some(key);
-                    if cx.has_global::<crate::settings::Prefs>() {
-                        crate::settings::update(cx, |p| p.chart_style = key.to_string());
-                    }
-                    cx.notify();
-                }))
-        }));
-        let (lo, hi) = shown
-            .iter()
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), b| {
-                (lo.min(b.low), hi.max(b.high))
+        let style_row = h_flex()
+            .gap_1()
+            .children(STYLES.map(|(key, label)| {
+                Button::new(SharedString::from(format!("style-{key}")))
+                    .label(label)
+                    .ghost()
+                    .compact()
+                    .selected(style == key)
+                    .on_click(cx.listener(move |c, _, _, cx| {
+                        c.style = Some(key);
+                        if cx.has_global::<crate::settings::Prefs>() {
+                            crate::settings::update(cx, |p| p.chart_style = key.to_string());
+                        }
+                        cx.notify();
+                    }))
+            }))
+            .child(div().w(crate::tokens::GAP))
+            .child(
+                Button::new("draw-line")
+                    .label("Draw a line")
+                    .ghost()
+                    .compact()
+                    .selected(self.draw)
+                    .on_click(cx.listener(|c, _, _, cx| {
+                        c.draw = !c.draw;
+                        cx.notify();
+                    })),
+            )
+            .when(!self.lines.is_empty(), |r| {
+                r.child(
+                    Button::new("clear-lines")
+                        .label("Clear lines")
+                        .ghost()
+                        .compact()
+                        .on_click(cx.listener(|c, _, _, cx| {
+                            c.lines.clear();
+                            cx.notify();
+                        })),
+                )
             });
-        let pad = (hi - lo).max(hi.abs() * 1e-4) * 0.05;
-        let ticks = (n / 6).max(1);
-        let chart: AnyElement = match style.as_str() {
-            "line" => LineChart::new(shown.clone())
-                .x(|b: &Bar| b.date.clone())
-                .y(|b: &Bar| b.close)
-                .stroke(pal.zero)
-                .linear()
-                .y_domain(lo - pad, hi + pad)
-                .tick_margin(ticks)
-                .appear(false)
-                .tooltip_value(|_, v| fmt::price(v).into())
-                .into_any_element(),
-            "area" => AreaChart::new(shown.clone())
-                .x(|b: &Bar| b.date.clone())
-                .y(|b: &Bar| b.close)
-                .stroke(pal.zero)
-                .fill(pal.fan_inner)
-                .linear()
-                .y_domain(lo - pad, hi + pad)
-                .tick_margin(ticks)
-                .appear(false)
-                .tooltip_value(|_, _, v| fmt::price(v).into())
-                .into_any_element(),
-            _ => {
-                let data = if style == "heikin" {
-                    heikin_ashi(&shown)
-                } else {
-                    shown.clone()
+        // Drawn lines on this kind of bars, as (window position, price) pairs, with their words.
+        let lines: Vec<Segment> = self
+            .lines
+            .iter()
+            .chain(self.drawing.iter())
+            .filter(|l| l.intraday == intraday)
+            .map(|l| {
+                let (pa, pb) = (self.pos_of(l.a.0), self.pos_of(l.b.0));
+                let (s, e) = if pa <= pb { (l.a, l.b) } else { (l.b, l.a) };
+                let span = (pa - pb).abs().round() as usize;
+                let words = format!("{} in {span} {unit}", fmt::pct(e.1 / s.1 - 1.0));
+                (
+                    (pa - self.start as f64, l.a.1),
+                    (pb - self.start as f64, l.b.1),
+                    words,
+                )
+            })
+            .collect();
+        let bounds = Rc::clone(&self.bounds);
+        let painted_lines = lines.clone();
+        let chart = canvas(
+            move |b, window, _| {
+                // The labels are placed from the size at the last frame: draw again once known.
+                if bounds.get() != b {
+                    bounds.set(b);
+                    window.refresh();
+                }
+            },
+            move |b, _, window, _| {
+                let Some(g) = geo else { return };
+                let (bw, bh) = (
+                    f32::from(b.size.width).max(1.0),
+                    f32::from(b.size.height).max(1.0),
+                );
+                let at = |x: f32, y: f32| {
+                    point(
+                        b.origin.x + b.size.width * (x / bw),
+                        b.origin.y + b.size.height * (y / bh),
+                    )
                 };
-                CandlestickChart::new(data)
-                    .x(|b| b.date.clone())
-                    .open(|b| b.open)
-                    .high(|b| b.high)
-                    .low(|b| b.low)
-                    .close(|b| b.close)
-                    .bullish(pal.up)
-                    .bearish(pal.down)
-                    .body_width_ratio(if style == "bars" { BAR_BODY } else { 0.7 })
-                    .tick_margin(ticks)
-                    .appear(false)
-                    .tooltip_value(|_, _, v| fmt::price(v).into())
-                    .into_any_element()
+                let frac = |x: f32, y: f32| (x / bw, y / bh);
+                let hline = |y: f32, color, window: &mut Window| {
+                    window.paint_quad(fill(
+                        Bounds::from_corners(
+                            at(0.0, y),
+                            at(g.w, y) + point(crate::tokens::ZERO, crate::tokens::LINE_THIN),
+                        ),
+                        color,
+                    ))
+                };
+                // Price lines.
+                let step = nice_step(g.hi - g.lo, PRICE_LINES);
+                let mut p = (g.lo / step).ceil() * step;
+                while p < g.hi {
+                    hline(g.y(p), pal.track, window);
+                    p += step;
+                }
+                let plot = Bounds::from_corners(at(0.0, 0.0), at(g.w, g.h));
+                window.with_content_mask(Some(ContentMask { bounds: plot }), |window| {
+                    let slot = g.w / n as f32;
+                    match style {
+                        "line" | "area" => {
+                            let pts: Vec<(f32, f32)> = drawn_bars
+                                .iter()
+                                .enumerate()
+                                .map(|(i, x)| frac(g.x(i as f64), g.y(x.close)))
+                                .collect();
+                            if style == "area" {
+                                let floor: Vec<(f32, f32)> =
+                                    pts.iter().map(|(x, _)| (*x, g.h / bh)).collect();
+                                crate::futures::paint_band(b, &pts, &floor, pal.fan_inner, window);
+                            }
+                            crate::futures::paint_line(
+                                b,
+                                &pts,
+                                crate::tokens::LINE_BOLD,
+                                pal.zero,
+                                window,
+                            );
+                        }
+                        _ => {
+                            let body = if style == "bars" {
+                                BAR_BODY
+                            } else {
+                                CANDLE_BODY
+                            };
+                            for (i, x) in drawn_bars.iter().enumerate() {
+                                let cx_ = g.x(i as f64);
+                                let color = if x.close >= x.open { pal.up } else { pal.down };
+                                let half = (slot * body / 2.0).max(0.5);
+                                let thin = f32::from(crate::tokens::LINE_THIN) / 2.0;
+                                window.paint_quad(fill(
+                                    Bounds::from_corners(
+                                        at(cx_ - thin, g.y(x.high)),
+                                        at(cx_ + thin, g.y(x.low).max(g.y(x.high) + 1.0)),
+                                    ),
+                                    color,
+                                ));
+                                if style == "bars" {
+                                    // Open to the left, close to the right.
+                                    let tick = (slot * 0.4).max(1.0);
+                                    window.paint_quad(fill(
+                                        Bounds::from_corners(
+                                            at(cx_ - tick, g.y(x.open)),
+                                            at(cx_, g.y(x.open) + 1.0),
+                                        ),
+                                        color,
+                                    ));
+                                    window.paint_quad(fill(
+                                        Bounds::from_corners(
+                                            at(cx_, g.y(x.close)),
+                                            at(cx_ + tick, g.y(x.close) + 1.0),
+                                        ),
+                                        color,
+                                    ));
+                                } else {
+                                    let (top, bottom) =
+                                        (g.y(x.open.max(x.close)), g.y(x.open.min(x.close)));
+                                    window.paint_quad(fill(
+                                        Bounds::from_corners(
+                                            at(cx_ - half, top),
+                                            at(cx_ + half, bottom.max(top + 1.0)),
+                                        ),
+                                        color,
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    // The latest price, across the whole plot.
+                    hline(g.y(last.close), pal.mid, window);
+                    // Lines drawn by hand.
+                    for ((ia, pa), (ib, pb), _) in &painted_lines {
+                        let pts = [frac(g.x(*ia), g.y(*pa)), frac(g.x(*ib), g.y(*pb))];
+                        crate::futures::paint_line(b, &pts, crate::tokens::LINE_BOLD, fg, window);
+                    }
+                    // The crosshair: on the bar under the mouse, and level with the mouse.
+                    if let Some((k, y)) = hovered {
+                        let x = g.x(k as f64);
+                        window.paint_quad(fill(
+                            Bounds::from_corners(
+                                at(x, 0.0),
+                                at(x, g.h) + point(crate::tokens::LINE_THIN, crate::tokens::ZERO),
+                            ),
+                            pal.mid,
+                        ));
+                        hline(y, pal.mid, window);
+                        let c = g.y(drawn_bars[k].close);
+                        let r = f32::from(crate::tokens::DOT) / 2.0;
+                        window.paint_quad(
+                            fill(Bounds::from_corners(at(x - r, c - r), at(x + r, c + r)), fg)
+                                .corner_radii(crate::tokens::DOT),
+                        );
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full();
+        // Labels around the plot, placed from the same geometry.
+        let tag = |y: f32, text: String, fill_: gpui_kit::Hsla, ink: gpui_kit::Hsla| {
+            div()
+                .absolute()
+                .right(crate::tokens::ZERO)
+                .top(crate::tokens::at(y) - crate::tokens::CHART_TAG_H / 2.0)
+                .h(crate::tokens::CHART_TAG_H)
+                .w(crate::tokens::CHART_AXIS_W)
+                .px_1()
+                .rounded_sm()
+                .bg(fill_)
+                .text_color(ink)
+                .text_xs()
+                .child(text)
+        };
+        let mut labels: Vec<AnyElement> = Vec::new();
+        if let Some(g) = geo {
+            let step = nice_step(g.hi - g.lo, PRICE_LINES);
+            let mut p = (g.lo / step).ceil() * step;
+            while p < g.hi {
+                labels.push(
+                    tag(g.y(p), fmt::price(p), crate::tokens::TRANSPARENT, muted)
+                        .into_any_element(),
+                );
+                p += step;
             }
+            for j in 0..TIME_LABELS {
+                let k = j * (n - 1) / (TIME_LABELS - 1).max(1);
+                let left = (g.x(k as f64) - f32::from(crate::tokens::CHART_TIME_W) / 2.0)
+                    .clamp(0.0, (g.w - f32::from(crate::tokens::CHART_TIME_W)).max(0.0));
+                labels.push(
+                    div()
+                        .absolute()
+                        .left(crate::tokens::at(left))
+                        .top(crate::tokens::at(g.h))
+                        .w(crate::tokens::CHART_TIME_W)
+                        .text_xs()
+                        .text_color(muted)
+                        .text_center()
+                        .child(shown[k].date.clone())
+                        .into_any_element(),
+                );
+            }
+            let up = last.close >= shown[0].close;
+            let fill_ = if up { pal.up } else { pal.down };
+            labels.push(
+                tag(
+                    g.y(last.close),
+                    fmt::price(last.close),
+                    fill_,
+                    crate::tokens::text_on(fill_, cx),
+                )
+                .into_any_element(),
+            );
+            if let Some((_, y)) = hovered {
+                labels.push(tag(y, fmt::price(g.price_at(y)), fg, bg).into_any_element());
+            }
+            for ((ia, pa), (ib, pb), words) in &lines {
+                let (x, y) = if ia > ib {
+                    (g.x(*ia), g.y(*pa))
+                } else {
+                    (g.x(*ib), g.y(*pb))
+                };
+                labels.push(
+                    div()
+                        .absolute()
+                        .left(crate::tokens::at(
+                            (x + f32::from(crate::tokens::GAP))
+                                .min(g.w - f32::from(crate::tokens::CHART_TIME_W)),
+                        ))
+                        .top(crate::tokens::at(y) - crate::tokens::CHART_TAG_H)
+                        .px_1()
+                        .rounded_sm()
+                        .bg(fg)
+                        .text_color(bg)
+                        .text_xs()
+                        .child(words.clone())
+                        .into_any_element(),
+                );
+            }
+        }
+        let hint = if self.draw {
+            "Drag on the chart to draw a line: it shows the % move, and its ends stick to the nearest open, high, low or close."
+        } else if style == "heikin" {
+            "Heikin-Ashi: smoothed prices, not trades · hover to read a bar · drag to move · Ctrl/⌘ + scroll to zoom"
+        } else {
+            "Hover to read any bar · drag to move · Ctrl/⌘ + scroll or pinch to zoom · double-click for all"
         };
         v_flex()
             .gap_1()
@@ -495,7 +963,6 @@ impl Render for PriceChart {
                 h_flex()
                     .gap_3()
                     .text_sm()
-                    .child(format!("{first} to {last} · {n} {unit} · {}", fmt::pct(change)))
                     .child(div().flex_1())
                     // The ranges sit next to the chart they change.
                     .child(range_row)
@@ -507,19 +974,26 @@ impl Render for PriceChart {
                         |c, cx| c.show_all(cx),
                     )),
             )
+            .child(h_flex().items_center().text_xs().child(style_row))
+            // One line each, kept the same height whatever they say, so nothing moves.
             .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
+                div()
+                    .h(crate::tokens::STATUS_H)
+                    .w_full()
+                    .truncate()
                     .text_xs()
                     .text_color(muted)
-                    .child(style_row)
-                    .child(div().flex_1())
-                    .child(match (short, style.as_str()) {
-                        (_, "heikin") => "Heikin-Ashi: smoothed prices, not trades · hover for the smoothed value",
-                        (Some(_), _) => "Today's moves in short bars, updated live · hover for a bar",
-                        (None, _) => "Ctrl/⌘ + scroll or pinch to zoom · drag to move · hover for the day",
-                    }),
+                    .child(hint),
+            )
+            .child(
+                div()
+                    .id("price-readout")
+                    .test_support()
+                    .h(crate::tokens::STATUS_2_H)
+                    .overflow_hidden()
+                    .text_sm()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(readout),
             )
             .child(
                 div()
@@ -528,34 +1002,39 @@ impl Render for PriceChart {
                     .relative()
                     .h(crate::tokens::PRICE_CHART_H)
                     .w_full()
-                    .cursor_grab()
-                    .child(
-                        canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
-                    )
+                    .when(self.draw, |d| d.cursor_crosshair())
+                    .when(!self.draw, |d| d.cursor_grab())
                     .child(chart)
+                    .children(labels)
                     .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.zoom(ev, cx)))
                     .on_pinch(cx.listener(|this, ev: &PinchEvent, _, cx| {
                         cx.stop_propagation();
-                        if this.intraday.is_some() {
-                            return;
-                        }
                         let f = this.across(ev.position.x);
+                        let len = this.series().len();
                         (this.start, this.end) =
-                            zoom_window(this.start, this.end, this.bars.len(), pinch_out_by(ev), f);
+                            zoom_window(this.start, this.end, len, pinch_out_by(ev), f);
                         cx.notify();
                     }))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, ev: &MouseDownEvent, _, _| {
-                            this.drag = Some((f32::from(ev.position.x), this.start, this.end));
-                        }),
+                        cx.listener(|this, ev: &MouseDownEvent, _, _| this.mouse_down(ev)),
                     )
-                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.pan(ev, cx)))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, cx| this.mouse_up(cx)),
+                    )
+                    .on_mouse_move(
+                        cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.mouse_move(ev, cx)),
+                    )
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if !hovered {
+                            this.hover = None;
+                            cx.notify();
+                        }
+                    }))
                     .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
                         this.drag = None;
-                        if ev.click_count() >= 2 {
+                        if ev.click_count() >= 2 && !this.draw {
                             this.show_all(cx);
                         }
                     })),
@@ -904,6 +1383,107 @@ mod tests {
         // Never closer than MIN_BARS.
         let (s, e) = zoom_window(0, 30, 2500, -10_000.0, 0.0);
         assert_eq!(e - s, MIN_BARS);
+    }
+
+    #[test]
+    fn price_lines_fall_on_round_numbers() {
+        assert_eq!(nice_step(100.0, 5.0), 20.0);
+        assert_eq!(nice_step(7.0, 5.0), 1.0);
+        assert_eq!(nice_step(0.9, 5.0), 0.2);
+    }
+
+    #[gpui_kit::test]
+    async fn the_crosshair_snaps_to_bars_and_drawn_ends_stick_to_prices(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{AppContext as _, Bounds, point, size};
+        cx.update(gpui_kit::init);
+        let chart = cx.update(|cx| cx.new(|_| PriceChart::new()));
+        cx.update(|cx| {
+            chart.update(cx, |c, cx| {
+                // Ten bars rising by 1; the plot is 1000 px wide (plus the axis), 400 tall.
+                let bars = (0..10)
+                    .map(|i| {
+                        bar(
+                            &format!("d{i}"),
+                            100.0 + i as f64,
+                            101.0 + i as f64,
+                            99.0 + i as f64,
+                            100.5 + i as f64,
+                        )
+                    })
+                    .collect();
+                c.set(bars, 10, cx);
+                c.bounds.set(Bounds {
+                    origin: point(px(0.), px(0.)),
+                    size: size(
+                        px(1000.) + crate::tokens::CHART_AXIS_W,
+                        px(400.) + crate::tokens::CHART_AXIS_H,
+                    ),
+                });
+                let g = c.geo().unwrap();
+                // Each bar has a 100 px slot: x = 260 is nearest bar 2.
+                assert_eq!(g.bar_at(260.0), 2);
+                assert_eq!(g.bar_at(5000.0), 9, "never past the last bar");
+                // Near bar 2's close (102.5) a drawn end sticks to it; far away it doesn't.
+                let (where_, price) = c.point_at((250.0, g.y(102.5) + 3.0)).unwrap();
+                assert_eq!((where_, price), (2.0, 102.5));
+                let (_, free) = c.point_at((250.0, g.y(108.0))).unwrap();
+                assert!((free - 108.0).abs() < 0.01, "{free}");
+                // A drag that ends where it began draws nothing; a real one stays.
+                c.drawing = Some(Drawn {
+                    intraday: false,
+                    a: (2.0, 102.5),
+                    b: (2.0, 102.5),
+                });
+                c.mouse_up(cx);
+                assert!(c.lines.is_empty());
+                c.drawing = Some(Drawn {
+                    intraday: false,
+                    a: (2.0, 102.5),
+                    b: (7.0, 107.5),
+                });
+                c.mouse_up(cx);
+                assert_eq!(c.lines.len(), 1);
+                // Another instrument's bars clear the lines.
+                c.set(vec![bar("x", 5.0, 5.0, 5.0, 5.0)], 10, cx);
+                assert!(c.lines.is_empty());
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    async fn intraday_lines_are_kept_by_time_and_short_ranges_zoom(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::AppContext as _;
+        cx.update(gpui_kit::init);
+        let chart = cx.update(|cx| cx.new(|_| PriceChart::new()));
+        cx.update(|cx| {
+            chart.update(cx, |c, cx| {
+                c.set(vec![bar("2026-11-27", 1.0, 1.0, 1.0, 1.0)], 250, cx);
+                let t0 = 1_796_010_300;
+                let pts: Vec<_> = (0..100)
+                    .map(|i| (t0 + 60 * i, 100.0, 100.0, 100.0, 100.0))
+                    .collect();
+                c.set_intraday("1d", &pts, cx);
+                assert_eq!((c.start, c.end), (0, 100), "a new range shows all its bars");
+                // Bar 10 and a half is 10.5 minutes in, and back.
+                assert_eq!(c.key_of(10.5), (t0 + 630) as f64);
+                assert_eq!(c.pos_of((t0 + 630) as f64), 10.5);
+                // The short ranges zoom too.
+                c.step(-ZOOM_STEP, cx);
+                assert!(
+                    c.end - c.start < 100 && c.end == 100,
+                    "{}..{}",
+                    c.start,
+                    c.end
+                );
+                // A new minute while following the latest bar keeps following it.
+                c.live(101.0, t0 + 60 * 100 + 5, cx);
+                assert_eq!(c.end, 101);
+            });
+        });
     }
 
     #[test]

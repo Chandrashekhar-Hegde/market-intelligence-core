@@ -100,22 +100,22 @@ pub fn assess(
 
     let mut warnings = Vec::new();
     if bars.len() < 2 {
-        warnings.push("fewer than 2 bars: no returns can be computed".to_string());
+        warnings.push("fewer than 2 days of prices: no daily change can be worked out".to_string());
     }
     if !missing_days.is_empty() {
         warnings.push(format!(
-            "{} trading days missing vs reference calendar",
+            "{} trading days missing compared with the exchange's calendar",
             missing_days.len()
         ));
     }
     if zero_volume_days > 0 {
         warnings.push(format!(
-            "{zero_volume_days} zero-volume days (normal for indices)"
+            "{zero_volume_days} days with no trading volume recorded (normal for an index)"
         ));
     }
     if !outliers.is_empty() {
         warnings.push(format!(
-            "{} extreme daily returns (|robust z| > {OUTLIER_ROBUST_Z})",
+            "{} days moved far more than this ever usually does: news, or a price error at the source",
             outliers.len()
         ));
     }
