@@ -410,7 +410,7 @@ fn decide(p: &Pattern, news: Option<i8>) -> (Action, &'static str, bool) {
     if up && calm && news >= 0 {
         (Action::BuyNow, "it is rising and calm", false)
     } else if falling {
-        (Action::Avoid, "it is falling", news < 0)
+        (Action::Avoid, "it is falling", false)
     } else if news > 0 {
         (
             Action::BuyNow,
@@ -418,7 +418,8 @@ fn decide(p: &Pattern, news: Option<i8>) -> (Action, &'static str, bool) {
             true,
         )
     } else if news < 0 {
-        (Action::Wait, "today's news is bad", up)
+        // Changed only when it would have been Buy now without the news.
+        (Action::Wait, "today's news is bad", up && calm)
     } else if up {
         (
             Action::Wait,
@@ -587,6 +588,10 @@ mod tests {
         let stormy_rise = [For, For, Against, Neutral];
         assert_eq!(decide(&stormy_rise, Some(1)).0, Action::BuyNow);
         assert_eq!(decide(&[For, For, For, Neutral], Some(-1)).0, Action::Wait);
+        assert!(decide(&[For, For, For, Neutral], Some(-1)).2);
+        // Bad news on a share that was Wait or Avoid anyway changes nothing, so isn't marked.
+        assert!(!decide(&stormy_rise, Some(-1)).2);
+        assert!(!decide(&[Against, Against, For, Neutral], Some(-1)).2);
     }
 
     #[test]
