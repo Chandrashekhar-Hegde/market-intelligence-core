@@ -531,7 +531,7 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
   one item from 2017.
 - **Reading.** Each headline is matched to themes. A theme's direction comes from the first
   direction word in the 4 words after its subject, else the 3 words before it, stopping at a clause
-  break ("as", "amid", "against", ...). Rates use hike/cut words, and only when the headline names a rate ("rate", "repo", "bps", "policy"): "RBI raises MSME loan limit" is not a hike. Flows use buy/sell words.
+  break ("as", "amid", "against", ...). Rates use hike/cut words, and only when the headline names a rate ("rate", "repo", "bps", "policy"): "RBI raises MSME loan limit" is not a hike. Forecasts and commentary ("seen", "expected", "likely", "may", "could", "to keep", "outlook") carry no direction (5 Dec 2026). Flows use buy/sell words.
   The usual effects:
 
   | News | Effect |
@@ -572,8 +572,9 @@ Owner decision, 5 Dec 2026: today's news changes the action both ways.
   1. *Company news:* the judgement news vote on headlines naming the company (strong = |score|
      ≥ 0.9). The fitted weights (below) found no kind of news that kept moving prices after the
      day; they are reported as evidence and no longer silence the vote.
-  2. *Market news:* Σ over the share's ties of the desk's lean score × β; it counts at ≥ 0.25,
-     the desk's own threshold for one fresh story (through a β of 1).
+  2. *Market news:* the desk's leaning assets that the share is strongly tied to (|β| ≥ 0.5,
+     `MIN_TIE_BETA`), each giving lean × sign(β); they must all agree. Small cross-sector betas
+     don't count: on 5 Dec 2026, summing them let one headline change 471 shares.
   3. *Market moves:* Σ over next-session ties of β × the asset's log move since the share's last
      close; it counts when it reaches one typical day of the share (its daily σ over the last
      year). Judgement, uncalibrated.

@@ -185,6 +185,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 |---|---|---|---|
 | `EXPOSURE_DAYS` | 500 days | Convention | About two years of sessions: long enough for a stable beta, short enough to follow a business that changes |
 | `EXPOSURE_T` | 2.0 | Convention | The usual two-sided 5% test: a share counts as tied to copper, crude or banks only when its beta beyond the market is clearly not zero |
+| `MIN_TIE_BETA` | 0.5 | Judgement, uncalibrated | Market news reaches a share only through an asset it moves at least half as much as, beyond its market. Summing small cross-sector betas (−0.1 to −0.3) let one headline about carmakers change 471 shares on 5 Dec 2026 |
 | `MIN_EXPOSURE_DAYS` | 120 days | Convention | About six months: fewer days give betas too noisy to act on |
 | News-driven change threshold | 1 typical day | Judgement, uncalibrated | Today's moves in the assets a share is tied to change its action only when β × the move reaches one typical daily move of that share; scored in `news_flips.jsonl` (0.21) |
 

@@ -10,6 +10,9 @@ use super::numeric::ols;
 pub const EXPOSURE_DAYS: usize = 500;
 /// A factor counts only when |β / se| reaches this (two-sided 5% test, the usual bar).
 pub const EXPOSURE_T: f64 = 2.0;
+/// Market news reaches a share only through an asset it moves at least half as much as, beyond
+/// its market: smaller betas are mostly sector rotation, not an economic channel.
+pub const MIN_TIE_BETA: f64 = 0.5;
 /// Fewest aligned days for a regression (about six months).
 pub const MIN_EXPOSURE_DAYS: usize = 120;
 

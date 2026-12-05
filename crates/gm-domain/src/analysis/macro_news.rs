@@ -223,6 +223,17 @@ const RATE_DOUBT: &[&str] = &[
     "no rush",
     "less likely",
     "not to ",
+    // Forecasts and commentary, not decisions (5 Dec 2026: "Fed rate hike seen next week";
+    // "RBI rate hike to keep growth momentum intact, expect good quarters ahead: FM").
+    " seen ",
+    "expected",
+    "expect ",
+    "likely",
+    " may ",
+    " could ",
+    "forecast",
+    "to keep",
+    "outlook",
 ];
 /// The look-back stops at these: what comes before belongs to another clause
 /// ("Silver extends rebound as dollar stalls").
@@ -471,9 +482,21 @@ mod tests {
             &[("gold", 1)],
         );
         reads(
+            // A forecast, not a decision: no direction since 5 Dec 2026.
             "Gold price forecast: Fed rate hike in December may limit recovery",
             "Rates",
-            &[("us", -1), ("nasdaq", -1), ("gold", -1), ("usdinr", 1)],
+            &[],
+        );
+        // Forecasts and a minister's comment: no direction (production, 5 Dec 2026).
+        reads(
+            "Fed rate hike seen next week, with two on tap in 2027",
+            "Rates",
+            &[],
+        );
+        reads(
+            "RBI rate hike to keep growth momentum intact, expect good quarters ahead: FM Nirmala Sitharaman",
+            "Rates",
+            &[],
         );
         reads(
             "RBI cuts repo rate by 25 basis points",
