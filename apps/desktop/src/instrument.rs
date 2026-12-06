@@ -50,6 +50,10 @@ pub struct InstrumentView {
     search: Entity<InputState>,
     range: &'static str,
     chart: Entity<PriceChart>,
+    /// "Compare with…": another symbol drawn over the price chart (0.23).
+    versus_in: Entity<InputState>,
+    versus_note: Option<String>,
+    _versus_task: Option<Task<()>>,
     futures: Entity<crate::futures::FuturesView>,
     /// The screen the Back button returns to ("Explore"), when Instrument was opened from one.
     back: Option<&'static str>,
@@ -140,8 +144,22 @@ impl InstrumentView {
             this.fetch_intraday(want.0, cx)
         })
         .detach();
+        let versus_in = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Compare with… (NIFTY 50, a share, gold), Enter")
+        });
+        cx.subscribe(&versus_in, |this, state, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::PressEnter { .. }) {
+                let text = state.read(cx).value().trim().to_string();
+                this.compare_with(text, cx);
+            }
+        })
+        .detach();
         let mut view = Self {
             search,
+            versus_in,
+            versus_note: None,
+            _versus_task: None,
             range: "1y",
             chart: chart.clone(),
             futures: cx.new(|_| crate::futures::FuturesView::new()),
@@ -194,6 +212,10 @@ impl InstrumentView {
         };
         if let Some(symbol) = symbol {
             view.load(symbol, cx);
+        }
+        // Screenshots: GM_DESKTOP_VERSUS=^NSEI draws it over the chart.
+        if let Ok(v) = std::env::var("GM_DESKTOP_VERSUS") {
+            view.compare_with(v, cx);
         }
         view
     }
@@ -495,6 +517,34 @@ impl InstrumentView {
     }
 
     /// Intraday bars for a short range of the instrument shown.
+    /// Looks the text up and draws its 10 years of daily closes over the price chart, rebased.
+    fn compare_with(&mut self, text: String, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        self.versus_note = Some(format!("Looking up “{text}”…"));
+        let chart = self.chart.clone();
+        self._versus_task = Some(cx.spawn(async move |this, cx| {
+            let got = match api::resolve(&text).await {
+                Ok(s) => api::bars(&s, "10y").await.map(|b| (s, b)),
+                Err(e) => Err(e),
+            };
+            this.update(cx, |v, cx| {
+                v.versus_note = match got {
+                    Ok((s, bars)) => {
+                        let note = format!("{s} drawn from the same starting price");
+                        chart.update(cx, |c, cx| c.set_versus(Some((s, bars)), cx));
+                        Some(note)
+                    }
+                    Err(e) => Some(e),
+                };
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
     fn fetch_intraday(&mut self, range: &'static str, cx: &mut Context<Self>) {
         let Load::Ready(i) = &self.state else { return };
         let symbol = i.symbol.clone();
@@ -1634,8 +1684,28 @@ impl Render for InstrumentView {
                     body = v_flex();
                 }
                 body = body.children(crate::decision::how_it_moves(i, cx));
+                // GM_DESKTOP_SECTION=chart starts at the price chart.
+                if section.as_deref() == Ok("chart") {
+                    body = v_flex();
+                }
                 body = body
                     .child(heading("Price history"))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                div()
+                                    .w(crate::tokens::INPUT_L)
+                                    .child(Input::new(&self.versus_in)),
+                            )
+                            .children(self.versus_note.clone().map(|n| {
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(n)
+                            })),
+                    )
                     .child(self.chart.clone())
                     .child(quality_note(&i.quality, cx));
                 // GM_DESKTOP_SECTION=futures starts at the futures chart.

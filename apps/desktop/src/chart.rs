@@ -32,6 +32,49 @@ pub const STYLES: [(&str, &str); 5] = [
 ];
 /// "Bars" are candles this thin: the high-low line with the open-to-close body as a narrow bar.
 const BAR_BODY: f32 = 0.15;
+/// What can be drawn over the prices (0.23), saved in Settings. The averages are the ones the
+/// lean reads (`lean::TREND_DAYS` is the 200); no other indicator has passed a test here.
+pub const LAYERS: [(&str, &str); 4] = [
+    ("avg50", "50-day average"),
+    ("avg200", "200-day average"),
+    ("volume", "Volume"),
+    ("log", "Log scale"),
+];
+/// Volume bars take the bottom fifth of the plot.
+const VOLUME_SHARE: f32 = 0.2;
+
+/// The simple average of the last `days` closes at each bar of `all` that has that many, as
+/// (position in the window starting at `start`, average) for bars in `start..end`.
+pub fn average(all: &[Bar], days: usize, start: usize, end: usize) -> Vec<(f64, f64)> {
+    let mut sum = 0.0;
+    let mut out = Vec::new();
+    for (i, b) in all.iter().enumerate().take(end) {
+        sum += b.close;
+        if i >= days {
+            sum -= all[i - days].close;
+        }
+        if i + 1 >= days && i >= start {
+            out.push(((i - start) as f64, sum / days as f64));
+        }
+    }
+    out
+}
+
+/// Another symbol's closes on the shown bars' days, rebased to the shown close on the first day
+/// both have: (position, rebased price).
+pub fn versus(shown: &[Bar], other: &std::collections::HashMap<String, f64>) -> Vec<(f64, f64)> {
+    let Some(scale) = shown
+        .iter()
+        .find_map(|b| other.get(&b.date).map(|o| b.close / o))
+    else {
+        return Vec::new();
+    };
+    shown
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| other.get(&b.date).map(|o| (i as f64, o * scale)))
+        .collect()
+}
 
 /// The chart asks its owner for intraday bars of a short range.
 pub struct WantIntraday(pub &'static str);
@@ -54,6 +97,7 @@ pub fn heikin_ashi(bars: &[Bar]) -> Vec<Bar> {
             .last()
             .map_or((b.open + b.close) / 2.0, |p| (p.open + p.close) / 2.0);
         out.push(Bar {
+            volume: b.volume,
             date: b.date.clone(),
             open,
             high: b.high.max(open).max(close),
@@ -85,6 +129,7 @@ pub fn today_bar(points: &[(i64, f64, f64, f64, f64)]) -> Option<Bar> {
         .format("%Y-%m-%d")
         .to_string();
     Some(Bar {
+        volume: 0.0,
         date,
         open: first.1,
         high: points.iter().map(|p| p.2).fold(f64::NEG_INFINITY, f64::max),
@@ -114,6 +159,7 @@ pub fn intraday_bars(range: &str, points: &[(i64, f64, f64, f64, f64)]) -> (Vec<
     let bars = points
         .iter()
         .map(|&(t, open, high, low, close)| Bar {
+            volume: 0.0,
             date: ist(t).format(format).to_string(),
             open,
             high,
@@ -153,6 +199,8 @@ struct Drawn {
 
 /// A drawn line as shown: its ends as (bar of the window, price), and its words.
 type Segment = ((f64, f64), (f64, f64), String);
+/// A line over the prices: its (position, price) points, colour and legend.
+type Overlay = (Vec<(f64, f64)>, gpui_kit::Hsla, String);
 
 /// Where bars and prices sit in the plot (pixels from its top-left corner); the price axis and
 /// time labels sit outside it, to the right and below.
@@ -163,6 +211,8 @@ struct Geo {
     n: usize,
     lo: f64,
     hi: f64,
+    /// Prices on a log scale: equal % moves take equal heights.
+    log: bool,
 }
 
 impl Geo {
@@ -171,6 +221,12 @@ impl Geo {
         ((i + 0.5) / self.n.max(1) as f64) as f32 * self.w
     }
     fn y(&self, p: f64) -> f32 {
+        if self.log {
+            let (hi, lo) = (self.hi.ln(), self.lo.ln());
+            return ((hi - p.max(f64::MIN_POSITIVE).ln()) / (hi - lo).max(f64::MIN_POSITIVE))
+                as f32
+                * self.h;
+        }
         ((self.hi - p) / (self.hi - self.lo).max(f64::MIN_POSITIVE)) as f32 * self.h
     }
     /// The bar of the window under `x`, snapped to the nearest one.
@@ -179,7 +235,11 @@ impl Geo {
         (i.round().max(0.0) as usize).min(self.n.saturating_sub(1))
     }
     fn price_at(&self, y: f32) -> f64 {
-        self.hi - (y / self.h.max(1.0)) as f64 * (self.hi - self.lo)
+        let f = (y / self.h.max(1.0)) as f64;
+        if self.log {
+            return (self.hi.ln() - f * (self.hi.ln() - self.lo.ln())).exp();
+        }
+        self.hi - f * (self.hi - self.lo)
     }
 }
 
@@ -219,6 +279,10 @@ pub struct PriceChart {
     today: Option<String>,
     /// The style chosen here; until then, the one saved in Settings (candles without them).
     style: Option<&'static str>,
+    /// What is drawn over the prices (`LAYERS` keys); read from Settings on the first draw.
+    layers: Option<Vec<&'static str>>,
+    /// "Compare with…": another symbol's closes by date.
+    versus: Option<(String, std::collections::HashMap<String, f64>)>,
     /// The mouse over the chart, in pixels from its top-left corner.
     hover: Option<(f32, f32)>,
     /// "Draw a line" is on: dragging draws instead of moving through time.
@@ -240,6 +304,8 @@ impl PriceChart {
             intraday: None,
             today: None,
             style: None,
+            layers: None,
+            versus: None,
             hover: None,
             draw: false,
             lines: Vec::new(),
@@ -313,6 +379,31 @@ impl PriceChart {
     }
 
     /// The bars on show: the short range's, or the daily ones.
+    fn has(&self, layer: &str) -> bool {
+        self.layers.as_ref().is_some_and(|l| l.contains(&layer))
+    }
+
+    fn toggle(&mut self, layer: &'static str, cx: &mut Context<Self>) {
+        let l = self.layers.get_or_insert_with(Vec::new);
+        if let Some(i) = l.iter().position(|k| *k == layer) {
+            l.remove(i);
+        } else {
+            l.push(layer);
+        }
+        let saved: Vec<String> = l.iter().map(|k| k.to_string()).collect();
+        if cx.has_global::<crate::settings::Prefs>() {
+            crate::settings::update(cx, |p| p.chart_layers = saved);
+        }
+        cx.notify();
+    }
+
+    /// Draws another symbol's daily closes over these, rebased (None takes it away).
+    pub fn set_versus(&mut self, other: Option<(String, Vec<Bar>)>, cx: &mut Context<Self>) {
+        self.versus =
+            other.map(|(s, bars)| (s, bars.into_iter().map(|b| (b.date, b.close)).collect()));
+        cx.notify();
+    }
+
     fn series(&self) -> &[Bar] {
         self.intraday.as_ref().map_or(&self.bars, |i| &i.bars)
     }
@@ -358,6 +449,7 @@ impl PriceChart {
                     .to_string();
                 let following = self.end == i.bars.len();
                 i.bars.push(Bar {
+                    volume: 0.0,
                     date,
                     open: price,
                     high: price,
@@ -399,6 +491,7 @@ impl PriceChart {
             n: shown.len(),
             lo: lo - pad,
             hi: hi + pad,
+            log: self.has("log") && lo - pad > 0.0,
         })
     }
 
@@ -600,6 +693,23 @@ impl Render for PriceChart {
                     .map_or("candles", |(k, _)| k)
             }
         };
+        if self.layers.is_none() {
+            // Screenshots name theirs: GM_DESKTOP_LAYERS=avg50,avg200,volume.
+            let saved = match std::env::var("GM_DESKTOP_LAYERS") {
+                Ok(l) => l.split(',').map(String::from).collect(),
+                Err(_) => cx
+                    .try_global::<crate::settings::Prefs>()
+                    .map(|p| p.chart_layers.clone())
+                    .unwrap_or_default(),
+            };
+            self.layers = Some(
+                LAYERS
+                    .iter()
+                    .filter(|(k, _)| saved.iter().any(|s| s == k))
+                    .map(|(k, _)| *k)
+                    .collect(),
+            );
+        }
         let intraday = self.intraday.is_some();
         let unit = if intraday { "bars" } else { "sessions" };
         let all = self.series().to_vec();
@@ -612,6 +722,49 @@ impl Render for PriceChart {
         };
         let last = shown[n - 1].clone();
         let geo = self.geo();
+        // Drawn over the prices (daily bars only for the averages and the comparison).
+        let mut over: Vec<Overlay> = Vec::new();
+        if !intraday {
+            // Yellow, magenta and cyan in `tokens::series`: apart from the green and red candles
+            // and from each other (the first five are one family of blues).
+            for (k, days, ix) in [("avg50", 50, 8), ("avg200", 200, 6)] {
+                if self.has(k) {
+                    over.push((
+                        average(&all, days, self.start, self.end),
+                        crate::tokens::series(ix, cx),
+                        format!("{days}-day average"),
+                    ));
+                }
+            }
+            if let Some((sym, other)) = &self.versus {
+                over.push((
+                    versus(&shown, other),
+                    crate::tokens::series(7, cx),
+                    format!("{sym}, from the same start"),
+                ));
+            }
+        }
+        let volumes: Vec<f64> = if self.has("volume") {
+            shown.iter().map(|b| b.volume).collect()
+        } else {
+            Vec::new()
+        };
+        let legend = h_flex()
+            .gap_3()
+            .text_xs()
+            .children(over.iter().map(|(_, c, label)| {
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .w(crate::tokens::SWATCH)
+                            .h(crate::tokens::LINE_BOLD)
+                            .bg(*c),
+                    )
+                    .child(label.clone())
+            }));
+        let painted_over = over.clone();
         // The mouse, snapped to its bar.
         let hovered = self.hover.zip(geo).and_then(|((x, y), g)| {
             (x >= 0.0 && x <= g.w && y >= 0.0 && y <= g.h).then(|| (g.bar_at(x), y))
@@ -671,6 +824,7 @@ impl Render for PriceChart {
                     .on_click(cx.listener(move |c, _, _, cx| c.show_last(sessions, cx)))
             }));
         let style_row = h_flex()
+            .flex_wrap()
             .gap_1()
             .children(STYLES.map(|(key, label)| {
                 Button::new(SharedString::from(format!("style-{key}")))
@@ -686,6 +840,24 @@ impl Render for PriceChart {
                         cx.notify();
                     }))
             }))
+            .child(div().w(crate::tokens::GAP))
+            .children(LAYERS.map(|(key, label)| {
+                Button::new(SharedString::from(format!("layer-{key}")))
+                    .label(label)
+                    .ghost()
+                    .compact()
+                    .selected(self.has(key))
+                    .on_click(cx.listener(move |c, _, _, cx| c.toggle(key, cx)))
+            }))
+            .when_some(self.versus.as_ref(), |r, (sym, _)| {
+                r.child(
+                    Button::new("versus-clear")
+                        .label(format!("Stop comparing {sym}"))
+                        .ghost()
+                        .compact()
+                        .on_click(cx.listener(|c, _, _, cx| c.set_versus(None, cx))),
+                )
+            })
             .child(div().w(crate::tokens::GAP))
             .child(
                 Button::new("draw-line")
@@ -770,6 +942,19 @@ impl Render for PriceChart {
                 let plot = Bounds::from_corners(at(0.0, 0.0), at(g.w, g.h));
                 window.with_content_mask(Some(ContentMask { bounds: plot }), |window| {
                     let slot = g.w / n as f32;
+                    // Volume first, so the prices sit over it.
+                    let most = volumes.iter().copied().fold(0.0, f64::max);
+                    if most > 0.0 {
+                        for (i, v) in volumes.iter().enumerate() {
+                            let x = g.x(i as f64);
+                            let half = (slot * CANDLE_BODY / 2.0).max(0.5);
+                            let top = g.h - (v / most) as f32 * g.h * VOLUME_SHARE;
+                            window.paint_quad(fill(
+                                Bounds::from_corners(at(x - half, top), at(x + half, g.h)),
+                                pal.track,
+                            ));
+                        }
+                    }
                     match style {
                         "line" | "area" => {
                             let pts: Vec<(f32, f32)> = drawn_bars
@@ -837,6 +1022,19 @@ impl Render for PriceChart {
                                     ));
                                 }
                             }
+                        }
+                    }
+                    for (pts, color, _) in &painted_over {
+                        if pts.len() >= 2 {
+                            let f: Vec<(f32, f32)> =
+                                pts.iter().map(|(i, p)| frac(g.x(*i), g.y(*p))).collect();
+                            crate::futures::paint_line(
+                                b,
+                                &f,
+                                crate::tokens::LINE_BOLD,
+                                *color,
+                                window,
+                            );
                         }
                     }
                     // The latest price, across the whole plot.
@@ -974,7 +1172,14 @@ impl Render for PriceChart {
                         |c, cx| c.show_all(cx),
                     )),
             )
-            .child(h_flex().items_center().text_xs().child(style_row))
+            .child(
+                h_flex()
+                    .items_center()
+                    .text_xs()
+                    .flex_wrap()
+                    .child(style_row),
+            )
+            .child(legend)
             // One line each, kept the same height whatever they say, so nothing moves.
             .child(
                 div()
@@ -1108,12 +1313,48 @@ mod tests {
 
     fn bar(date: &str, o: f64, h: f64, l: f64, c: f64) -> Bar {
         Bar {
+            volume: 0.0,
             date: date.into(),
             open: o,
             high: h,
             low: l,
             close: c,
         }
+    }
+
+    /// The averages are the plain mean of the last N closes; "Compare with" starts from the same
+    /// price; the log scale maps equal % moves to equal heights and reads prices back.
+    #[test]
+    fn averages_comparison_and_log_scale() {
+        let all: Vec<Bar> = (0..10)
+            .map(|i| bar(&format!("d{i}"), 1.0, 1.0, 1.0, (i + 1) as f64))
+            .collect();
+        // 3-day average shown from bar 5 to 8: (4+5+6)/3 = 5 at bar 5 ...
+        assert_eq!(
+            average(&all, 3, 5, 8),
+            vec![(0.0, 5.0), (1.0, 6.0), (2.0, 7.0)]
+        );
+        assert!(average(&all, 20, 0, 10).is_empty());
+        let other: std::collections::HashMap<String, f64> =
+            [("d2".to_string(), 50.0), ("d3".to_string(), 100.0)].into();
+        // Starts at d2's close (3), then doubles with the other.
+        assert_eq!(versus(&all, &other), vec![(2.0, 3.0), (3.0, 6.0)]);
+        let g = Geo {
+            w: 100.0,
+            h: 100.0,
+            n: 10,
+            lo: 10.0,
+            hi: 1000.0,
+            log: true,
+        };
+        assert!(
+            (g.y(100.0) - 50.0).abs() < 1e-3,
+            "100 sits halfway between 10 and 1000"
+        );
+        assert!(
+            (g.price_at(g.y(250.0)) - 250.0).abs() < 1e-3,
+            "f32 pixels: well under a paisa"
+        );
     }
 
     #[test]
@@ -1273,6 +1514,17 @@ mod tests {
                 assert_eq!(chart.read(cx).style, Some(key));
                 assert!(window.find("price-chart").visible(), "{key} draws");
             }
+            // Every layer turns on, draws, and turns off again (0.23).
+            for (key, _) in LAYERS {
+                window.click(SharedString::from(format!("layer-{key}")), cx);
+                window.render_frame(cx);
+                assert!(chart.read(cx).has(key), "{key} on");
+                assert!(window.find("price-chart").visible(), "{key} draws");
+            }
+            for (key, _) in LAYERS {
+                window.click(SharedString::from(format!("layer-{key}")), cx);
+                assert!(!chart.read(cx).has(key), "{key} off");
+            }
             window.click("1W", cx);
             window.click("1M", cx);
         })
@@ -1306,6 +1558,7 @@ mod tests {
         cx.update(gpui_kit::init);
         let bars: Vec<Bar> = (0..300)
             .map(|i| Bar {
+                volume: 0.0,
                 date: format!("d{i}"),
                 open: 100.0,
                 high: 101.0,

@@ -283,6 +283,19 @@ pub struct Bar {
     pub high: f64,
     pub low: f64,
     pub close: f64,
+    /// Shares traded (0 where the source has none, as for intraday bars here).
+    #[serde(default)]
+    pub volume: f64,
+}
+
+/// Daily bars of any symbol, for "Compare with…" on the price chart.
+pub async fn bars(symbol: &str, range: &str) -> Result<Vec<Bar>, String> {
+    let v = get(&format!(
+        "/api/v1/bars?symbol={}&range={range}",
+        enc(symbol)
+    ))
+    .await?;
+    serde_json::from_value(v["chart"]["bars"].clone()).map_err(|e| format!("bars: {e}"))
 }
 
 #[derive(Clone)]
