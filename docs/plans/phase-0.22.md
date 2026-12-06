@@ -43,6 +43,25 @@ The owner's review on 6 Dec found several problems:
    - The desk shows how fresh each source is.
 8. **A walk-through of every screen**, with screenshots, and fixes for whatever it finds.
 
+## Result (6 Dec)
+All eight steps shipped (#292–#298) and were checked on production:
+- **Smoke and audit.** The smoke test passes, and `audit_live` matches on all five instruments.
+- **Walk-through.** Every screen was walked in both themes. An Explore row opens its instrument, "← Explore" returns to Explore, and the browser's Back and Forward follow. No page errors.
+- **Measured news lag.**
+  - Google News 7–8 minutes, CNBC-TV18 about 8, Mint 1, NSE 2 (publisher's time to first seen here).
+  - The floor is the feeds' own; our pipeline now adds about a minute.
+- **Found on the way and fixed:**
+  - the built-in reader took "Australian Dollar" for the US dollar;
+  - a jumpy share leaning Buy now was also listed under Sell.
+- **Found and left for the next step (ROADMAP 22c).** Ties with a negative beta, such as IT against banks, turn bad bank news into Buy now for IT.
+
 ## Not doing
 - **A desktop history (Back/Forward) bar.** The Back button covers the desktop app.
 - **Changing Plan's odds from news.** News changes which shares are offered; how much its changes are worth waits for the `news_flips` score.
+- **News faster than the feeds.** Paid wires (Reuters, Bloomberg) need the owner's decision on cost.
+- **A shared daily Gemini budget.** There is headroom without one:
+  - background reading is paced to 240 batches per key per day;
+  - the brief's lead is at most 96 calls a day;
+  - keys rotate at their limit.
+
+  Add a budget if `/health/detail` shows keys running out.

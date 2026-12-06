@@ -72,8 +72,10 @@ Item states (GitHub labels):
 | 19 | [#277](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/277) | 0.20 UI kit: cards, badges, lights, meters, sparklines, tiles | done (#283) | — |
 | 20 | [#278](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/278) | 0.20 Instrument: decision card, tiles, How it moves | done (#283) | — |
 | 21 | [#279](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/279) | 0.20 Today cards by lean; Explore lean, sparkline and cost columns | done (#284) | — |
-| 22 | [#280](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/280) | 0.20 Plan and Compare cards, News lights, Guide, open UI fixes | `agent-ready` | — |
-| 22a | — | 0.21 news, rates and commodity moves change the action ([plan](plans/phase-0.21.md)); the owner's 5 Dec rounds also shipped in #285 and #287 | in review (#288) | — |
+| 22 | [#280](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/280) | 0.20 Plan and Compare cards, News lights, Guide, open UI fixes | done (0.22: #292–#298) | — |
+| 22a | — | 0.21 news, rates and commodity moves change the action ([plan](plans/phase-0.21.md)); the owner's 5 Dec rounds also shipped in #285 and #287 | done (#288–#291) | — |
+| 22b | — | 0.22 bug hunt ([plan](plans/phase-0.22.md)): routing, charts everywhere, Compare, Your mix, Plan with today's leans, a live brief, news without the wait | done (#292–#298) | — |
+| 22c | — | Next: a news tie counts only when the share moves *with* the asset (today a −1.2× bank beta turns IT shares to Buy now on bad bank news: sector rotation, not a channel); check flip counts on production after | `agent-ready` | — |
 | 23 | [#238](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/238) | 0.17 delayed feeds (BSE, CME) labelled as delayed, not live | partly done (#260: Instrument; Explore and Today left) | — |
 | 24 | [#239](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/239) | 0.17 production speed in market hours (smoke test fails on warm analyze) | `agent-ready` | — |
 | 25 | [#240](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/240) | 0.17 Gemini news reader: keep partial replies, smaller batches on timeout, health records success | `agent-ready` | — |
