@@ -674,7 +674,7 @@ impl Render for ExploreView {
                         )
                         .child(div().flex_1().pl_4().child("Why")),
                 );
-                for (k, l) in rows.iter().enumerate() {
+                for l in rows.iter() {
                     let symbol = format!("{}{}", l.symbol, u.suffix);
                     let tick = self.live.get(&symbol);
                     let price = tick.map_or(l.last_close, |t| t.price);
@@ -697,7 +697,8 @@ impl Render for ExploreView {
                     list = list.child(
                         h_flex()
                             .w_full()
-                            .id(SharedString::from(format!("u-{k}")))
+                            // Keyed by symbol: live sorting reorders rows, and a click must open the row pressed.
+                            .id(SharedString::from(format!("u-{symbol}")))
                             .py_1()
                             .border_b_1()
                             .border_color(border)
