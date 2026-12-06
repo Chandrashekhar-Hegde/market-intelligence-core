@@ -425,7 +425,7 @@ pub fn judge(
             words: format!(
                 "{}Today's market news points {way} for {}; {name} usually moves {:.1}× as much as them, beyond the market.",
                 story.map_or(String::new(), |s| format!("\"{}\" ({}). ", s.title, s.publisher)),
-                t.label.to_lowercase(),
+                t.label,
                 t.beta,
             ),
             url: story.map(|s| s.url.clone()),

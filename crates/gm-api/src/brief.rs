@@ -69,6 +69,12 @@ pub fn apply_news(
 /// One line for a share in a list: its name, why (the news first) and the story's link.
 fn entry(i: &Value, line: String) -> Value {
     let l = &i["lean"];
+    // Each line stands on its own beside the name, so it starts like a sentence.
+    let mut c = line.chars();
+    let line: String = c
+        .next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default();
     serde_json::json!({
         "name": name(i),
         "symbol": s(i, "symbol"),
@@ -680,7 +686,7 @@ mod tests {
         let t = template(&f);
         assert_eq!(t[0].title, "Sell or trim (if you own it)");
         assert!(
-            t[0].bullets[0].contains("today's news: \"D cuts outlook\""),
+            t[0].bullets[0].contains("Today's news: \"D cuts outlook\""),
             "{:?}",
             t[0]
         );

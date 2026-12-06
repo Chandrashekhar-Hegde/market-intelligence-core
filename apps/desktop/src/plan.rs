@@ -485,11 +485,17 @@ impl Render for PlanView {
                     .w(crate::tokens::INPUT_S)
                     .child(Input::new(&self.max_loss)),
             )
-            .child(div().child("I want to make ₹"))
+            // A label stays with its box when the row wraps.
             .child(
-                div()
-                    .w(crate::tokens::INPUT_S)
-                    .child(Input::new(&self.goal)),
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(div().child("I want to make ₹"))
+                    .child(
+                        div()
+                            .w(crate::tokens::INPUT_S)
+                            .child(Input::new(&self.goal)),
+                    ),
             )
             .child(
                 div()
