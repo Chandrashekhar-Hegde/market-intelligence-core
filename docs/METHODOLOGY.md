@@ -1314,6 +1314,19 @@ Nothing is stored.
   - In that example Apple is 50% of the money and 72.5% of the risk.
   - On live data (30 Nov), Reliance 50, HDFC Bank 40, GOLDBEES 500 and Apple 10: Apple was 68%
     of the money and 93% of the risk.
+- **Hedge the market part (0.23, #251):** the holdings as one line (`index`) are regressed on
+  NIFTY 50's daily log returns (`risk::exposure`, OLS). The slope β is the minimum-variance
+  hedge ratio, so selling NIFTY futures worth β × value leaves the least swing, and the share of
+  the swing it removes is the regression's R² (Ederington 1979). What is left is the residual
+  volatility, the holdings' own risk. Futures track the index closely but not exactly (basis),
+  lots are fixed sizes, and a hedge gives up the market's gains while it is on; the app says
+  all three, gives no lot count and places no orders. Test: on simulated returns built as
+  1.3 × market + own noise, β comes back within 0.05 of 1.3 and R² near its true 0.82.
+- **What to do with each (0.23):** each holding's lean and when to sell, as everywhere else.
+- **Your mix (0.23):** weights by equal risk (default), equal money or the user's own %
+  (`mix::allocate_to`, same whole-share rounding). The mix's risk is now this same analysis of
+  the shares as bought (historical worst 5% of days and worst fall), replacing the normal-curve
+  1.645σ bad day. Its ₹100 line ("your own index") is shown with NIFTY 50's over the same days.
 
 ## A company's figures (0.16, #86, #87)
 

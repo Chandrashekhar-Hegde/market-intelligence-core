@@ -87,7 +87,24 @@ pub async fn analyze_route(
         .await
         .map_err(|e| ApiError::bad_request(format!("portfolio task failed: {e}")))?
         .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    // Its beta to NIFTY 50 and the futures hedge that cancels the market part (#251).
+    let market = match state.yahoo.chart("^NSEI", "5y").await {
+        Ok(nifty) => {
+            let n: Vec<_> = nifty
+                .bars
+                .iter()
+                .map(|b| (b.date, b.adjusted_close()))
+                .collect();
+            gm_domain::analysis::risk::exposure("^NSEI", &result.index, &n, 252.0)
+                .map(|x| gm_domain::analysis::portfolio::hedge(result.value, &x))
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "portfolio: no NIFTY history for the hedge");
+            None
+        }
+    };
     Ok(Json(serde_json::json!({
+        "hedge": market,
         "portfolio": result,
         "holdings": rows,
         "stored": false,

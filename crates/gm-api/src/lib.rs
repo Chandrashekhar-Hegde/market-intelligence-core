@@ -6630,6 +6630,19 @@ mod tests {
             .sum();
         assert!((shares - 1.0).abs() < 1e-9, "{shares}");
         assert!(p["vol_annual"].as_f64().unwrap() > 0.0);
+        // 0.23 (#251): the correlation grid and the hedge against NIFTY.
+        assert_eq!(p["correlation"].as_array().unwrap().len(), 2);
+        let h = &body["hedge"];
+        let beta = h["beta"].as_f64().unwrap();
+        let value = p["value"].as_f64().unwrap();
+        assert!(
+            (h["notional"].as_f64().unwrap() - beta * value).abs() < 1e-6 * value,
+            "{h}"
+        );
+        assert!(
+            (0.0..=1.0).contains(&h["r_squared"].as_f64().unwrap()),
+            "{h}"
+        );
         assert!(
             p["risk"]["var_es"]
                 .as_array()

@@ -55,6 +55,39 @@ pub struct PortfolioRisk {
     /// Share of joint movement in the first principal component (None for one holding).
     pub first_factor_share: Option<f64>,
     pub covariance_shrinkage: f64,
+    /// Sample correlation of the holdings' daily returns, in holding order (0.23: the heatmap).
+    #[serde(default)]
+    pub correlation: Vec<Vec<f64>>,
+    /// The portfolio as an index from 100 on its first shared day (0.23: its own line, and its
+    /// beta to the market).
+    #[serde(default)]
+    pub index: Vec<(NaiveDate, f64)>,
+}
+
+/// How to cancel the market part of a holding (0.23, #251). Selling index futures worth
+/// `notional` = β × value is the minimum-variance hedge: the hedge ratio that leaves the least
+/// swing is the slope of the holding's returns on the index's, and the share of the swing it
+/// removes is that regression's R² (Ederington 1979, "The Hedging Performance of the New Futures
+/// Markets", J. Finance 34(1), doi:10.1111/j.1540-6261.1979.tb02077.x). What is left is the
+/// holdings' own risk, `own_vol_annual`. Futures track the index closely but not exactly (basis),
+/// and lots are fixed sizes, so a real hedge is the nearest whole number of lots.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hedge {
+    pub benchmark: String,
+    pub beta: f64,
+    pub r_squared: f64,
+    pub notional: f64,
+    pub own_vol_annual: f64,
+}
+
+pub fn hedge(value: f64, exposure: &risk::BenchmarkExposure) -> Hedge {
+    Hedge {
+        benchmark: exposure.symbol.clone(),
+        beta: exposure.beta,
+        r_squared: exposure.r_squared,
+        notional: exposure.beta * value,
+        own_vol_annual: exposure.idiosyncratic_vol_annual,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,13 +181,9 @@ pub fn analyze(
         })
         .collect();
     // The same PCA as Compare: of the sample correlation of daily returns.
-    let first_factor_share = (k >= 2).then(|| {
-        pca(&corr_matrix(&returns))
-            .explained
-            .first()
-            .copied()
-            .unwrap_or(0.0)
-    });
+    let correlation = corr_matrix(&returns);
+    let first_factor_share =
+        (k >= 2).then(|| pca(&correlation).explained.first().copied().unwrap_or(0.0));
     Ok(PortfolioRisk {
         value: total,
         n_common_days: common.len(),
@@ -166,5 +195,43 @@ pub fn analyze(
         contributions,
         first_factor_share,
         covariance_shrinkage: shrinkage,
+        correlation,
+        index,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng as _;
+    use rand_chacha::ChaCha8Rng;
+    use rand_distr::{Distribution, Normal};
+
+    /// A holding built as 1.3 × the market plus its own noise: the hedge recovers β ≈ 1.3, sells
+    /// futures worth 1.3 × its value, and says how much of the swing that removes.
+    #[test]
+    fn the_hedge_recovers_a_known_beta() {
+        let mut rng = ChaCha8Rng::seed_from_u64(7);
+        let (zm, ze) = (
+            Normal::new(0.0, 0.01).unwrap(),
+            Normal::new(0.0, 0.006).unwrap(),
+        );
+        let d0 = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap();
+        let (mut m, mut h) = (100.0f64, 100.0f64);
+        let (mut market, mut holding) = (Vec::new(), Vec::new());
+        for t in 0..1000 {
+            let d = d0 + chrono::Days::new(t);
+            let rm: f64 = zm.sample(&mut rng);
+            m *= rm.exp();
+            h *= (1.3 * rm + ze.sample(&mut rng)).exp();
+            market.push((d, m));
+            holding.push((d, h));
+        }
+        let x = risk::exposure("^NSEI", &holding, &market, 252.0).unwrap();
+        let hd = hedge(1e6, &x);
+        assert!((hd.beta - 1.3).abs() < 0.05, "{hd:?}");
+        assert!((hd.notional - 1.3e6).abs() < 0.05e6, "{hd:?}");
+        // R² = 1.3²·0.01² / (1.3²·0.01² + 0.006²) ≈ 0.82.
+        assert!((0.78..0.86).contains(&hd.r_squared), "{hd:?}");
+    }
 }

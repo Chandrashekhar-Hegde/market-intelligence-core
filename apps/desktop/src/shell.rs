@@ -35,6 +35,7 @@ pub enum Screen {
     Explore,
     Plan,
     Mix,
+    Holdings,
     Compare,
     News,
     Guide,
@@ -45,13 +46,14 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 11] = [
+    pub const ALL: [Screen; 12] = [
         Screen::Today,
         Screen::Markets,
         Screen::Instrument,
         Screen::Explore,
         Screen::Plan,
         Screen::Mix,
+        Screen::Holdings,
         Screen::Compare,
         Screen::News,
         Screen::Guide,
@@ -68,6 +70,7 @@ impl Screen {
             Screen::Explore => "explore",
             Screen::Plan => "plan",
             Screen::Mix => "mix",
+            Screen::Holdings => "holdings",
             Screen::Compare => "compare",
             Screen::News => "news",
             Screen::Guide => "guide",
@@ -84,6 +87,7 @@ impl Screen {
             Screen::Explore => "Explore",
             Screen::Plan => "Plan",
             Screen::Mix => "Your mix",
+            Screen::Holdings => "Holdings",
             Screen::Compare => "Compare",
             Screen::News => "News",
             Screen::Guide => "How it works",
@@ -94,8 +98,10 @@ impl Screen {
 
     fn icon(self) -> gpui_kit::component::Icon {
         match self {
-            // Not among the component's own names: the full icon set has it (served with the rest).
-            Screen::Markets => gpui_kit::assets::IconName::ChartLine.into(),
+            // From the bundled set: the full set's icons load over HTTP and stay blank on the
+            // desktop.
+            Screen::Markets => IconName::Map.into(),
+            Screen::Holdings => IconName::FolderOpen.into(),
             Screen::Today => IconName::LayoutDashboard.into(),
             Screen::Instrument => IconName::Search.into(),
             Screen::Explore => IconName::Globe.into(),
@@ -284,13 +290,15 @@ impl Shell {
         )
         .detach();
 
-        let views: [AnyView; 11] = [
+        let holdings = cx.new(|cx| crate::holdings::HoldingsView::new(window, cx));
+        let views: [AnyView; 12] = [
             today.into(),
             markets.into(),
             instrument.clone().into(),
             explore.into(),
             plan.into(),
             mix.into(),
+            holdings.into(),
             compare.into(),
             news.into(),
             guide.into(),

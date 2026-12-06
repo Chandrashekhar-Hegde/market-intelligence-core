@@ -1,11 +1,13 @@
 //! Your mix: pick holdings (search any, or take a suggestion), say how much, get whole shares
-//! with equal risk from each (`gm_domain::analysis::mix`), each with what to do with it today.
+//! weighted by equal risk, equal money or your own % (`gm_domain::analysis::mix`), each with what
+//! to do with it today; the mix as your own index against NIFTY 50, and its risk from history
+//! (`POST /api/v1/portfolio/analyze`).
 use std::collections::HashMap;
 
 use gm_domain::analysis::lean::Action as LeanAction;
-use gm_domain::analysis::mix::{Allocation, allocate};
+use gm_domain::analysis::mix::{Allocation, allocate_to};
 use gpui_kit::component::{
-    ActiveTheme,
+    ActiveTheme, Selectable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -35,8 +37,43 @@ const START: [&str; 5] = [
     "GOLDBEES.NS",
 ];
 
-/// A bad day: the worst 5% of days, one-sided normal (z = 1.645).
-const BAD_DAY_Z: f64 = 1.645;
+/// The index the mix is set against.
+const BENCH: &str = "^NSEI";
+
+/// How the amount is shared out (0.23).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Weighting {
+    /// Each adds the same swing (the default: no tested method beats it here).
+    EqualRisk,
+    EqualMoney,
+    /// The % the user typed.
+    Own,
+}
+
+/// The user's "RELIANCE.NS 40, INFY 20" against the picks: each pick's weight, 0 when not named.
+/// A symbol matches with or without its exchange suffix.
+pub fn own_weights(text: &str, symbols: &[String]) -> Result<Vec<f64>, String> {
+    let typed = crate::holdings::parse(text).map_err(|e| {
+        e.replace(
+            "a quantity, like RELIANCE.NS 10",
+            "a %, like RELIANCE.NS 40",
+        )
+    })?;
+    let w: Vec<f64> = symbols
+        .iter()
+        .map(|s| {
+            let base = s.split('.').next().unwrap_or(s);
+            typed
+                .iter()
+                .find(|(t, _)| t == s || t == base)
+                .map_or(0.0, |(_, w)| w.max(0.0))
+        })
+        .collect();
+    if w.iter().all(|x| *x == 0.0) {
+        return Err("None of the % you typed names a holding in the mix.".into());
+    }
+    Ok(w)
+}
 
 /// Indices, currency pairs and futures can't be bought as whole shares.
 pub fn not_a_share(symbol: &str) -> bool {
@@ -56,6 +93,10 @@ pub fn mix_line(points: &[Vec<f64>], weights: &[f64]) -> Vec<f64> {
 struct Built {
     alloc: Allocation,
     line: Vec<f64>,
+    /// NIFTY 50's ₹100 line over the same days, when there was room to compare it.
+    bench: Option<Vec<f64>>,
+    /// The mix as bought, from `/portfolio/analyze`: its history's worst days and worst fall.
+    risk: Option<serde_json::Value>,
     /// Left out, with why (no rupee price, no prices at all).
     dropped: Vec<(String, String)>,
 }
@@ -68,13 +109,14 @@ pub struct MixView {
     info: HashMap<String, Result<api::Summary, String>>,
     usd_inr: Option<f64>,
     amount: Entity<InputState>,
+    weighting: Weighting,
+    /// "My own": a % per holding.
+    own: Entity<InputState>,
     search: Entity<InputState>,
     hits: Vec<api::Hit>,
     note: Option<String>,
     result: Option<Result<Built, String>>,
     busy: bool,
-    /// Paste your own holdings for their risk (nothing stored).
-    holdings: Entity<crate::holdings::HoldingsView>,
     _load: Task<()>,
     _info: Vec<Task<()>>,
     _hits_task: Option<Task<()>>,
@@ -86,6 +128,15 @@ impl MixView {
         let amount = cx.new(|cx| InputState::new(window, cx).default_value("100000"));
         cx.subscribe(&amount, |this, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
+                this.build_soon(cx);
+            }
+        })
+        .detach();
+        let own = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Your % each, like RELIANCE.NS 40, INFY.NS 20")
+        });
+        cx.subscribe(&own, |this, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) && this.weighting == Weighting::Own {
                 this.build_soon(cx);
             }
         })
@@ -131,12 +182,13 @@ impl MixView {
             info: HashMap::new(),
             usd_inr: None,
             amount,
+            weighting: Weighting::EqualRisk,
+            own,
             search,
             hits: Vec::new(),
             note: None,
             result: None,
             busy: false,
-            holdings: cx.new(|cx| crate::holdings::HoldingsView::new(window, cx)),
             _load: load,
             _info: Vec::new(),
             _hits_task: None,
@@ -293,35 +345,83 @@ impl MixView {
         self.busy = true;
         let symbols: Vec<String> = priced.iter().map(|(s, _)| s.clone()).collect();
         let prices: HashMap<String, f64> = priced.into_iter().collect();
+        let weighting = self.weighting;
+        let own_text = self.own.read(cx).value().to_string();
         self._build = Some(cx.spawn(async move |this, cx| {
-            let result = api::compare(&symbols, "5y").await.map(|c| {
-                let cmp = c.comparison;
-                // The server leaves out what it couldn't load: size what it compared.
-                for s in &symbols {
-                    if !cmp.symbols.contains(s) {
-                        dropped.push((s.clone(), "no price history".into()));
+            // NIFTY 50 rides along for "your own index against the market" when there is room.
+            let mut asked = symbols.clone();
+            if asked.len() < gm_domain::analysis::multi::MAX_SYMBOLS {
+                asked.push(BENCH.to_string());
+            }
+            let built = match api::compare(&asked, "5y").await {
+                Err(e) => Err(e),
+                Ok(c) => (|| {
+                    let cmp = c.comparison;
+                    // The server leaves out what it couldn't load: size what it compared.
+                    for s in &symbols {
+                        if !cmp.symbols.contains(s) {
+                            dropped.push((s.clone(), "no price history".into()));
+                        }
                     }
-                }
-                let p: Vec<f64> = cmp.symbols.iter().map(|s| prices[s]).collect();
-                let alloc = allocate(&cmp.symbols, &p, &cmp.covariance_annual, budget);
-                let w: Vec<f64> = cmp
-                    .symbols
-                    .iter()
-                    .map(|s| {
-                        alloc
-                            .lines
-                            .iter()
-                            .find(|l| &l.symbol == s)
-                            .map_or(0.0, |l| l.amount / alloc.invested.max(1.0))
+                    let ix: Vec<usize> = (0..cmp.symbols.len())
+                        .filter(|&i| cmp.symbols[i] != BENCH)
+                        .collect();
+                    let syms: Vec<String> = ix.iter().map(|&i| cmp.symbols[i].clone()).collect();
+                    let cov: Vec<Vec<f64>> = ix
+                        .iter()
+                        .map(|&i| ix.iter().map(|&j| cmp.covariance_annual[i][j]).collect())
+                        .collect();
+                    let p: Vec<f64> = syms.iter().map(|s| prices[s]).collect();
+                    let own = match weighting {
+                        Weighting::EqualRisk => None,
+                        Weighting::EqualMoney => Some(vec![1.0; syms.len()]),
+                        Weighting::Own => Some(own_weights(&own_text, &syms)?),
+                    };
+                    if let Some(o) = &own {
+                        for (s, w) in syms.iter().zip(o) {
+                            if *w == 0.0 {
+                                dropped.push((s.clone(), "0% in your weights".into()));
+                            }
+                        }
+                    }
+                    let alloc = allocate_to(&syms, &p, &cov, budget, own.as_deref());
+                    let w: Vec<f64> = syms
+                        .iter()
+                        .map(|s| {
+                            alloc
+                                .lines
+                                .iter()
+                                .find(|l| &l.symbol == s)
+                                .map_or(0.0, |l| l.amount / alloc.invested.max(1.0))
+                        })
+                        .collect();
+                    let points: Vec<Vec<f64>> =
+                        ix.iter().map(|&i| cmp.rebased[i].values.clone()).collect();
+                    let bench = cmp
+                        .symbols
+                        .iter()
+                        .position(|s| s == BENCH)
+                        .map(|i| cmp.rebased[i].values.clone());
+                    Ok(Built {
+                        line: mix_line(&points, &w),
+                        bench,
+                        risk: None,
+                        alloc,
+                        dropped,
                     })
-                    .collect();
-                let points: Vec<Vec<f64>> = cmp.rebased.iter().map(|r| r.values.clone()).collect();
-                Built {
-                    line: mix_line(&points, &w),
-                    alloc,
-                    dropped,
+                })(),
+            };
+            // Its real risk: the mix as bought, through the same analysis as Holdings.
+            let result = match built {
+                Ok(mut b) if !b.alloc.lines.is_empty() => {
+                    let body = serde_json::json!({ "holdings": b.alloc.lines.iter()
+                        .map(|l| serde_json::json!({ "symbol": l.symbol, "quantity": l.shares }))
+                        .collect::<Vec<_>>() });
+                    b.risk = api::post("/api/v1/portfolio/analyze", &body).await.ok();
+                    Ok(b)
                 }
-            });
+                other => other,
+            };
             this.update(cx, |v, cx| {
                 v.result = Some(result);
                 v.busy = false;
@@ -367,7 +467,7 @@ impl Render for MixView {
             .gap_1()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Your mix"))
             .child(div().text_sm().text_color(muted).child(
-                "Pick up to 10 shares or ETFs and the amount. Each is sized so it adds the same amount of swing, allowing for how they move together, and bought in whole shares. Each shows what to do with it today. No tested method shows one will beat another, so the sizing is a sensible default, not a forecast.",
+                "Pick up to 10 shares or ETFs and the amount. By default each is sized so it adds the same amount of swing, allowing for how they move together; or choose equal money, or your own %. Bought in whole shares, and each shows what to do with it today. No tested method shows one will beat another, so equal risk is a sensible default, not a forecast.",
             ));
 
         // The holdings, with a remove button each.
@@ -395,6 +495,47 @@ impl Render for MixView {
             } else {
                 format!("{} picked", self.picked.len())
             }));
+        let weights = h_flex()
+            .gap_1()
+            .items_center()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(muted)
+                    .child("Share the amount by:"),
+            )
+            .children(
+                [
+                    (Weighting::EqualRisk, "Equal risk"),
+                    (Weighting::EqualMoney, "Equal money"),
+                    (Weighting::Own, "My own %"),
+                ]
+                .map(|(w, label)| {
+                    Button::new(SharedString::from(format!("mix-weight-{label}")))
+                        .label(label)
+                        .compact()
+                        .ghost()
+                        .selected(self.weighting == w)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.weighting = w;
+                            // Start "My own" from the mix as it stands.
+                            if w == Weighting::Own
+                                && this.own.read(cx).value().trim().is_empty()
+                                && let Some(Ok(b)) = &this.result
+                            {
+                                let text = b
+                                    .alloc
+                                    .lines
+                                    .iter()
+                                    .map(|l| format!("{} {:.0}", l.symbol, l.weight * 100.0))
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                this.own.update(cx, |s, cx| s.set_value(text, window, cx));
+                            }
+                            this.build_soon(cx);
+                        }))
+                }),
+            );
         let hits = (!self.hits.is_empty()).then(|| {
             crate::ui::card(cx)
                 .w(tokens::INPUT_L)
@@ -496,7 +637,6 @@ impl Render for MixView {
             Some(Ok(b)) => {
                 crate::ready(window, cx, "mix");
                 let a = &b.alloc;
-                let bad_day = BAD_DAY_Z * a.vol_annual / 252f64.sqrt() * a.invested;
                 let grew = b.line.last().copied();
                 let rows = a.lines.iter().enumerate().map(|(i, l)| {
                     let info = self.info.get(&l.symbol).and_then(|r| r.as_ref().ok());
@@ -599,19 +739,38 @@ impl Render for MixView {
                     )))
                     .child(v_flex().children(rows))
                     .child(div().child(format!(
-                        "Together they swing about {:.0}% a year, against {:.0}% for the same money in each alone: {:.0}% less. On a bad day (the worst 5% of days) the mix has typically lost about {}.",
+                        "Together they swing about {:.0}% a year, against {:.0}% for the same money in each alone: {:.0}% less.",
                         a.vol_annual * 100.0,
                         a.vol_alone_avg * 100.0,
                         (1.0 - a.vol_annual / a.vol_alone_avg.max(1e-9)) * 100.0,
-                        fmt::money(bad_day, "INR")
-                    )));
+                    )))
+                    .children(b.risk.as_ref().map(|r| {
+                        // The same history-based lines as Holdings (no normal-curve guess).
+                        v_flex().children(
+                            crate::holdings::summary(r)
+                                .into_iter()
+                                .skip(2)
+                                .map(|l| div().child(l)),
+                        )
+                    }));
                 if let Some(g) = grew {
+                    let vs = b
+                        .bench
+                        .as_ref()
+                        .and_then(|n| n.last())
+                        .map(|n| format!(" NIFTY 50 over the same days: ₹{n:.0}."));
                     out = out.child(
                         crate::ui::card(cx)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-                                "₹100 in this mix five years ago would be about ₹{g:.0} now (prices only, before costs and dividends)."
+                                "Your own index: ₹100 in this mix five years ago would be about ₹{g:.0} now (prices only, before costs and dividends).{}",
+                                vs.unwrap_or_default()
                             )))
                             .child(crate::ui::sparkline(&b.line, true, cx))
+                            .children(b.bench.as_ref().map(|n| {
+                                v_flex()
+                                    .child(div().text_xs().text_color(muted).child("NIFTY 50"))
+                                    .child(crate::ui::sparkline(n, true, cx))
+                            }))
                             .child(div().text_sm().text_color(muted).child(
                                 "The past, held at today's shares of the amount. Not a forecast.",
                             )),
@@ -642,6 +801,16 @@ impl Render for MixView {
             .child(header)
             .child(chips)
             .child(controls)
+            .child(weights)
+            .children((self.weighting == Weighting::Own).then(|| {
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().w(tokens::INPUT_L).child(Input::new(&self.own)))
+                    .child(div().text_sm().text_color(muted).child(
+                        "Your % for each (they needn't add to 100; a holding left out gets none).",
+                    ))
+            }))
             .children(hits)
             .children(
                 self.note
@@ -650,7 +819,9 @@ impl Render for MixView {
             )
             .child(suggestions)
             .child(result)
-            .child(div().mt_6().child(self.holdings.clone()))
+            .child(div().mt_6().text_sm().text_color(cx.theme().muted_foreground).child(
+                "What you already own, with its risk, a hedge and what to do with each: Holdings, in the sidebar.",
+            ))
     }
 }
 
@@ -666,5 +837,20 @@ mod tests {
         assert!(!not_a_share("GOLDBEES.NS") && !not_a_share("AAPL"));
         let line = mix_line(&[vec![100.0, 100.0], vec![120.0, 90.0]], &[0.5, 0.5]);
         assert_eq!(line, vec![100.0, 105.0]);
+        // My own weights change the line.
+        let syms = vec!["RELIANCE.NS".to_string(), "GOLDBEES.NS".to_string()];
+        let w = own_weights("reliance 75, GOLDBEES.NS 25", &syms).unwrap();
+        assert_eq!(w, vec![75.0, 25.0]);
+        let mine = mix_line(&[vec![100.0, 100.0], vec![120.0, 90.0]], &[0.75, 0.25]);
+        assert_ne!(mine, line);
+        assert_eq!(
+            own_weights("INFY 10", &syms).unwrap_err(),
+            "None of the % you typed names a holding in the mix."
+        );
+        assert!(
+            own_weights("RELIANCE", &syms)
+                .unwrap_err()
+                .contains("like RELIANCE.NS 40")
+        );
     }
 }
