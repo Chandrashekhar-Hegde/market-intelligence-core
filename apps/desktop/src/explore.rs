@@ -117,17 +117,21 @@ impl ExploreView {
     /// The listings in the chosen order: by the clicked column, highest first.
     fn sorted<'a>(&self, u: &'a api::Universe) -> Vec<&'a api::Listing> {
         let mut rows: Vec<&api::Listing> = u.items.iter().collect();
-        let key = |l: &api::Listing| match self.sort {
-            Some("sort-1d") => self
-                .live
-                .get(&format!("{}{}", l.symbol, u.suffix))
-                .map_or(l.return_1d, |t| t.change_pct / 100.0),
-            Some("sort-3d") => l.return_3d,
-            Some("sort-1w") => l.return_1w,
-            Some("sort-1m") => l.return_1m,
-            Some("sort-1y") => l.return_1y,
-            Some("sort-vol") => l.vol_annual,
-            _ => 0.0,
+        let key = |l: &api::Listing| {
+            let tick = self.live.get(&format!("{}{}", l.symbol, u.suffix));
+            // The same base as the columns on screen (#247).
+            let live_move = tick
+                .filter(|t| after_file(&t.at, u.as_of.as_deref()))
+                .map_or(0.0, |t| t.change_pct / 100.0);
+            match self.sort {
+                Some("sort-1d") => tick.map_or(l.return_1d, |t| t.change_pct / 100.0),
+                Some("sort-3d") => with_today(l.return_3d, live_move),
+                Some("sort-1w") => with_today(l.return_1w, live_move),
+                Some("sort-1m") => with_today(l.return_1m, live_move),
+                Some("sort-1y") => with_today(l.return_1y, live_move),
+                Some("sort-vol") => l.vol_annual,
+                _ => 0.0,
+            }
         };
         if self.sort.is_some() {
             rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
@@ -496,6 +500,10 @@ impl Render for ExploreView {
                     .filter_map(|l| self.live.get(&format!("{}{}", l.symbol, u.suffix)))
                     .map(|t| t.at.clone())
                     .max();
+                // BSE rows (suffix .BO) and world futures (GC=F) come from delayed feeds.
+                let delay = rows
+                    .first()
+                    .and_then(|l| fmt::feed_delay(&format!("{}{}", l.symbol, u.suffix)));
                 let pal = crate::tokens::palette(cx);
                 let sort_head = |id: &'static str,
                                  label: &'static str,
@@ -578,10 +586,17 @@ impl Render for ExploreView {
                             .text_sm()
                             .text_color(muted)
                             .child(match &newest {
-                                Some(at) => format!(
-                                    "Live prices for the rows shown, every 2 s (last trade {}). The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
-                                    fmt::ist(at)
-                                ),
+                                Some(at) => match delay {
+                                    // A delayed exchange is never called live (#238).
+                                    Some(m) => format!(
+                                        "Prices for the rows shown, every 2 s, about {m} minutes behind the exchange (its feed is delayed; last trade {}). The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
+                                        fmt::ist(at)
+                                    ),
+                                    None => format!(
+                                        "Live prices for the rows shown, every 2 s (last trade {}). The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
+                                        fmt::ist(at)
+                                    ),
+                                },
                                 None => format!(
                                     "Prices are the last close (as of {}); live prices appear while the exchange trades. The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
                                     u.as_of.clone().unwrap_or_default()
@@ -679,6 +694,12 @@ impl Render for ExploreView {
                     let tick = self.live.get(&symbol);
                     let price = tick.map_or(l.last_close, |t| t.price);
                     let today = tick.map_or(l.return_1d, |t| t.change_pct / 100.0);
+                    // The period columns run to the file's last close; while a newer session
+                    // trades, today's live move is added so a row has one base (#247).
+                    let live_move = tick
+                        .filter(|t| after_file(&t.at, u.as_of.as_deref()))
+                        .map_or(0.0, |t| t.change_pct / 100.0);
+                    let to_now = |r: f64| with_today(r, live_move);
                     let name = u.names.get(&l.symbol).cloned();
                     let row_lean = u.leans.get(&l.symbol).cloned().unwrap_or_default();
                     let signed = |x: f64| {
@@ -715,10 +736,10 @@ impl Render for ExploreView {
                             })))
                             .child(div().w(crate::tokens::SPARK_W).text_color(muted).map(|d| if row_lean.spark.len() < 2 { d.child("–") } else { d.child(crate::ui::sparkline(&row_lean.spark, false, cx)) }))
                             .child(signed(today))
-                            .child(signed(l.return_3d))
-                            .child(signed(l.return_1w))
-                            .child(signed(l.return_1m))
-                            .child(signed(l.return_1y))
+                            .child(signed(to_now(l.return_3d)))
+                            .child(signed(to_now(l.return_1w)))
+                            .child(signed(to_now(l.return_1m)))
+                            .child(signed(to_now(l.return_1y)))
                             .child(div().w(crate::tokens::COL_NUM).text_right().child(format!("{:.0}%", l.vol_annual * 100.0)))
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::pct(l.worst_fall_1y)))
                             // Currency pairs and the futures lists have no traded value to show.
@@ -949,5 +970,31 @@ mod tests {
             assert_eq!(view.read(cx).visible_symbols()[0], "S3.NS");
         })
         .unwrap();
+    }
+}
+
+/// A period's return to the file's close, carried on to now by today's live move.
+fn with_today(r: f64, today: f64) -> f64 {
+    (1.0 + r) * (1.0 + today) - 1.0
+}
+
+/// Is a tick from a session after the file's day ("2026-12-04")? ISO dates compare as text.
+fn after_file(tick_at: &str, file_day: Option<&str>) -> bool {
+    file_day.is_some_and(|d| tick_at.get(..10).is_some_and(|t| t > d))
+}
+
+#[cfg(test)]
+mod live_period_tests {
+    use super::*;
+
+    #[test]
+    fn a_live_move_after_the_files_day_is_added_once() {
+        // Down 2.42% over 3 days to yesterday's close, down 1.08% today: −3.47% to now.
+        let r = with_today(-0.0242, -0.0108);
+        assert!((r - (-0.034_74)).abs() < 1e-4, "{r}");
+        assert!(after_file("2026-12-03T09:26:00Z", Some("2026-12-02")));
+        // The file already holds today's close: nothing is added twice.
+        assert!(!after_file("2026-12-03T10:00:00Z", Some("2026-12-03")));
+        assert!(!after_file("2026-12-03T10:00:00Z", None));
     }
 }

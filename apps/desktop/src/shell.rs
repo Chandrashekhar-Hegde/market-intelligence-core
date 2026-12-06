@@ -213,12 +213,17 @@ pub struct Shell {
     current: Screen,
     /// The screen shown before the current one, for Instrument's Back button.
     previous: Screen,
+    /// Middle screens, most recently opened first: past `MAX_TABS` the oldest tab closes.
+    recent: Vec<Screen>,
     /// The web address's #fragment as last read or written (web only).
     #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
     route: String,
     status: api::Status,
     _tick: Task<()>,
 }
+
+/// Tabs in the middle before the oldest closes: four fit beside the news desk at 1,360 px.
+pub const MAX_TABS: usize = 4;
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -319,6 +324,7 @@ impl Shell {
             instrument,
             current: Screen::Today,
             previous: Screen::Markets,
+            recent: vec![Screen::Today],
             route: String::new(),
             status: api::Status::default(),
             _tick: Task::ready(()),
@@ -380,21 +386,12 @@ impl Shell {
             .expect("listed")]
     }
 
-    /// The starting layout: the screens as tabs in the middle, the news desk docked right.
+    /// The starting layout: Today in the middle, the news desk docked right. The sidebar opens
+    /// the rest as tabs.
     pub fn default_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let center = [
-            Screen::Today,
-            Screen::Markets,
-            Screen::Instrument,
-            Screen::Explore,
-            Screen::Plan,
-            Screen::Mix,
-            Screen::Compare,
-        ]
-        .into_iter()
-        .fold(DockLayout::tabs(), |l, s| {
-            l.panel_view(panel_handle(self.panel(s).clone()), cx)
-        });
+        let center =
+            DockLayout::tabs().panel_view(panel_handle(self.panel(Screen::Today).clone()), cx);
+        self.recent = vec![Screen::Today];
         let right =
             DockLayout::tabs().panel_view(panel_handle(self.panel(Screen::News).clone()), cx);
         self.area.update(cx, |a, cx| {
@@ -409,6 +406,42 @@ impl Shell {
             }
         });
         self.current = Screen::Today;
+    }
+
+    /// At most `MAX_TABS` screens in the middle: the dock's tab strip scrolls when it overflows
+    /// and then clips a label ("nstrument", #249). The sidebar is the way around, so the tab used
+    /// longest ago closes; its screen keeps its state and comes back from the sidebar.
+    fn keep_tabs(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        let in_middle = |s: &Screen, this: &Self, cx: &App| {
+            let id = PanelId::from(this.panel(*s).entity_id());
+            this.area
+                .read(cx)
+                .layout(DockPlacement::Center)
+                .is_some_and(|t| t.contains_panel(id))
+        };
+        if !in_middle(&screen, self, cx) {
+            return;
+        }
+        self.recent.retain(|s| *s != screen);
+        self.recent.insert(0, screen);
+        let mut open: Vec<Screen> = Screen::ALL
+            .into_iter()
+            .filter(|s| in_middle(s, self, cx))
+            .collect();
+        // Oldest last: screens never opened from the sidebar count as oldest.
+        let rank = |s: &Screen| {
+            self.recent
+                .iter()
+                .position(|r| r == s)
+                .unwrap_or(usize::MAX)
+        };
+        open.sort_by_key(|s| rank(s));
+        for old in open.into_iter().skip(MAX_TABS) {
+            let panel = self.panel(old).clone();
+            self.area
+                .update(cx, |a, cx| a.remove_panel(panel, window, cx));
+            self.recent.retain(|s| *s != old);
+        }
     }
 
     /// Brings a screen to the front: re-adds it if it was closed, opens its dock if that was
@@ -438,6 +471,7 @@ impl Shell {
             }
             a.select_panel(id, window, cx);
         });
+        self.keep_tabs(screen, window, cx);
         // The sidebar and the address follow the middle only: a side dock opened beside it
         // (the news desk) doesn't change what is "current".
         let middle = self
@@ -1004,6 +1038,64 @@ mod tests {
         cx.run_until_parked();
         cx.update(|cx| assert_eq!(shell.read(cx).current, Screen::Explore));
         settings::forget();
+    }
+
+    /// Seven screens opened from the sidebar leave four tabs, so no label is ever clipped (#249).
+    #[gpui_kit::test]
+    async fn the_middle_keeps_at_most_four_tabs_the_newest(cx: &mut TestAppContext) {
+        settings::forget();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            settings::init(cx);
+        });
+        let (window, shell) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1360.), px(900.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| Shell::new(window, cx))
+            })
+            .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| {
+            shell.update(cx, |s, cx| {
+                for screen in [
+                    Screen::Markets,
+                    Screen::Explore,
+                    Screen::Plan,
+                    Screen::Mix,
+                    Screen::Compare,
+                    Screen::Settings,
+                ] {
+                    s.open(screen, window, cx);
+                }
+                let middle: Vec<Screen> = Screen::ALL
+                    .into_iter()
+                    .filter(|sc| {
+                        let id = PanelId::from(s.panel(*sc).entity_id());
+                        s.area
+                            .read(cx)
+                            .layout(DockPlacement::Center)
+                            .is_some_and(|t| t.contains_panel(id))
+                    })
+                    .collect();
+                assert_eq!(
+                    middle,
+                    [Screen::Plan, Screen::Mix, Screen::Compare, Screen::Settings],
+                    "the four opened last"
+                );
+                assert_eq!(s.current, Screen::Settings);
+                // A closed screen comes back from the sidebar.
+                s.open(Screen::Today, window, cx);
+                assert_eq!(s.current, Screen::Today);
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
     }
 
     #[gpui_kit::test]

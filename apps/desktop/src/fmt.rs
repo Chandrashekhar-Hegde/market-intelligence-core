@@ -127,3 +127,26 @@ mod tests {
         assert_eq!(pct(-0.0123), "−1.23%");
     }
 }
+
+/// How late an exchange's prices reach us, in minutes (measured 25 Nov 2026, AGENTS.md):
+/// BSE about 15, CME futures about 10. Everything else streams within seconds (#238).
+pub fn feed_delay(symbol: &str) -> Option<u32> {
+    if symbol.ends_with(".BO") {
+        Some(15)
+    } else if symbol.ends_with("=F") {
+        Some(10)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod delay_tests {
+    #[test]
+    fn bse_and_futures_are_late_and_nse_is_not() {
+        assert_eq!(super::feed_delay("RELIANCE.BO"), Some(15));
+        assert_eq!(super::feed_delay("GC=F"), Some(10));
+        assert_eq!(super::feed_delay("RELIANCE.NS"), None);
+        assert_eq!(super::feed_delay("BTC-USD"), None);
+    }
+}
