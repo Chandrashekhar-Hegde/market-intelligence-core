@@ -710,6 +710,9 @@ pub async fn funds(use_for: &str, q: &str) -> Result<Funds, String> {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct PlanAnswer {
+    /// Each share's lean today with news applied (0.22), by NSE symbol.
+    #[serde(default)]
+    pub leans: std::collections::HashMap<String, PlanLean>,
     pub plan: gm_domain::analysis::planner::Plan,
     pub method: String,
     /// How the planner's pick did when replayed on past dates (#163), in one line.
@@ -729,6 +732,19 @@ pub struct PlanAnswer {
 }
 
 /// The time-bound planner for an amount, a period in trading days and a loss limit.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlanLean {
+    pub action: Option<gm_domain::analysis::lean::Action>,
+    #[serde(default)]
+    pub news_driven: bool,
+    #[serde(default)]
+    pub driver: Option<gm_domain::analysis::lean::Driver>,
+    #[serde(default)]
+    pub headline: Option<String>,
+    #[serde(default)]
+    pub spark: Vec<f64>,
+}
+
 pub async fn plan(
     amount: f64,
     days: usize,

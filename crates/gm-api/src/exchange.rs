@@ -921,6 +921,22 @@ pub(crate) fn closes_of(pts: &[Point]) -> Vec<f64> {
     closes
 }
 
+/// A listing's lean today with news applied (0.22): what Plan offers and shows.
+pub(crate) fn lean_now(
+    pts: &[Point],
+    news: Option<&crate::news_move::NewsLean>,
+) -> serde_json::Value {
+    let closes = closes_of(pts);
+    let l = gm_domain::analysis::lean::lean(&closes, None, None);
+    serde_json::json!({
+        "action": news.map(|n| n.action).or(l.as_ref().map(|l| l.action)),
+        "news_driven": news.is_some(),
+        "driver": news.and_then(|n| n.driver.as_ref()),
+        "headline": l.as_ref().map(|l| l.headline.as_str()),
+        "spark": &closes[closes.len().saturating_sub(crate::lean::SPARK_DAYS)..],
+    })
+}
+
 /// Per listed item (0.20, #276): its lean, a sparkline and how far a ₹10 lakh order moves its
 /// price, from the store's own closes (chained from NSE's split-adjusted returns).
 fn leans_of<'a>(

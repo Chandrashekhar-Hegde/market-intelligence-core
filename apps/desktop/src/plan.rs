@@ -15,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
     TestSupportExt as _, Window, div,
 };
@@ -79,9 +79,8 @@ impl PlanView {
             busy: false,
             _task: None,
         };
-        if std::env::var("GM_DESKTOP_SCREEN").as_deref() == Ok("plan") {
-            v.run(cx);
-        }
+        // Filled on open with the saved amount and period, not blank until "Plan it".
+        v.run(cx);
         v
     }
 
@@ -305,7 +304,7 @@ impl Render for PlanView {
             .w_full()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Plan"))
             .child(div().w_full().text_sm().text_color(muted).child(
-                "Say how much, for how long, the most you can stand to lose and, if you like, how much you want to make. Each choice is played out 10,000 times on real days from the past two years, all holdings on the same days so they move together as they did, in whole units, after every charge. Nothing here forecasts direction: every holding gets the market's long-run growth.",
+                "Say how much, for how long, the most you can stand to lose and, if you like, how much you want to make. Each choice is played out 10,000 times on real days from the past two years, all holdings on the same days so they move together as they did, in whole units, after every charge. Today's leans and news decide which shares are offered (a momentum share must lean Buy now) and are shown beside each; the odds give every holding the market's long-run growth, because nothing tested shows one share beats another.",
             ));
         let periods = h_flex()
             .gap_1()
@@ -394,6 +393,7 @@ impl Render for PlanView {
                         &a.plan, selected, muted, border, good, bad, &a.method, cx,
                     ))
                     .child(chosen_view(&a.plan.options[selected], &a, muted, pal))
+                    .child(leans_view(&a.plan.options[selected], &a, cx))
                     .children(
                         a.choices_why
                             .as_ref()
@@ -414,6 +414,73 @@ impl Render for PlanView {
             .child(controls)
             .child(body)
     }
+}
+
+/// Each share in the chosen option with what it leans today and the news behind it (0.22).
+fn leans_view(o: &Outcome, a: &api::PlanAnswer, cx: &App) -> impl IntoElement {
+    use gm_domain::analysis::lean::Action;
+    let muted = cx.theme().muted_foreground;
+    let rows: Vec<_> = o
+        .bought
+        .iter()
+        .filter_map(|b| Some((b, a.leans.get(&b.symbol)?)))
+        .collect();
+    v_flex()
+        .mt_4()
+        .gap_2()
+        .when(!rows.is_empty(), |d| {
+            d.child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .child("What each leans today"),
+            )
+        })
+        .children(rows.into_iter().enumerate().map(|(i, (b, l))| {
+            let action = l.action.unwrap_or(Action::Wait);
+            v_flex()
+                .gap_1()
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .items_center()
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_WIDE)
+                                .truncate()
+                                .child(b.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_ACTION)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(crate::tokens::ink(
+                                    crate::tokens::lean_color(action, cx),
+                                    cx,
+                                ))
+                                .child(format!(
+                                    "{}{}",
+                                    crate::ui::lean_label(action, false),
+                                    if action == Action::Avoid {
+                                        " · think again"
+                                    } else {
+                                        ""
+                                    }
+                                )),
+                        )
+                        .child(crate::ui::sparkline(&l.spark, false, cx)),
+                )
+                .children(
+                    l.headline
+                        .clone()
+                        .filter(|_| !l.news_driven)
+                        .map(|h| div().text_sm().text_color(muted).child(h)),
+                )
+                .children(
+                    l.driver
+                        .as_ref()
+                        .map(|d| crate::ui::news_reason(("plan-news", i), d, l.news_driven, cx)),
+                )
+        }))
 }
 
 /// "2026-12-07" as "Mon 7 Dec 2026".
@@ -659,7 +726,14 @@ mod tests {
             })
             .expect("window")
         });
+        let lean: api::PlanLean = serde_json::from_value(serde_json::json!({
+            "action": "avoid", "news_driven": true,
+            "driver": {"words": "\"Index falls\" (Mint)", "url": "https://example.com/a"},
+            "spark": [1.0, 2.0, 1.5],
+        }))
+        .unwrap();
         let answer = api::PlanAnswer {
+            leans: [(etf().symbol, lean)].into_iter().collect(),
             plan: Plan {
                 amount: 100_000.0,
                 days: 21,
