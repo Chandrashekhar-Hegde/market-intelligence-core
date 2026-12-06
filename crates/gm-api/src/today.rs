@@ -368,15 +368,39 @@ async fn cached_entry(
         return value.clone();
     }
     match entry(state, symbol, group, news).await {
-        Ok(value) => {
+        Ok(mut value) => {
+            // Each answer carries when it was worked out, so a kept one can say so (#241).
+            value["analysed_at"] = serde_json::json!(chrono::Utc::now());
             state.today.lock().expect("today lock").insert(
                 symbol.to_string(),
                 (std::time::SystemTime::now(), value.clone()),
             );
             value
         }
-        Err(error) => serde_json::json!({ "symbol": symbol, "group": group, "error": error }),
+        // A failed refresh keeps the last answer, which carries its own `as_of` (#241).
+        Err(error) => state
+            .today
+            .lock()
+            .expect("today lock")
+            .get(symbol)
+            .map_or_else(
+                || serde_json::json!({ "symbol": symbol, "group": group, "error": error }),
+                |(_, old)| {
+                    tracing::warn!(symbol, %error, "today refresh failed; keeping the last answer");
+                    old.clone()
+                },
+            ),
     }
+}
+
+/// Drops answers for instruments no longer on the list: nothing refreshes them, so they only
+/// made the health page report a days-old "oldest analysis" (#241).
+fn prune(
+    cache: &mut HashMap<String, (std::time::SystemTime, serde_json::Value)>,
+    list: &[(String, String)],
+) {
+    let keep: std::collections::HashSet<&str> = list.iter().map(|(s, _)| s.as_str()).collect();
+    cache.retain(|s, (at, _)| keep.contains(s.as_str()) || age(*at) < TTL);
 }
 
 /// Entries for `list`, recomputing those older than `max_age`. When none needs recomputing the
@@ -455,7 +479,9 @@ pub fn spawn_warmer(state: AppState) {
         let mut brief_started = false;
         loop {
             let started = Instant::now();
-            let items = scan(&state, universe(), TTL).await;
+            let list = universe();
+            let items = scan(&state, list.clone(), TTL).await;
+            prune(&mut state.today.lock().expect("today lock"), &list);
             save_snapshot(&state);
             let failed = items.iter().filter(|i| i.get("error").is_some()).count();
             tracing::info!(
@@ -504,4 +530,26 @@ pub async fn today(
         "items": items,
         "notice": "Research signals from past data, for a private beta. Not SEBI-registered investment advice: the app advises, you decide.",
     })))
+}
+
+#[cfg(test)]
+mod prune_tests {
+    use super::*;
+
+    #[test]
+    fn answers_for_instruments_off_the_list_are_dropped_once_old() {
+        let now = std::time::SystemTime::now();
+        let old = now - Duration::from_secs(8 * 86_400);
+        let mut cache = HashMap::from([
+            ("^NSEI".to_string(), (old, serde_json::json!({}))),
+            ("GONE.NS".to_string(), (old, serde_json::json!({}))),
+            ("JUST.NS".to_string(), (now, serde_json::json!({}))),
+        ]);
+        prune(&mut cache, &[("^NSEI".to_string(), "India".to_string())]);
+        let mut kept: Vec<_> = cache.keys().cloned().collect();
+        kept.sort();
+        // On the list: kept however old (a failed refresh keeps its dated answer).
+        // Off the list: kept only while fresh (someone just asked for it).
+        assert_eq!(kept, ["JUST.NS", "^NSEI"]);
+    }
 }

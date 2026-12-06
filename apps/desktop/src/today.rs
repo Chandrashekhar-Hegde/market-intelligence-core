@@ -472,6 +472,13 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
         })
         .or(item.headline.clone())
         .unwrap_or_default();
+    // An answer kept from a failed refresh says how old it is (#241).
+    let line = match item.analysed_at {
+        Some(at) if fmt::now() - at > chrono::Duration::days(1) => {
+            format!("As of {}: {line}", at.format("%-d %b"))
+        }
+        _ => line,
+    };
     // What buying on days like today did, held a month.
     let record = item
         .lean

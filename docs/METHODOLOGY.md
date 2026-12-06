@@ -473,6 +473,9 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
   - *As it happened:* every overlapping past window, with how many separate periods there are.
     NIFTY's "88%" 3-year windows rest on only 3 separate periods; resampled, it's
     about 65–70%.
+  - With fewer than 3 separate 3-year periods (`plain::MIN_PERIODS`), the 3+ year answer is
+    "Too little history to tell", and the brief leaves it out of "Invest in" (#246). With 2
+    periods, both beating an FD happens 25% of the time by chance alone.
 - **Growth for single stocks is their market's.** Fitted on the NIFTY 50, 2016–2026: the
   spread of the stocks' 10-year average returns (8% a year) is smaller than sampling noise alone
   (10% a year), so the data can't tell their true growth apart (method-of-moments τ̂ = 0). The
@@ -921,6 +924,14 @@ robust z-scores (median and 1.4826 × MAD), so one wild day can't hide the next:
 | Low delivery | a volume spike with delivery under half its usual share | unusual; **manipulation risk** in a thin share |
 | Band hit | closed at its high (low) with a move on a 2/5/10/20% price band | unusual; **manipulation risk** in a thin share |
 | Thin spike | median traded value under ₹1 crore and a volume spike or jump | **manipulation risk** |
+
+**ETFs are never called a pump (#245).**
+- An ETF's volume jumps when market makers create or redeem units, or a fund rebalances.
+- Arbitrage keeps its price tied to the index.
+- So ETFs get the unusual-activity flags only: no thin spike, no low delivery, and no manipulation risk.
+- They are also left out of the study.
+
+**Facts name their day.** Facts are worded with the file's date ("Traded ₹67 cr on 2 Dec"), never "today": they are read during the next session too (#244).
 
 The manipulation-risk patterns are the ones SEBI's orders describe in operator cases in thin
 shares: heavy volume that is barely delivered, prices pinned at the band, and sudden activity in

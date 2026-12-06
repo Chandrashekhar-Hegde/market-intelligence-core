@@ -84,8 +84,11 @@ endpoints). Responses are cached in-process for 60 s (`5d`/`1mo`) or 15 min.
 - `GET /api/v1/stream?symbols=A,B` is a Server-Sent Events stream of `tick` events
   `{symbol, price, change, change_pct, day_high, day_low, day_volume, currency, exchange,
   tick_time, source}` from Yahoo's live streamer. It takes 1–20 symbols. The last known
-  tick per symbol is sent first, and keep-alive comments are sent while idle. NSE
-  coverage is still being measured; see `docs/STATUS.md`.
+  tick per symbol is sent first, and keep-alive comments are sent while idle.
+  - NSE ticks carry no day high, low or currency. Those come from today's minute bars and are
+    widened by each tick (#252).
+  - The server reconnects upstream after 60 s without any frame (#286); `/health/detail`'s
+    "Live prices" row is the time the last real tick arrived.
 
 Symbols use Yahoo suffixes: `RELIANCE.NS`, `RELIANCE.BO`, `^NSEI`, `^BSESN`, `INR=X` (FX), `GC=F` (futures).
 Invalid input returns `400`, an unknown symbol `404`, and an upstream failure `503`.
@@ -358,7 +361,9 @@ common days returns `400`. An unknown symbol returns `404`, and the message name
 When `GM_ACCESS_TOKEN` is set, every route except `GET /health`, `POST /access`
 and the signed Razorpay webhook requires the token. Send it as
 `Authorization: Bearer <token>` or as the `gm_access` cookie. Browsers without the
-token get a `401` login form, which posts to `/access`. A correct token sets an
+token get a `401` login form, which posts to `/access`. Calls under `/api/` get a `401` with
+JSON instead, `{"error": "An access token is required."}` or `"That access token was refused."`,
+so programs can read it (#250). A correct token sets an
 `HttpOnly; Secure; SameSite=Lax` cookie that lasts 30 days.
 
 CORS is off unless `GM_CORS_ORIGINS` lists origins. It defaults to the local Vite dev

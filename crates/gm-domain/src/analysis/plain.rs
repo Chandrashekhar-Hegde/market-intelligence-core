@@ -219,6 +219,10 @@ pub const SHORT_TERM_EVIDENCE: &str = "No tested rule beat trading costs here, f
 
 /// Above this share of the usual amount, "trim" would be a rounding error: say "keep".
 pub const KEEP_ABOVE: f64 = 0.95;
+/// Fewer separate 3-year periods than this and the 3+ year answer says "too little history"
+/// (#246): with 2, both beating an FD happens 1 time in 4 by chance (p = 0.25); with 3, 1 in 8.
+/// Three is the least that can say anything at all, and it keeps NIFTY's 10 years (3 periods).
+pub const MIN_PERIODS: usize = 3;
 /// The owner's bar for a firm long-term statement, and the softer SIP tier (27 Nov 2026).
 const FIRM: f64 = 0.8;
 const LEAN: f64 = 0.6;
@@ -261,6 +265,22 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
                 ),
             },
         ),
+        (Kind::Other, Some(_)) if three.is_some_and(|t| t.n_independent < MIN_PERIODS) => {
+            let n = three.map_or(0, |t| t.n_independent);
+            (
+                Action::Watch,
+                Answer {
+                    question: "Buying for 3+ years".into(),
+                    verdict: "Too little history to tell".into(),
+                    why: format!(
+                        "Only {n} separate 3-year {} actually happened. Even if {} beat an FD, a coin toss would do that {}% of the time, so it proves nothing yet.",
+                        if n == 1 { "period" } else { "periods" },
+                        if n == 1 { "it" } else { "both" },
+                        if n == 1 { 50 } else { 25 },
+                    ),
+                },
+            )
+        }
         (Kind::Other, Some(p)) => {
             let (action, verdict) = if p >= FIRM {
                 (Action::Buy, "Buy and hold for 3+ years")
@@ -796,6 +816,31 @@ mod tests {
             long_run_drift_from: None,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn one_or_two_separate_periods_are_too_little_history_for_a_3_year_answer() {
+        let mut r = report(1.0);
+        let verdict = |r: &mut AnalysisReport, n: usize| {
+            let three = r
+                .long_run
+                .as_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|l| l.years == 3)
+                .unwrap();
+            three.n_independent = n;
+            plain(r, None, 0.07, Kind::Other).answers[0].clone()
+        };
+        assert_ne!(
+            verdict(&mut r, MIN_PERIODS).verdict,
+            "Too little history to tell"
+        );
+        for n in [1, 2] {
+            let a = verdict(&mut r, n);
+            assert_eq!(a.verdict, "Too little history to tell", "{n}");
+            assert!(a.why.contains('%'), "{}", a.why);
+        }
     }
 
     #[test]

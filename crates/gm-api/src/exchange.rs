@@ -486,11 +486,15 @@ pub fn compute_warnings(state: &AppState) {
         )
     };
     let last = n_days.saturating_sub(1) as u32;
+    let day = as_of.map_or_else(
+        || "on the last day".to_string(),
+        |d| d.format("on %-d %b").to_string(),
+    );
     let mut listings: Vec<Warned> = days
         .iter()
         .filter(|(_, d)| d.last().is_some_and(|x| x.t == last))
         .filter_map(|(sym, d)| {
-            let flags = detect(d);
+            let flags = detect(d, gm_domain::analysis::screen::is_etf(sym), &day);
             let risk = if flags.iter().any(|f| f.risk == Risk::Manipulation) {
                 Risk::Manipulation
             } else {
@@ -510,7 +514,12 @@ pub fn compute_warnings(state: &AppState) {
             .cmp(&(a.risk == Risk::Manipulation))
             .then(b.value.total_cmp(&a.value))
     });
-    let all: Vec<Vec<gm_domain::analysis::warnings::Day>> = days.into_values().collect();
+    // ETFs are left out of the study too: their volume follows creations and redemptions.
+    let all: Vec<Vec<gm_domain::analysis::warnings::Day>> = days
+        .into_iter()
+        .filter(|(sym, _)| !gm_domain::analysis::screen::is_etf(sym))
+        .map(|(_, d)| d)
+        .collect();
     let rows = study(&all, split);
     tracing::info!(flagged = listings.len(), "warnings computed");
     *state.warnings.write().expect("warnings lock") = Some(WarningsReport {

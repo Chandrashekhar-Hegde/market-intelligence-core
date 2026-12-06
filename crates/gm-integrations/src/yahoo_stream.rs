@@ -27,6 +27,11 @@ pub const MAX_SYMBOLS: usize = 20;
 /// yfinance re-sends the subscription on this cadence or Yahoo stops pushing.
 const RENEW_EVERY: Duration = Duration::from_secs(15);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+/// A socket can stay open and go quiet without an error (#286: production got no ticks for a
+/// day while the connection looked healthy). With no frame of any kind for this long, reconnect.
+/// Yahoo pushes BTC and FX every few seconds and answers each 15 s renewal, so a minute of
+/// silence is a dead socket; when every wanted market is shut, a reconnect a minute is harmless.
+pub const SILENT: Duration = Duration::from_secs(60);
 
 /// Wire message, field numbers from Yahoo's `PricingData` proto. Unlisted fields are skipped.
 #[derive(Clone, PartialEq, prost::Message)]
@@ -116,8 +121,11 @@ struct Hub {
     /// Symbol -> number of live subscriptions wanting it.
     wanted: Mutex<HashMap<String, usize>>,
     last: Mutex<HashMap<String, Tick>>,
+    /// When the last real tick arrived here (not its trade time, not a ping).
+    received: Mutex<Option<DateTime<Utc>>>,
     changed: Notify,
     started: std::sync::Once,
+    silent: Duration,
 }
 
 /// Cheap to clone; the upstream task starts on the first subscription.
@@ -157,14 +165,21 @@ impl Drop for Subscription {
 
 impl YahooStream {
     pub fn new(url: impl Into<String>) -> Self {
+        Self::with_silence(url, SILENT)
+    }
+
+    /// As `new`, reconnecting after `silent` without a frame (tests use a short one).
+    pub fn with_silence(url: impl Into<String>, silent: Duration) -> Self {
         Self {
             hub: Arc::new(Hub {
                 url: url.into(),
                 ticks: broadcast::channel(1024).0,
                 wanted: Mutex::default(),
                 last: Mutex::default(),
+                received: Mutex::default(),
                 changed: Notify::new(),
                 started: std::sync::Once::new(),
+                silent,
             }),
         }
     }
@@ -190,10 +205,9 @@ impl YahooStream {
         }
     }
 
-    /// When the newest tick of any symbol was traded: is the stream delivering at all?
+    /// When the last real tick arrived: is the stream delivering at all?
     pub fn newest(&self) -> Option<DateTime<Utc>> {
-        let last = self.hub.last.lock().expect("last lock");
-        last.values().map(|t| t.tick_time).max()
+        *self.hub.received.lock().expect("received lock")
     }
 
     /// Most recent tick seen for `symbol`, so a new client doesn't wait for the next trade.
@@ -257,13 +271,27 @@ async fn session(hub: &Hub) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let mut renew = tokio::time::interval(RENEW_EVERY);
     renew.tick().await; // first tick fires immediately; we just subscribed
+    let mut heard = tokio::time::Instant::now();
+    let mut first_tick = false;
+    tracing::info!(
+        symbols = current.len(),
+        "yahoo stream: connected and subscribed"
+    );
 
     loop {
         tokio::select! {
-            frame = ws.next() => match frame {
+            () = tokio::time::sleep_until(heard + hub.silent) => {
+                return Err(format!("upstream silent for {:?}", hub.silent));
+            }
+            frame = ws.next() => { heard = tokio::time::Instant::now(); match frame {
                 Some(Ok(Message::Text(text))) => match decode_tick(&text) {
                     // Ticks for symbols nobody wants any more (in-flight after unsubscribe) are dropped.
                     Ok(tick) if current.contains(&tick.symbol) => {
+                        if !first_tick {
+                            first_tick = true;
+                            tracing::info!(symbols = current.len(), "yahoo stream: first tick");
+                        }
+                        *hub.received.lock().expect("received lock") = Some(Utc::now());
                         hub.last.lock().expect("last lock").insert(tick.symbol.clone(), tick.clone());
                         let _ = hub.ticks.send(tick); // Err only means no receivers right now.
                     }
@@ -276,7 +304,7 @@ async fn session(hub: &Hub) -> Result<(), String> {
                 Some(Ok(Message::Close(_))) | None => return Err("upstream closed".to_string()),
                 Some(Ok(_)) => {}
                 Some(Err(error)) => return Err(error.to_string()),
-            },
+            }},
             () = hub.changed.notified() => {
                 let next = wanted_set(hub);
                 if next.is_empty() {
@@ -343,6 +371,38 @@ mod tests {
             .unwrap()
             .to_string();
         assert_eq!(decode_tick(&message).unwrap(), decode_tick(line).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_silent_socket_is_dropped_and_the_stream_reconnects() {
+        // #286: the first connection accepts the subscription and then says nothing, forever.
+        // The second sends ticks. The client must give up on the first and reach the second.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut first = true;
+            while let Ok((tcp, _)) = listener.accept().await {
+                let silent = std::mem::replace(&mut first, false);
+                tokio::spawn(async move {
+                    let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                    if silent {
+                        while ws.next().await.is_some() {}
+                        return;
+                    }
+                    for frame in FRAMES.lines() {
+                        ws.send(Message::text(frame)).await.unwrap();
+                    }
+                    while ws.next().await.is_some() {}
+                });
+            }
+        });
+        let stream = YahooStream::with_silence(format!("ws://{addr}"), Duration::from_millis(500));
+        let mut sub = stream.subscribe(BTreeSet::from(["ETH-USD".to_string()]));
+        let tick = tokio::time::timeout(Duration::from_secs(10), sub.ticks.recv())
+            .await
+            .expect("no tick after the silent socket")
+            .unwrap();
+        assert_eq!(tick.symbol, "ETH-USD");
     }
 
     #[tokio::test]
