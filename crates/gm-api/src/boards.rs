@@ -124,6 +124,9 @@ pub struct Board {
     /// Members Yahoo didn't answer for this time.
     pub failed: Vec<String>,
     pub items: Vec<Screened>,
+    /// Each member's last month of adjusted closes, for Explore's sparklines.
+    #[serde(default)]
+    pub sparks: HashMap<String, Vec<f64>>,
 }
 
 pub type Shared = std::sync::Arc<std::sync::RwLock<HashMap<String, Board>>>;
@@ -161,8 +164,9 @@ pub fn spawn(state: AppState) {
                     .read()
                     .expect("markets lock")
                     .get(code)
-                    // A board saved before rows carried their lean (0.20) is rebuilt at once.
-                    .filter(|b| b.items.iter().any(|s| s.lean.is_some()))
+                    // A board saved before rows carried their lean (0.20) or sparkline (0.22) is
+                    // rebuilt at once.
+                    .filter(|b| b.items.iter().any(|s| s.lean.is_some()) && !b.sparks.is_empty())
                     .and_then(|b| b.refreshed)
                     .is_some_and(|t| Utc::now() - t < STALE);
                 if !fresh {
@@ -180,7 +184,15 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
     // Each chart is screened as it arrives and dropped, so a market's five-year histories are
     // never all in memory at once. The rupee rate is fetched once the currency is known.
     for (symbol, name) in members {
-        match state.yahoo.chart_uncached(symbol, RANGE).await {
+        let chart = state.yahoo.chart_uncached(symbol, RANGE).await;
+        if let Ok(c) = &chart
+            && c.bars.len() > 1
+        {
+            board
+                .sparks
+                .insert(symbol.to_string(), crate::lean::spark(&c.bars));
+        }
+        match chart {
             Ok(c) if c.bars.len() > 1 && is_curated(code) => {
                 // The list's own name ("USD/INR", "Gold"), not Yahoo's ("GOLD DEC 26").
                 board.names.insert(symbol.to_string(), name.to_string());

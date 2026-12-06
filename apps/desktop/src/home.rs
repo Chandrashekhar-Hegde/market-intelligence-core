@@ -26,6 +26,8 @@ const HEADLINES: usize = 5;
 
 pub struct HomeView {
     quotes: Vec<Option<Result<api::Quote, String>>>,
+    /// Each card's last month, refreshed with the movers (every minute).
+    sparks: Vec<Vec<f64>>,
     market: Option<Result<api::Movers, String>>,
     warnings: Option<Result<api::Warnings, String>>,
     desk: Option<Result<api::Desk, String>>,
@@ -43,6 +45,7 @@ impl HomeView {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let mut v = Self {
             quotes: vec![None; CARDS.len()],
+            sparks: vec![Vec::new(); CARDS.len()],
             market: None,
             warnings: None,
             desk: None,
@@ -64,6 +67,17 @@ impl HomeView {
                     for (slot, q) in v.quotes.iter_mut().zip(quotes) {
                         if q.is_ok() || slot.is_none() {
                             *slot = Some(q);
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+                let sparks =
+                    futures::future::join_all(CARDS.iter().map(|(s, _)| api::spark(s))).await;
+                this.update(cx, |v, cx| {
+                    for (slot, s) in v.sparks.iter_mut().zip(sparks) {
+                        if let Ok(s) = s {
+                            *slot = s;
                         }
                     }
                     cx.notify();
@@ -156,13 +170,9 @@ impl Render for HomeView {
                             Some(Err(_)) => ("—".into(), None),
                             None => ("…".into(), None),
                         };
-                        v_flex()
+                        crate::ui::card(cx)
                             .id(("card", ix))
                             .w(tokens::COL_NAME)
-                            .p_3()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(border)
                             .cursor_pointer()
                             .hover(|s| s.bg(hover))
                             .on_click(open(symbol.to_string(), cx))
@@ -179,6 +189,7 @@ impl Render for HomeView {
                                     .text_color(if up { pal.up } else { pal.down })
                                     .child(c)
                             }))
+                            .child(crate::ui::sparkline(&self.sparks[ix], false, cx))
                     },
                 ));
 
