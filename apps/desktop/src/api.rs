@@ -935,6 +935,9 @@ pub struct Summary {
     pub name: String,
     pub lean: Option<LeanAnswer>,
     pub spark: Vec<f64>,
+    /// The last price and its currency (Your mix converts it to rupees).
+    pub price: Option<f64>,
+    pub currency: String,
 }
 
 pub async fn summary(symbol: &str) -> Result<Summary, String> {
@@ -943,6 +946,8 @@ pub async fn summary(symbol: &str) -> Result<Summary, String> {
         name: a["data"]["name"].as_str().unwrap_or(symbol).to_string(),
         lean: serde_json::from_value(a["lean"].clone()).ok(),
         spark: serde_json::from_value(a["spark"].clone()).unwrap_or_default(),
+        price: a["report"]["last_price"].as_f64(),
+        currency: a["data"]["currency"].as_str().unwrap_or("").to_string(),
     })
 }
 

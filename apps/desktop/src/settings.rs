@@ -63,6 +63,8 @@ pub struct Prefs {
     pub chart_style: String,
     /// What Compare had on screen last (empty: its starting three).
     pub compare: Vec<String>,
+    /// Your mix's holdings last time (empty: its starting five).
+    pub mix: Vec<String>,
 }
 
 impl Default for Prefs {
@@ -80,6 +82,7 @@ impl Default for Prefs {
             layout: None,
             chart_style: "candles".into(),
             compare: Vec::new(),
+            mix: Vec::new(),
         }
     }
 }
