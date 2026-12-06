@@ -22,8 +22,42 @@ use gpui_kit::{
 
 use crate::{api, fmt};
 
-/// Periods offered, in trading days.
-pub(crate) const PERIODS: [(&str, usize); 7] = [
+/// What a plan can choose from (0.23), as the server's `pools`: the overnight fund is always in.
+pub(crate) const POOLS: [(&str, &str); 5] = [
+    ("etfs", "Index, gold and silver"),
+    ("momentum", "Rose most in a year"),
+    ("five_star", "5-Star watch"),
+    ("buy_now", "NSE shares leaning Buy now"),
+    ("picks", "My picks"),
+];
+
+/// The pools the server uses when none are named: momentum only from about 6 months.
+pub(crate) fn default_pools(days: usize) -> Vec<&'static str> {
+    let mut p = vec!["etfs", "picks"];
+    if days >= 126 {
+        p.push("momentum");
+    }
+    p
+}
+
+/// The pick's shares as "RELIANCE 40, ITC 60" (its NSE holdings, by money), to adjust.
+pub(crate) fn weights_of(o: &Outcome) -> String {
+    let shares: Vec<_> = o
+        .bought
+        .iter()
+        .filter(|b| !b.symbol.starts_with("AMFI:"))
+        .collect();
+    let total: f64 = shares.iter().map(|b| b.amount).sum();
+    shares
+        .iter()
+        .map(|b| format!("{} {:.0}", b.symbol, b.amount / total.max(1.0) * 100.0))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Periods offered, in trading days; 0 is a day trade, open to close (0.23).
+pub(crate) const PERIODS: [(&str, usize); 8] = [
+    ("Intraday", 0),
     ("1 day", 1),
     ("3 days", 3),
     ("1 week", 5),
@@ -38,6 +72,10 @@ pub struct PlanView {
     max_loss: Entity<InputState>,
     goal: Entity<InputState>,
     picks: Entity<InputState>,
+    /// "Adjust": the pick's shares with your %, re-run as your picks at your weights (0.23).
+    adjust: Entity<InputState>,
+    /// The pools chosen; None until the user picks (the server's default).
+    pools: Option<Vec<&'static str>>,
     days: usize,
     result: Option<Result<api::PlanAnswer, String>>,
     /// The choice whose orders and mountain are shown: the pick until another row is clicked.
@@ -48,7 +86,14 @@ pub struct PlanView {
 
 impl PlanView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let prefs = crate::settings::get(cx).clone();
+        let mut prefs = crate::settings::get(cx).clone();
+        // Screenshots: GM_DESKTOP_MAX_LOSS sets the loss limit.
+        if let Some(m) = std::env::var("GM_DESKTOP_MAX_LOSS")
+            .ok()
+            .and_then(|m| m.parse().ok())
+        {
+            prefs.max_loss = m;
+        }
         let amount =
             cx.new(|cx| InputState::new(window, cx).default_value(format!("{}", prefs.amount)));
         let max_loss =
@@ -64,6 +109,9 @@ impl PlanView {
         let picks = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Your own NSE picks, e.g. RELIANCE, ITC")
         });
+        let adjust = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Adjust: RELIANCE 40, ITC 60, then Re-run")
+        });
         let days = std::env::var("GM_DESKTOP_DAYS")
             .ok()
             .and_then(|d| d.parse().ok())
@@ -73,6 +121,8 @@ impl PlanView {
             max_loss,
             goal,
             picks,
+            adjust,
+            pools: None,
             days,
             result: None,
             selected: None,
@@ -94,11 +144,39 @@ impl PlanView {
         };
         let (amount, max_loss) = (num(&self.amount, cx), num(&self.max_loss, cx));
         let goal = num(&self.goal, cx).max(0.0);
-        let picks = self.picks.read(cx).value().to_string();
-        let days = self.days;
+        let mut picks = self.picks.read(cx).value().to_string();
+        let weights = self.adjust.read(cx).value().trim().to_string();
+        let mut pools = self.pools.clone();
+        // Adjusted weights come back as your picks at your weights.
+        if !weights.is_empty() {
+            for (s, _) in crate::holdings::parse(&weights).unwrap_or_default() {
+                let s = s.trim_end_matches(".NS").to_string();
+                if !picks.to_ascii_uppercase().split(',').any(|p| p.trim() == s) {
+                    picks = if picks.trim().is_empty() {
+                        s
+                    } else {
+                        format!("{picks},{s}")
+                    };
+                }
+            }
+            if let Some(p) = &mut pools
+                && !p.contains(&"picks")
+            {
+                p.push("picks");
+            }
+        }
+        let ask = api::PlanAsk {
+            amount,
+            days: self.days,
+            max_loss,
+            goal,
+            picks,
+            pools,
+            weights,
+        };
         self.busy = true;
         self._task = Some(cx.spawn(async move |this, cx| {
-            let result = api::plan(amount, days, max_loss, goal, &picks).await;
+            let result = api::plan(ask).await;
             this.update(cx, |v, cx| {
                 v.result = Some(result);
                 v.selected = None;
@@ -129,6 +207,7 @@ fn plan_view(
     good: gpui_kit::Hsla,
     bad: gpui_kit::Hsla,
     method: &str,
+    futures: &str,
     cx: &mut Context<PlanView>,
 ) -> impl IntoElement {
     let with_goal = p.options.iter().any(|o| o.goal_chance.is_some());
@@ -155,12 +234,12 @@ fn plan_view(
                         .child(crate::ui::stat_tile(signed(pick.median), "Typical result after costs", cx))
                         .child(crate::ui::stat_tile(
                             format!("{:.0}%", pick.profit_chance * 100.0),
-                            "Of 10,000 futures that make money",
+                            format!("Of {futures} that make money"),
                             cx,
                         ))
                         .child(crate::ui::stat_tile(
                             signed(pick.worst_5_avg),
-                            "Average of the worst 5% of futures",
+                            format!("Average of the worst 5% of {futures}"),
                             cx,
                         ))
                         .child(crate::ui::stat_tile(
@@ -320,6 +399,71 @@ impl Render for PlanView {
                         this.run(cx);
                     }))
             }));
+        let effective = self
+            .pools
+            .clone()
+            .unwrap_or_else(|| default_pools(self.days));
+        let pools = h_flex()
+            .gap_1()
+            .mt_2()
+            .flex_wrap()
+            .items_center()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(muted)
+                    .child("Choose from: the overnight fund and"),
+            )
+            .children(POOLS.iter().map(|&(key, label)| {
+                let on = effective.contains(&key);
+                Button::new(SharedString::from(format!("pool-{key}")))
+                    .label(label)
+                    .compact()
+                    .when(on, |b| b.primary())
+                    .when(!on, |b| b.ghost())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let mut p = this
+                            .pools
+                            .clone()
+                            .unwrap_or_else(|| default_pools(this.days));
+                        if let Some(i) = p.iter().position(|k| *k == key) {
+                            p.remove(i);
+                        } else {
+                            p.push(key);
+                        }
+                        this.pools = Some(p);
+                        this.run(cx);
+                    }))
+            }));
+        let adjust = h_flex()
+            .gap_2()
+            .mt_2()
+            .items_center()
+            .child(
+                Button::new("plan-adjust")
+                    .label("Adjust the pick's shares")
+                    .compact()
+                    .ghost()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(Ok(a)) = &this.result {
+                            let text = weights_of(&a.plan.options[a.plan.pick]);
+                            this.adjust
+                                .update(cx, |s, cx| s.set_value(text, window, cx));
+                        }
+                    })),
+            )
+            .child(
+                div()
+                    .w(crate::tokens::INPUT_L)
+                    .child(Input::new(&self.adjust)),
+            )
+            .child(
+                Button::new("plan-rerun")
+                    .label("Re-run")
+                    .compact()
+                    .outline()
+                    .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
+            );
         let controls = h_flex()
             .flex_wrap()
             .mt_3()
@@ -389,9 +533,30 @@ impl Render for PlanView {
                                 .join("; ")
                         ))
                     }))
-                    .child(plan_view(
-                        &a.plan, selected, muted, border, good, bad, &a.method, cx,
-                    ))
+                    .when(!how_first(), |d| {
+                        d.child(plan_view(
+                            &a.plan,
+                            selected,
+                            muted,
+                            border,
+                            good,
+                            bad,
+                            &a.method,
+                            &if a.intraday {
+                                format!("{} past days", a.history_days)
+                            } else {
+                                "10,000 futures".to_string()
+                            },
+                            cx,
+                        ))
+                    })
+                    .child(how_view(&a, muted, cx))
+                    .children(
+                        a.fan
+                            .as_ref()
+                            .filter(|f| selected == a.plan.pick && !f.is_empty())
+                            .map(|f| fan_view(f, &a.plan.options[selected], &a, muted, pal)),
+                    )
                     .child(chosen_view(&a.plan.options[selected], &a, muted, pal))
                     .child(leans_view(&a.plan.options[selected], &a, cx))
                     .children(
@@ -407,11 +572,17 @@ impl Render for PlanView {
                     )
             }
         };
+        // Screenshots: GM_DESKTOP_SECTION=how starts at "How this plan was chosen".
+        if how_first() {
+            return v_flex().w_full().child(body);
+        }
         v_flex()
             .w_full()
             .child(header)
             .child(periods)
+            .child(pools)
             .child(controls)
+            .child(adjust)
             .child(body)
     }
 }
@@ -498,18 +669,30 @@ fn day(d: &str) -> String {
 /// The orders for one choice, in the order to place them: what to buy and how much, the
 /// stop-loss when the choice needs one, and when to sell. Placed by the person at their broker:
 /// the app never places an order (principle 6).
-pub fn orders(o: &Outcome, sell_by: Option<&str>, prices_as_of: Option<&str>) -> Vec<String> {
-    let when = sell_by.map_or("at the end of the period".to_string(), |d| {
-        format!("around {}", day(d))
-    });
+pub fn orders(
+    o: &Outcome,
+    sell_by: Option<&str>,
+    prices_as_of: Option<&str>,
+    intraday: bool,
+) -> Vec<String> {
+    let when = match sell_by {
+        _ if intraday => "by 15:20 IST the same day, as an intraday (MIS) order".to_string(),
+        Some(d) => format!("around {}", day(d)),
+        None => "at the end of the period".to_string(),
+    };
     let mut out = Vec::new();
     for b in &o.bought {
         if b.symbol.starts_with("AMFI:") {
             out.push(format!(
-                "Invest {} in {} ({:.3} units); redeem it {when}. It has no stop: its value only grows.",
+                "Invest {} in {} ({:.3} units); redeem it {}. It has no stop: its value only grows.",
                 fmt::money(b.amount, "INR"),
                 b.name,
-                b.units
+                b.units,
+                if intraday {
+                    "the next working day (a fund is bought and sold at the day's price)"
+                } else {
+                    &when
+                }
             ));
             continue;
         }
@@ -555,7 +738,14 @@ pub fn orders(o: &Outcome, sell_by: Option<&str>, prices_as_of: Option<&str>) ->
             day(d)
         ));
     }
-    if let (Some(_), Some(c)) = (o.stop, o.stopped_chance) {
+    if let (Some(_), Some(c)) = (o.stop, o.stopped_chance)
+        && intraday
+    {
+        note.push_str(&format!(
+            " The stop was reached on {:.0}% of past days (the day's low at or below it).",
+            c * 100.0
+        ));
+    } else if let (Some(_), Some(c)) = (o.stop, o.stopped_chance) {
         note.push_str(&format!(
             " The stop sold before the end in {:.0}% of the 10,000 futures. It was tested on each day's close: a stop that triggers during the day usually sells nearer its price, and a gap can sell below it.",
             c * 100.0
@@ -563,6 +753,136 @@ pub fn orders(o: &Outcome, sell_by: Option<&str>, prices_as_of: Option<&str>) ->
     }
     out.push(note);
     out
+}
+
+fn how_first() -> bool {
+    std::env::var("GM_DESKTOP_SECTION").as_deref() == Ok("how")
+}
+
+/// "How this plan was chosen" (0.23): the server's steps with this plan's numbers, and for a day
+/// trade what intraday trading has done here.
+fn how_view(a: &api::PlanAnswer, muted: gpui_kit::Hsla, cx: &App) -> impl IntoElement {
+    crate::ui::card(cx)
+        .mt_4()
+        .child(
+            div()
+                .font_weight(FontWeight::BOLD)
+                .child("How this plan was chosen"),
+        )
+        .children(a.how.iter().map(|l| div().text_sm().child(l.clone())))
+        .children(a.evidence.as_ref().map(|e| {
+            div()
+                .mt_1()
+                .text_sm()
+                .text_color(muted)
+                .child(format!("What day trading has done here: {e}"))
+        }))
+}
+
+/// Money lost at the stop: each traded holding sold `stop` under what was paid, plus costs.
+pub(crate) fn stop_loss(o: &Outcome) -> Option<f64> {
+    let traded: f64 = o
+        .bought
+        .iter()
+        .filter(|b| !b.symbol.starts_with("AMFI:"))
+        .map(|b| b.amount)
+        .sum();
+    o.stop.map(|s| -(s * traded) - o.costs)
+}
+
+/// The pick along the way (0.23): the middle half and 90% of futures by day, the typical path,
+/// break-even, the stop's loss and the day to sell by.
+fn fan_view(
+    fan: &[gm_domain::analysis::planner::FanPoint],
+    o: &Outcome,
+    a: &api::PlanAnswer,
+    muted: gpui_kit::Hsla,
+    pal: crate::tokens::Palette,
+) -> impl IntoElement {
+    use gpui_kit::{Bounds, canvas, fill, point};
+    let fan = fan.to_vec();
+    let stop = stop_loss(o);
+    let last_day = fan.last().map_or(1, |f| f.day).max(1) as f32;
+    let lo = fan
+        .iter()
+        .map(|f| f.p[0])
+        .chain(stop)
+        .fold(0.0f64, f64::min);
+    let hi = fan.iter().map(|f| f.p[4]).fold(0.0f64, f64::max);
+    let span = (hi - lo).max(1.0);
+    let rs = |v: f64| {
+        format!(
+            "{}{}",
+            if v >= 0.0 { "+" } else { "−" },
+            fmt::money(v.abs(), "INR")
+        )
+    };
+    let end = fan.last().map(|f| f.p).unwrap_or_default();
+    v_flex()
+        .w_full()
+        .mt_4()
+        .gap_1()
+        .child(div().text_lg().font_weight(FontWeight::BOLD).child(format!(
+            "{} over the {} trading days",
+            o.name,
+            last_day as usize
+        )))
+        .child(div().text_sm().text_color(muted).child(format!(
+            "Your result after costs if you sold on each day, in 10,000 futures: the darker band holds the middle half, the lighter one 90%, the line the typical result. By day {} the middle half is {} to {}{}.{}",
+            last_day as usize,
+            rs(end[1]),
+            rs(end[3]),
+            a.sell_by.as_deref().map_or(String::new(), |d| format!(" (sell by {})", crate::plan::day(d))),
+            stop.map_or(String::new(), |s| format!(" The red line is the stop: if it is hit you lose about {}.", rs(s)))
+        )))
+        .child(
+            div().h(crate::tokens::MOUNTAIN_H).w_full().child(
+                canvas(
+                    |_, _, _| {},
+                    move |b, _, window, _| {
+                        let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+                        let x = |d: usize| d as f32 / last_day;
+                        let y = |v: f64| ((hi - v) / span) as f32;
+                        let line = |k: usize| -> Vec<(f32, f32)> {
+                            std::iter::once((0.0, y(0.0)))
+                                .chain(fan.iter().map(|f| (x(f.day), y(f.p[k]))))
+                                .collect()
+                        };
+                        crate::futures::paint_band(b, &line(4), &line(0), pal.fan_outer, window);
+                        crate::futures::paint_band(b, &line(3), &line(1), pal.fan_inner, window);
+                        let flat = |v: f64, color, window: &mut gpui_kit::Window| {
+                            let at = b.origin.y + b.size.height * y(v);
+                            window.paint_quad(fill(
+                                Bounds::from_corners(
+                                    point(b.origin.x, at),
+                                    point(b.origin.x + b.size.width, at + crate::tokens::LINE_THIN),
+                                ),
+                                color,
+                            ));
+                        };
+                        flat(0.0, pal.zero, window);
+                        if let Some(s) = stop {
+                            flat(s, pal.down, window);
+                        }
+                        crate::futures::paint_line(b, &line(2), crate::tokens::LINE_BOLD, pal.path, window);
+                        let _ = (w, h);
+                    },
+                )
+                .size_full(),
+            ),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .text_xs()
+                .text_color(muted)
+                .child(div().flex_1().child("Today"))
+                .child(format!(
+                    "Day {}{}",
+                    last_day as usize,
+                    a.sell_by.as_deref().map_or(String::new(), |d| format!(" · sell by {}", crate::plan::day(d)))
+                )),
+        )
 }
 
 /// The selected choice: its mountain of results after costs, then its orders.
@@ -596,7 +916,8 @@ fn chosen_view(
         } else {
             div()
                 .child(div().text_sm().text_color(muted).child(format!(
-                    "Results after costs in 10,000 futures: {}% make money; the typical result is {}.{} Hover a bar for its band; click another choice above to see its own.",
+                    "Results after costs in {}: {}% make money; the typical result is {}.{} Hover a bar for its band; click another choice above to see its own.",
+                    if a.intraday { format!("{} past sessions", a.history_days) } else { "10,000 futures".to_string() },
                     (o.profit_chance * 100.0).round(),
                     rs(o.median),
                     o.stopped_chance.map_or(String::new(), |c| format!(
@@ -624,7 +945,7 @@ fn chosen_view(
         })
         .child(div().mt_3().font_weight(FontWeight::BOLD).child("Your orders"))
         .children(
-            orders(o, a.sell_by.as_deref(), a.prices_as_of.as_deref())
+            orders(o, a.sell_by.as_deref(), a.prices_as_of.as_deref(), a.intraday)
                 .into_iter()
                 .enumerate()
                 .map(|(k, l)| div().text_sm().child(format!("{}. {l}", k + 1))),
@@ -670,7 +991,7 @@ mod tests {
     #[test]
     fn orders_say_what_to_buy_where_to_stop_and_when_to_sell() {
         let o = outcome("All in the NIFTY 50 ETF", vec![etf()], Some(0.042));
-        let lines = orders(&o, Some("2026-12-31"), Some("2026-12-02"));
+        let lines = orders(&o, Some("2026-12-31"), Some("2026-12-02"), false);
         assert!(
             lines[0].starts_with("Buy 341 NIFTYBEES at about ₹292.40 (₹99,708)"),
             "{lines:#?}"
@@ -686,6 +1007,18 @@ mod tests {
             "{lines:#?}"
         );
         assert_eq!(lines[2], "Sell whatever is left around Thu 31 Dec 2026.");
+        // A day trade sells the same day, and its stop is read from the day's low.
+        let mut day_trade = o.clone();
+        day_trade.stopped_chance = Some(0.3);
+        let dt = orders(&day_trade, None, None, true);
+        assert_eq!(
+            dt[2],
+            "Sell whatever is left by 15:20 IST the same day, as an intraday (MIS) order."
+        );
+        assert!(
+            dt.last().unwrap().contains("reached on 30% of past days"),
+            "{dt:#?}"
+        );
         assert!(lines[3].starts_with("₹292 stays in cash"));
         let note = lines.last().unwrap();
         assert!(
@@ -695,7 +1028,7 @@ mod tests {
         );
         assert!(note.contains("sold before the end in 18%"), "{note}");
         // Held to the end: no stop line, and a fund is redeemed, never stopped.
-        let held = orders(&outcome("x", vec![etf()], None), None, None);
+        let held = orders(&outcome("x", vec![etf()], None), None, None, false);
         assert!(held.iter().all(|l| !l.contains("Stop-loss")), "{held:#?}");
         let fund = Bought {
             impact: None,
@@ -708,6 +1041,7 @@ mod tests {
             &outcome("Park it", vec![fund], None),
             Some("2026-12-07"),
             None,
+            false,
         );
         assert!(parked[0].starts_with("Invest ₹9,999 in Canara Robeco Overnight Fund (6.943 units); redeem it around Mon 7 Dec 2026"), "{parked:#?}");
         assert!(parked.iter().all(|l| !l.starts_with("Sell whatever")));
@@ -758,6 +1092,18 @@ mod tests {
             skipped_picks: vec![serde_json::json!({"symbol": "ZOMATO", "why": "no longer trades"})],
             prices_as_of: Some("2026-12-02".into()),
             sell_by: Some("2026-12-31".into()),
+            fan: Some(
+                (1..=21)
+                    .map(|d| gm_domain::analysis::planner::FanPoint {
+                        day: d,
+                        p: [-300.0, -100.0, 50.0, 200.0, 400.0].map(|v| v * d as f64 / 21.0),
+                    })
+                    .collect(),
+            ),
+            how: vec!["1. Candidates".into(), "5. The pick".into()],
+            intraday: false,
+            evidence: None,
+            history_days: 500,
         };
         cx.update_window(window, |_, window, cx| {
             view.update(cx, |v, cx| {
@@ -769,7 +1115,39 @@ mod tests {
             window.click("plan-row-1", cx);
             assert_eq!(view.read(cx).selected, Some(1));
             window.render_frame(cx);
+            // Adjust fills in the pick's shares with their % of the money.
+            window.click("plan-adjust", cx);
+            assert_eq!(view.read(cx).adjust.read(cx).value().as_ref(), "");
+            view.update(cx, |v, _| {
+                v.result.as_mut().unwrap().as_mut().unwrap().plan.pick = 1
+            });
+            window.click("plan-adjust", cx);
+            assert_eq!(
+                view.read(cx).adjust.read(cx).value().as_ref(),
+                "NIFTYBEES 100"
+            );
+            // Choosing a pool starts from the default and adds it; Intraday is a period.
+            window.click("pool-five_star", cx);
+            assert_eq!(
+                view.read(cx).pools.as_deref(),
+                Some(&["etfs", "picks", "five_star"][..])
+            );
+            window.click("days-0", cx);
+            assert_eq!(view.read(cx).days, 0);
+            window.render_frame(cx);
         })
         .unwrap();
+    }
+
+    #[test]
+    fn weights_and_the_stop_loss_in_rupees() {
+        let mut o = outcome("x", vec![etf()], Some(0.05));
+        assert_eq!(weights_of(&o), "NIFTYBEES 100");
+        let spent = etf().amount;
+        assert!((stop_loss(&o).unwrap() - (-(0.05 * spent) - o.costs)).abs() < 1e-9);
+        o.stop = None;
+        assert_eq!(stop_loss(&o), None);
+        assert_eq!(default_pools(21), ["etfs", "picks"]);
+        assert_eq!(default_pools(250), ["etfs", "picks", "momentum"]);
     }
 }

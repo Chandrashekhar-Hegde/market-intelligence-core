@@ -24,7 +24,7 @@ const PACE: Duration = Duration::from_millis(700);
 const SNAPSHOT: &str = "exchange.json";
 /// The 5-Star watch lists stocks within this distance under the base's high (the book's
 /// "close to resistance").
-const WATCH_NEAR: f64 = 0.05;
+pub const WATCH_NEAR: f64 = 0.05;
 const FIVE_STAR_NOTE: &str = "What 5-Star means, simply: a share that has been rising, then rested for 4 to 8 months without falling much, has gone quiet lately, and was bought more than sold while it rested. People who use it buy when the price breaks above the top of that resting range. The five checks: (1) the price is above its 50- and 200-day averages, so it has been rising; (2) the rest fell 25% or less from its high; (3) the last two weeks moved less than the rest of the base; (4) the high was tested a second time, or a quiet day sat inside a strong one; (5) more shares changed hands on up days than on down days. Is it worth following? On every NSE listing since 2016, the 141 breakouts that passed all five won 23% of the time and lost 0.8% a trade on average (held about 6 days, with the setup's own stop), no better than random shares bought the same day with the same stop. So this is a list to watch, not a call.";
 
 /// One listing's day: index into `Store::days`, close, log return from the exchange's previous
@@ -140,6 +140,39 @@ impl Store {
     /// One listing's daily bars, split-adjusted backwards from NSE's adjusted returns (the
     /// close the day before a split is rescaled, so a split is not a fall). Days without the
     /// full file use the close for open, high and low.
+    /// Each day of `symbol` that NSE's full file covers, as (open, low, close) by day index, for
+    /// a day trade from the open (0.23). Days without the full file have no open or low, so
+    /// they are left out rather than counted as flat.
+    pub fn sessions(&self, symbol: &str) -> HashMap<u32, gm_domain::analysis::planner::Session> {
+        let close: HashMap<u32, f64> = self
+            .series
+            .get(symbol)
+            .map(|p| p.iter().map(|x| (x.0, x.1 as f64)).collect())
+            .unwrap_or_default();
+        self.extra
+            .get(symbol)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                let (o, l) = (e.1 as f64, e.3 as f64);
+                let c = *close.get(&e.0)?;
+                (o > 0.0 && l > 0.0 && l <= o.min(c)).then_some((e.0, (o, l, c)))
+            })
+            .collect()
+    }
+
+    /// The 5-Star checklist at the latest close (`setup::check`).
+    pub fn five_star(&self, symbol: &str) -> Option<gm_domain::analysis::setup::Check> {
+        let bars = self.ohlcv(symbol);
+        let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
+        gm_domain::analysis::setup::check(
+            &bars,
+            &gm_domain::indicators::ema_series(&closes, gm_domain::analysis::setup::TREND_FAST),
+            &gm_domain::indicators::ema_series(&closes, gm_domain::analysis::setup::TREND_SLOW),
+            bars.len().checked_sub(1)?,
+        )
+    }
+
     pub fn ohlcv(&self, symbol: &str) -> Vec<gm_domain::analysis::setup::Ohlcv> {
         let Some(p) = self.series.get(symbol) else {
             return Vec::new();
@@ -795,14 +828,7 @@ pub async fn universe(
                 })
             })
             .filter_map(|s| {
-                let bars = store.ohlcv(&s.symbol);
-                let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-                let c = gm_domain::analysis::setup::check(
-                    &bars,
-                    &gm_domain::indicators::ema_series(&closes, gm_domain::analysis::setup::TREND_FAST),
-                    &gm_domain::indicators::ema_series(&closes, gm_domain::analysis::setup::TREND_SLOW),
-                    bars.len().checked_sub(1)?,
-                )?;
+                let c = store.five_star(&s.symbol)?;
                 let missing = c.missing();
                 (missing.len() <= 1 && c.from_resistance >= -WATCH_NEAR).then(|| {
                     let mut row = s.clone();

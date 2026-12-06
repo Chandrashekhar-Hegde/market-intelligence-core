@@ -94,6 +94,16 @@ pub const EQUITY_DELIVERY: Costs = Costs {
     rate: ROUND_TRIP_COST,
     fixed: DP_CHARGE,
 };
+/// NSE intraday equity (bought and sold the same day, 0.23), a round trip: brokerage 0.03% a
+/// side (capped at ₹20 an order, so large orders pay less), STT 0.025% on the sell, exchange
+/// 0.00297% a side (NSE's uniform charge since 1 Oct 2024), SEBI ₹10/crore a side, stamp 0.003% on
+/// the buy, GST 18% on brokerage, exchange and SEBI fees, and the same kind of spread allowance
+/// as delivery (0.02%); no DP charge, nothing is delivered. 0.06 + 0.025 + 0.00594 + 0.0002 +
+/// 0.003 + 18% × 0.06614 + 0.02 = 0.126%.
+pub const EQUITY_INTRADAY: Costs = Costs {
+    rate: 0.00126,
+    fixed: 0.0,
+};
 /// NSE currency futures, a round trip: brokerage 0.03% a side (capped at ₹20 an order, so large
 /// orders pay less), exchange 0.00035% a side, SEBI 0.0001% a side, stamp 0.0001% on the buy,
 /// GST 18% on brokerage, exchange and SEBI fees; no STT. 0.06% + 0.0007% + 0.0002% + 0.0001% +

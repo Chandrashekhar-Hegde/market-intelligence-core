@@ -9,7 +9,7 @@ use axum::{
 };
 use gm_domain::analysis::{
     mix::erc_weights,
-    planner::{Holding, OptionSpec, plan},
+    planner::{Holding, OptionSpec, Session, fan, plan, plan_intraday},
     screen::{MOMENTUM_TOP, Verdict},
 };
 use serde::Deserialize;
@@ -83,6 +83,43 @@ pub(crate) struct PlanQuery {
     picks: Option<String>,
     /// The profit you want, ₹ after costs: the pick is then the choice most likely to reach it.
     goal: Option<f64>,
+    /// Which kinds of choice to consider (0.23), comma-separated: cash, etfs, momentum,
+    /// five_star, buy_now, picks. Without it: cash, ETFs, momentum (from 6 months) and picks.
+    pools: Option<String>,
+    /// Your own weights for your picks, e.g. RELIANCE:40,ITC:60 (0.23); equal risk without.
+    weights: Option<String>,
+    /// A day trade (0.23): bought at the open, sold by the close, on past sessions.
+    #[serde(default)]
+    intraday: bool,
+}
+
+/// The pools offered, with what each means.
+pub const POOLS: [(&str, &str); 6] = [
+    ("cash", "the overnight fund"),
+    ("etfs", "the NIFTY 50, gold and silver ETFs"),
+    (
+        "momentum",
+        "the shares that rose most in a year and lean Buy now",
+    ),
+    ("five_star", "shares passing the 5-Star check today"),
+    ("buy_now", "the most traded NSE shares leaning Buy now"),
+    ("picks", "your own picks"),
+];
+
+/// "RELIANCE:40,ITC:60" (or "RELIANCE 40") → symbol and weight; bad parts are skipped.
+pub fn parse_weights(text: &str) -> std::collections::HashMap<String, f64> {
+    text.split(',')
+        .filter_map(|p| {
+            let mut it = p.split([':', ' ', '=']).filter(|s| !s.is_empty());
+            let sym = it
+                .next()?
+                .trim()
+                .trim_end_matches(".NS")
+                .to_ascii_uppercase();
+            let w: f64 = it.next()?.trim().trim_end_matches('%').parse().ok()?;
+            (w > 0.0).then_some((sym, w))
+        })
+        .collect()
 }
 
 pub(crate) async fn plan_route(
@@ -95,6 +132,22 @@ pub(crate) async fn plan_route(
         ));
     }
     let max_loss = q.max_loss.unwrap_or(q.amount * 0.05).max(0.0);
+    let pools: Option<Vec<String>> = q.pools.as_deref().map(|p| {
+        p.split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    // Without a choice: cash, ETFs, momentum and picks (the 0.22 default). Cash is always in:
+    // it is what the plan falls back to when nothing else is within the limit.
+    let wants = |pool: &str| {
+        pool == "cash"
+            || pools
+                .as_ref()
+                .map_or(!matches!(pool, "five_star" | "buy_now"), |p| {
+                    p.iter().any(|x| x == pool)
+                })
+    };
     // Today's leans with news (0.22): momentum shares must lean Buy now; every share's is shown.
     let news = crate::news_move::nse_overlay(&state).await;
     let mut leans = serde_json::Map::new();
@@ -131,11 +184,15 @@ pub(crate) async fn plan_route(
 
     let mut liquidity: std::collections::HashMap<String, (f64, f64)> =
         std::collections::HashMap::new();
-    let (picks_all, momentum, skipped, last_day): (
+    #[allow(clippy::type_complexity)]
+    let (picks_all, momentum, five_star, buy_now_list, skipped, last_day, session_maps): (
+        Vec<String>,
+        Vec<String>,
         Vec<String>,
         Vec<String>,
         Vec<serde_json::Value>,
         Option<chrono::NaiveDate>,
+        Vec<std::collections::HashMap<u32, Session>>,
     ) = {
         let guard = state.exchange.read().expect("exchange lock");
         let (store, screened) = &*guard;
@@ -164,9 +221,11 @@ pub(crate) async fn plan_route(
             series.push(Some(points.iter().map(|p| (p.0, p.2 as f64)).collect()));
             Some(holdings.len() - 1)
         };
-        add("NIFTYBEES", "NIFTY 50 ETF (NIFTYBEES)");
-        add("GOLDBEES", "Gold ETF (GOLDBEES)");
-        add("SILVERBEES", "Silver ETF (SILVERBEES)");
+        if wants("etfs") {
+            add("NIFTYBEES", "NIFTY 50 ETF (NIFTYBEES)");
+            add("GOLDBEES", "Gold ETF (GOLDBEES)");
+            add("SILVERBEES", "Silver ETF (SILVERBEES)");
+        }
         let mut mom: Vec<_> = screened
             .iter()
             .filter(|s| s.verdict == Verdict::Consider && !s.etf && s.momentum_12_1.is_some())
@@ -176,8 +235,8 @@ pub(crate) async fn plan_route(
                 .unwrap_or(0.0)
                 .total_cmp(&a.momentum_12_1.unwrap_or(0.0))
         });
-        // Only for long enough periods, and as many as the amount carries.
-        let k = if q.days >= STOCKS_FROM_DAYS {
+        // Only for long enough periods unless asked for, and as many as the amount carries.
+        let k = if wants("momentum") && (pools.is_some() || q.days >= STOCKS_FROM_DAYS) {
             stocks_for(q.amount).min(MOMENTUM_TOP)
         } else {
             0
@@ -193,18 +252,61 @@ pub(crate) async fn plan_route(
             .take(k)
             .filter_map(|s| add(&s.symbol, &s.symbol).map(|_| s.symbol.clone()))
             .collect();
+        let shares = || {
+            screened
+                .iter()
+                .filter(|s| s.verdict == Verdict::Consider && !s.etf)
+        };
+        // 0.23 pools: shares passing the 5-Star check now (nearest their breakout first), and
+        // the most traded shares leaning Buy now.
+        let mut five_star: Vec<(String, f64)> = if wants("five_star") {
+            shares()
+                .filter_map(|s| {
+                    let c = store.five_star(&s.symbol)?;
+                    (c.passes && c.from_resistance >= -crate::exchange::WATCH_NEAR)
+                        .then(|| (s.symbol.clone(), c.from_resistance))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        five_star.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let five_star: Vec<String> = five_star
+            .into_iter()
+            .take(stocks_for(q.amount))
+            .filter_map(|(s, _)| add(&s, &s).map(|_| s))
+            .collect();
+        let mut liquid: Vec<_> = if wants("buy_now") {
+            shares()
+                .filter(|s| {
+                    store.series.get(&s.symbol).is_some_and(|p| {
+                        crate::exchange::lean_now(p, news.get(&s.symbol), None)["action"] == buy_now
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        liquid.sort_by(|a, b| b.median_value.total_cmp(&a.median_value));
+        let buy_now_list: Vec<String> = liquid
+            .iter()
+            .take(stocks_for(q.amount))
+            .filter_map(|s| add(&s.symbol, &s.symbol).map(|_| s.symbol.clone()))
+            .collect();
         // A pick must still trade: a renamed or delisted listing keeps its old days in the
         // store, and would both price the order at an old close and cut the shared history.
         let mut skipped = Vec::new();
         let mut picks: Vec<String> = Vec::new();
-        for sym in q
-            .picks
-            .as_deref()
-            .unwrap_or("")
-            .split(',')
-            .map(|s| s.trim().trim_end_matches(".NS").to_ascii_uppercase())
-            .filter(|s| !s.is_empty())
-            .take(10)
+        for sym in (if wants("picks") {
+            q.picks.as_deref()
+        } else {
+            None
+        })
+        .unwrap_or("")
+        .split(',')
+        .map(|s| s.trim().trim_end_matches(".NS").to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+        .take(10)
         {
             match store.series.get(&sym).and_then(|p| p.last()) {
                 None => skipped.push(serde_json::json!({"symbol": sym, "why": "not an NSE share or ETF"})),
@@ -230,7 +332,21 @@ pub(crate) async fn plan_route(
                 );
             }
         }
-        (picks, momentum, skipped, store.days.last().copied())
+        // A day trade needs each day's open and low: only days NSE's full file covers.
+        let session_maps = if q.intraday {
+            holdings.iter().map(|h| store.sessions(&h.symbol)).collect()
+        } else {
+            Vec::new()
+        };
+        (
+            picks,
+            momentum,
+            five_star,
+            buy_now_list,
+            skipped,
+            store.days.last().copied(),
+            session_maps,
+        )
     };
 
     // Daily returns on the days every traded holding has, the last HISTORY of them.
@@ -338,12 +454,47 @@ pub(crate) async fn plan_route(
             weights: mom_ids.iter().map(|&i| (i, w)).collect(),
         });
     }
+    for (list, name) in [
+        (&five_star, "5-Star check passed today"),
+        (&buy_now_list, "Most traded shares leaning Buy now"),
+    ] {
+        let ids: Vec<usize> = list.iter().filter_map(|s| idx(s)).collect();
+        if !ids.is_empty() {
+            specs.push(OptionSpec {
+                name: format!(
+                    "{name}: {} at equal risk (a lean, not a proven edge)",
+                    list.join(", ")
+                ),
+                weights: equal_risk(&ids),
+            });
+        }
+    }
     let pick_ids: Vec<usize> = picks_all.iter().filter_map(|s| idx(s)).collect();
     if !pick_ids.is_empty() {
         specs.push(OptionSpec {
             name: format!("Your picks ({}), equal risk", picks_all.join(", ")),
             weights: equal_risk(&pick_ids),
         });
+        // Your own weights for them (0.23): a pick you give no weight is left out.
+        let mine = parse_weights(q.weights.as_deref().unwrap_or(""));
+        let w: Vec<(usize, f64)> = picks_all
+            .iter()
+            .zip(&pick_ids)
+            .filter_map(|(s, &i)| mine.get(s).map(|w| (i, *w)))
+            .collect();
+        let total: f64 = w.iter().map(|(_, x)| x).sum();
+        if total > 0.0 {
+            specs.push(OptionSpec {
+                name: format!(
+                    "Your picks at your weights ({})",
+                    w.iter()
+                        .map(|(i, x)| format!("{} {:.0}%", holdings[*i].symbol, x / total * 100.0))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                weights: w.iter().map(|(i, x)| (*i, x / total)).collect(),
+            });
+        }
     }
 
     // A fresh draw for every new trading day, amount and period; the same answer within one.
@@ -353,13 +504,85 @@ pub(crate) async fn plan_route(
         q.amount,
     );
     let goal = q.goal.filter(|g| *g > 0.0);
-    let result = tokio::task::spawn_blocking(move || {
-        plan(
-            &holdings, &returns, &specs, q.amount, q.days, max_loss, goal, seed,
-        )
-    })
-    .await
-    .map_err(|e| ApiError::bad_request(format!("plan task failed: {e}")))?;
+    let n_choices = specs.len();
+    // Only the pools that offered something (momentum waits for 6 months unless asked for).
+    let offered = |k: &str| match k {
+        "momentum" => !momentum.is_empty(),
+        "five_star" => !five_star.is_empty(),
+        "buy_now" => !buy_now_list.is_empty(),
+        "picks" => !picks_all.is_empty(),
+        _ => true,
+    };
+    let chosen: Vec<&str> = POOLS
+        .iter()
+        .filter(|(k, _)| wants(k) && offered(k))
+        .map(|(_, words)| *words)
+        .collect();
+    // A day trade: each choice bought at the open and sold by the close on the same past
+    // sessions (every traded holding's, from NSE's full file).
+    let (result, fan_points, history_days) = if q.intraday {
+        let traded_ids: Vec<usize> = (0..holdings.len())
+            .filter(|&i| holdings[i].cash_yield.is_none())
+            .collect();
+        let mut days: Vec<u32> = traded_ids
+            .first()
+            .map(|&i| session_maps[i].keys().copied().collect())
+            .unwrap_or_default();
+        days.retain(|d| traded_ids.iter().all(|&i| session_maps[i].contains_key(d)));
+        days.sort_unstable();
+        let days = days[days.len().saturating_sub(HISTORY)..].to_vec();
+        if days.len() < 60 {
+            return Err(ApiError::bad_request(format!(
+                "only {} past sessions have NSE's full daily file (each day's open and low) for all of these; a day trade needs 60",
+                days.len()
+            )));
+        }
+        let sessions: Vec<Vec<Session>> = (0..holdings.len())
+            .map(|i| {
+                if holdings[i].cash_yield.is_some() {
+                    Vec::new()
+                } else {
+                    days.iter().map(|d| session_maps[i][d]).collect()
+                }
+            })
+            .collect();
+        let n = days.len();
+        let r = tokio::task::spawn_blocking(move || {
+            plan_intraday(
+                &holdings,
+                &sessions,
+                &specs,
+                q.amount,
+                max_loss,
+                goal,
+                gm_domain::asset::EQUITY_INTRADAY.rate,
+            )
+        })
+        .await
+        .map_err(|e| ApiError::bad_request(format!("plan task failed: {e}")))?;
+        (r, None, n)
+    } else {
+        let days = q.days;
+        let r = tokio::task::spawn_blocking(move || {
+            let p = plan(
+                &holdings, &returns, &specs, q.amount, days, max_loss, goal, seed,
+            );
+            // The pick along the way: the same futures, at up to 60 days.
+            let f = fan(
+                &holdings,
+                &returns,
+                &specs[p.pick],
+                q.amount,
+                days,
+                p.options[p.pick].stop,
+                seed,
+            );
+            (p, f)
+        })
+        .await
+        .map_err(|e| ApiError::bad_request(format!("plan task failed: {e}")))?;
+        (r.0, Some(r.1), common.len())
+    };
     // What each order does to its own price (square-root law).
     let mut result = result;
     for o in &mut result.options {
@@ -369,17 +592,72 @@ pub(crate) async fn plan_route(
             }
         }
     }
+    let how = how_chosen(
+        &chosen,
+        n_choices,
+        q.intraday,
+        history_days,
+        max_loss,
+        goal,
+        &result,
+    );
     Ok(Json(serde_json::json!({
         "plan": result,
-        "history_days": common.len(),
-        "track_record": track_record(q.days, max_loss / q.amount),
-        "choices_why": choices_why(q.days, q.amount),
+        "intraday": q.intraday,
+        "fan": fan_points,
+        "how": how,
+        "pools": POOLS.iter().filter(|(k, _)| wants(k)).map(|(k, _)| *k).collect::<Vec<_>>(),
+        "history_days": history_days,
+        "track_record": (!q.intraday).then(|| track_record(q.days, max_loss / q.amount)).flatten(),
+        "evidence": q.intraday.then_some(gm_domain::analysis::plain::SHORT_TERM_EVIDENCE),
+        "choices_why": (!q.intraday && pools.is_none()).then(|| choices_why(q.days, q.amount)),
         "skipped_picks": skipped,
         "leans": leans,
         "prices_as_of": last_day,
-        "sell_by": last_day.map(|d| sell_by(d, q.days)),
-        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. Every share gets the same growth because no tested signal has shown one share beats another; today's leans and news decide which shares are offered (a momentum share must lean Buy now, with today's news applied) and are shown beside each, not the odds. A choice that breaks your limit when held to the end is tried with a stop-loss: each holding sold at the first day's close at or below the same share under its buy price (a gap past the stop taken in full), at the widest such stop that keeps the average of the worst 5% of futures within your limit. The pick, among choices within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
+        "sell_by": if q.intraday { None } else { last_day.map(|d| sell_by(d, q.days)) },
+        "method": if q.intraday { INTRADAY_METHOD } else { METHOD },
     })))
+}
+
+const METHOD: &str = "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. Every share gets the same growth because no tested signal has shown one share beats another; today's leans and news decide which shares are offered (a momentum share must lean Buy now, with today's news applied) and are shown beside each, not the odds. A choice that breaks your limit when held to the end is tried with a stop-loss: each holding sold at the first day's close at or below the same share under its buy price (a gap past the stop taken in full), at the widest such stop that keeps the average of the worst 5% of futures within your limit. The pick, among choices within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.";
+
+const INTRADAY_METHOD: &str = "Each choice bought at the open and sold at the close, on every past session that NSE's full daily file covers for all its holdings: what open-to-close actually did, with no growth added. Intraday costs (0.126% a round trip: brokerage, STT on the sell, exchange and SEBI fees, stamp, GST, a spread allowance; no DP charge). A choice that breaks your limit is tried with a stop-loss: sold that day if the price falls the stop's share below the open (the day's low reaching it). The pick, among choices within your limit: with a profit goal, the one most likely to reach it; otherwise the best typical result.";
+
+/// "How this plan was chosen", step by step with this plan's own numbers (0.23).
+fn how_chosen(
+    chosen: &[&str],
+    n_choices: usize,
+    intraday: bool,
+    history_days: usize,
+    max_loss: f64,
+    goal: Option<f64>,
+    p: &gm_domain::analysis::planner::Plan,
+) -> Vec<String> {
+    let pick = &p.options[p.pick];
+    let n_within = p.options.iter().filter(|o| o.within_limit).count();
+    let n_stopped = p.options.iter().filter(|o| o.stop.is_some()).count();
+    vec![
+        format!("1. Candidates: {n_choices} choices, from {}.", chosen.join(", ")),
+        "2. Within a choice, each holding is sized to add the same swing (equal risk), allowing for how they move together; your own weights where you set them.".to_string(),
+        if intraday {
+            format!("3. Each choice traded open to close on each of the last {history_days} sessions with each day's open and low, after intraday costs of 0.126%.")
+        } else {
+            format!("3. Each choice played out 10,000 times on the last {history_days} trading days, drawn in 5-day blocks so holdings move together as they did, after delivery costs; every holding grows at 11.5% a year (NIFTY 50's ten-year average), because no tested signal beat costs.")
+        },
+        format!(
+            "4. Your limit: the average of the worst 5% must lose no more than ₹{max_loss:.0}. {n_within} of {n_choices} choices are within it{}.",
+            if n_stopped > 0 { format!(", {n_stopped} of them only with a stop-loss (the widest that keeps the limit)") } else { String::new() }
+        ),
+        match goal {
+            Some(g) => format!("5. The pick: among those, the most likely to make ₹{g:.0}: {} ({:.0}% of the time).", pick.name, pick.goal_chance.unwrap_or(0.0) * 100.0),
+            None => format!(
+                "5. The pick: among those, the best typical result after costs: {} (typical {}₹{:.0}).",
+                pick.name,
+                if pick.median < 0.0 { "−" } else { "+" },
+                pick.median.abs()
+            ),
+        },
+    ]
 }
 
 pub fn covariance(a: &[f64], b: &[f64]) -> f64 {

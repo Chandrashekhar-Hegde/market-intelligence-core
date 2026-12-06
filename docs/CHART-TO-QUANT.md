@@ -301,6 +301,31 @@ with numbers.
    reaction with no track record. Every change is recorded and scored after 1 and 5 sessions
    against costs in `/calibration` → `news_flips`; the label stays until that record exists.
 
+## 13. "Let me day trade": buy at the open, sell by the close
+
+1. **Original idea.** The owner's, 6 Dec 2026: Plan should offer intraday, 1-day and
+   multi-day trading, not only holding for weeks.
+2. **What we did.** `planner::intraday` and `plan_intraday`, used by `/api/v1/plan?intraday=true`
+   and the Plan screen's "Intraday" tab.
+   - Each choice is bought at the open and sold at the close, on every past session that NSE's
+     full daily file covers for all its holdings (up to 500 days; about 520 exist).
+   - A stop sells at `1 − stop` of the open when the day's low reached it. The stop is the widest
+     that keeps the worst 5% within the user's limit, as for longer plans.
+   - Intraday costs are `EQUITY_INTRADAY`, 0.126% a round trip, with no DP charge.
+3. **The maths.** The result on day d is Σ units × price × g − costs, where g = close/open, or
+   1 − stop when low ≤ open × (1 − stop). Each past day is one outcome: no bootstrap and no drift
+   added, so this is what open-to-close actually did. The pick rule is the same as every plan's.
+4. **Who.** Day trading's record among individuals: Barber, Lee, Liu & Odean, Taiwan's day
+   traders (most lose after costs). SEBI's own study of intraday traders in India (FY23) found
+   about 70% lost money.
+5. **References.** Neither is in `REFERENCES.md` yet: they are named here only, until their DOI
+   or source is checked. `SHORT_TERM_EVIDENCE` (the app's own NIFTY 50 study) is quoted beside
+   every intraday plan.
+6. **Result on NSE.** Across the NIFTY 50 over 10 years, buying at the open and selling at the
+   close lost 0.17% a trade after costs (`SHORT_TERM_EVIDENCE`). The Plan shows each choice's own
+   record over its last sessions, after the 0.126% costs. Its "chance it made money" is a count
+   of past days, not a forecast, and no intraday rule has passed a test, so there is no call.
+
 ---
 
 ## Not covered yet
