@@ -12,10 +12,11 @@ pub struct NewsView {
     _task: Task<()>,
 }
 
-/// How often the desk is fetched again. The server polls its feeds every minute in market hours.
-pub const REFRESH: std::time::Duration = std::time::Duration::from_secs(60);
+/// How often the desk is fetched again. The server rebuilds it every minute around the clock,
+/// so a new story shows within about a minute and a half of reaching a feed.
+pub const REFRESH: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// A story's age when the desk was put together: "just now", "12 min ago", "3 h ago", "2 days ago".
+/// A story's age at `now` (this computer's clock): "just now", "12 min ago", "3 h ago", "2 days ago".
 pub fn ago(
     as_of: Option<chrono::DateTime<chrono::Utc>>,
     published: Option<chrono::DateTime<chrono::Utc>>,
@@ -98,7 +99,11 @@ impl Render for NewsView {
             "Read by {}{}",
             reader_name(&desk.reader),
             desk.as_of
-                .map(|t| format!(" · as of {} · refreshed every minute", ist(t)))
+                .map(|t| format!(
+                    " · as of {} · updated {}",
+                    ist(t),
+                    ago(Some(crate::fmt::now()), Some(t))
+                ))
                 .unwrap_or_default()
         );
         let leaning: Vec<_> = desk.leans.iter().filter(|l| l.lean != 0).collect();
@@ -121,7 +126,7 @@ impl Render for NewsView {
                     .border_b_1()
                     .border_color(border)
                     .child(crate::ui::link(("story", ix), s.title.clone(), &s.url, cx).test_support())
-                    .child(div().text_xs().text_color(muted).child(format!("{} · {} · {}{}", ago(desk.as_of, s.seen_at), s.publisher, s.theme, if effects.is_empty() { String::new() } else { format!(" · {effects}") })))
+                    .child(div().text_xs().text_color(muted).child(format!("{} · {} · {}{}", ago(Some(crate::fmt::now()), s.seen_at), s.publisher, s.theme, if effects.is_empty() { String::new() } else { format!(" · {effects}") })))
             }))
     }
 }

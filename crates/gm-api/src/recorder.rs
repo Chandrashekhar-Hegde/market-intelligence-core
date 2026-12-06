@@ -44,6 +44,15 @@ pub struct Record {
 pub const BACKFILL_FILE: &str = "news_backfill.jsonl";
 /// The model's company readings of recorded headlines, one `{title, reading}` per line.
 pub const MODEL_FILE: &str = "model_readings.jsonl";
+/// The model's market readings of desk headlines (theme and asset effects), kept so a restart
+/// doesn't fall back to the keyword reader while the model reads ~150 headlines again (0.22).
+pub const MARKET_FILE: &str = "market_readings.jsonl";
+
+#[derive(Serialize, Deserialize)]
+struct MarketRow {
+    title: String,
+    reading: gm_integrations::llm::MarketReading,
+}
 
 #[derive(Serialize, Deserialize)]
 struct ModelRow {
@@ -210,6 +219,47 @@ impl Recorder {
         std::fs::write(&tmp, lines.join("\n") + "\n")?;
         std::fs::rename(tmp, &path)?;
         Ok(true)
+    }
+
+    /// The model's stored market readings, by title.
+    pub fn market_readings(
+        &self,
+    ) -> std::collections::HashMap<String, gm_integrations::llm::MarketReading> {
+        let Ok(file) = std::fs::File::open(self.path.with_file_name(MARKET_FILE)) else {
+            return Default::default();
+        };
+        BufReader::new(file)
+            .lines()
+            .map_while(Result::ok)
+            .filter_map(|l| serde_json::from_str::<MarketRow>(&l).ok())
+            .map(|r| (r.title, r.reading))
+            .collect()
+    }
+
+    pub fn append_market_readings(
+        &self,
+        rows: &[(String, gm_integrations::llm::MarketReading)],
+    ) -> std::io::Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let _guard = self.seen.lock().expect("recorder lock");
+        let mut text = String::new();
+        for (title, reading) in rows {
+            text.push_str(
+                &serde_json::to_string(&MarketRow {
+                    title: title.clone(),
+                    reading: reading.clone(),
+                })
+                .expect("serialises"),
+            );
+            text.push('\n');
+        }
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.path.with_file_name(MARKET_FILE))?
+            .write_all(text.as_bytes())
     }
 
     /// The model's stored readings, by title.
@@ -443,6 +493,15 @@ mod tests {
         assert_eq!(live.import_model_readings(&model).unwrap(), 1);
         assert_eq!(live.import_model_readings(&model).unwrap(), 0);
         assert_eq!(live.model_readings().len(), 1);
+        // The model's market readings are kept across a restart too (0.22).
+        let reading: gm_integrations::llm::MarketReading = (
+            "Rates".into(),
+            vec![("banks".into(), 1, "RBI holds".into())],
+        );
+        live.append_market_readings(&[("RBI holds".into(), reading.clone())])
+            .unwrap();
+        let reopened = Recorder::open(&dir.join("dst")).unwrap();
+        assert_eq!(reopened.market_readings()["RBI holds"], reading);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

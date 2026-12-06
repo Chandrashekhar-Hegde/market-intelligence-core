@@ -135,6 +135,8 @@ struct AppState {
     /// Asset prices, the desk reading and Explore's news-changed leans (`news_move`).
     news_moves: news_move::Caches,
     brief: brief::Cache,
+    /// The news desk's latest build (every minute), each source's last good copy and its lag.
+    desk: Arc<std::sync::Mutex<DeskCache>>,
     /// Gemini's plain-words explanations, per section and facts (`explain`).
     explained: explain::Cache,
     /// Every NSE listing's last two years and the screen built on them.
@@ -398,6 +400,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         today: Arc::default(),
         news_moves: Default::default(),
         brief: Arc::default(),
+        desk: Arc::default(),
         explained: Arc::default(),
         exchange: Arc::default(),
         markets: Arc::default(),
@@ -459,7 +462,28 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
     exchange::load_snapshot(&state);
     boards::load_snapshot(&state);
     funds::load_snapshot(&state);
+    // The model's readings from before the restart, so the desk doesn't wait ~30 minutes for
+    // them again (0.22).
+    if let (Some(llm), Some(rec)) = (state.llm.clone(), state.recorder.clone()) {
+        tokio::task::spawn_blocking(move || {
+            let (company, market) = (rec.model_readings(), rec.market_readings());
+            tracing::info!(
+                company = company.len(),
+                market = market.len(),
+                "model readings loaded"
+            );
+            llm.remember(company, market);
+        });
+    }
     if config.warm_today {
+        // The desk is built every minute around the clock: nobody's request waits for the feeds.
+        let desk_state = state.clone();
+        tokio::spawn(async move {
+            loop {
+                desk_build(&desk_state).await;
+                tokio::time::sleep(DESK_EVERY).await;
+            }
+        });
         today::spawn_warmer(state.clone());
         exchange::spawn(state.clone());
         boards::spawn(state.clone());
@@ -469,8 +493,9 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         let state = state.clone();
         tokio::spawn(async move {
             let mut refitted: Option<std::time::Instant> = None;
+            let mut market_known: Option<std::collections::HashSet<String>> = None;
             loop {
-                let (_, stories) = desk_stories(&state).await;
+                let (_, stories, _) = desk_snapshot(&state).await;
                 // Keep the model's readings warm for the desk and company news.
                 if let Some(llm) = &state.llm {
                     let titles: Vec<String> = stories.iter().map(|s| s.title.clone()).collect();
@@ -501,6 +526,24 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
                         .collect();
                     if let Err(error) = rec.append_model_readings(&rows) {
                         tracing::warn!(%error, "could not store model readings");
+                    }
+                    // And its market readings of every desk headline.
+                    let known = market_known
+                        .get_or_insert_with(|| rec.market_readings().into_keys().collect());
+                    let titles: Vec<String> = stories
+                        .iter()
+                        .map(|s| s.title.clone())
+                        .filter(|t| !known.contains(t))
+                        .collect();
+                    let rows: Vec<_> = titles
+                        .iter()
+                        .cloned()
+                        .zip(llm.cached_market(&titles))
+                        .filter_map(|(t, r)| r.map(|r| (t, r)))
+                        .collect();
+                    match rec.append_market_readings(&rows) {
+                        Ok(()) => known.extend(rows.into_iter().map(|(t, _)| t)),
+                        Err(error) => tracing::warn!(%error, "could not store market readings"),
                     }
                 }
                 let writer = Arc::clone(&rec);
@@ -2312,7 +2355,7 @@ fn nse_hours(now: chrono::DateTime<chrono::Utc>) -> bool {
 async fn desk_stories(
     state: &AppState,
 ) -> (Vec<serde_json::Value>, Vec<gm_integrations::news::Story>) {
-    use gm_integrations::news::{Story, dedupe_key};
+    use gm_integrations::news::Story;
     let topics = DESK_QUERIES.map(|(name, query)| {
         let news = state.news.clone();
         async move {
@@ -2329,26 +2372,167 @@ async fn desk_stories(
     let (feeds, topics) = tokio::join!(state.news.feeds(), futures_util::future::join_all(topics));
     let mut sources = Vec::new();
     let mut stories: Vec<Story> = Vec::new();
+    let mut desk = state.desk.lock().expect("desk lock");
     for (name, result) in feeds.into_iter().chain(topics) {
-        match result {
-            Ok(found) => {
-                sources.push(serde_json::json!({ "name": name, "ok": true, "count": found.len(), "error": null }));
-                // Each source, Google's topic searches included, takes its own turn in the
-                // fair mix (so Moneycontrol isn't one share of 'Google News').
-                stories.extend(found.iter().cloned().map(|mut st| {
+        let (source, found) = merge_source(&mut desk.last_good, name, result);
+        sources.push(source);
+        stories.extend(found);
+    }
+    drop(desk);
+    (sources, earliest_copies(stories))
+}
+
+/// One source's stories for the desk, each tagged with the source (so each takes its own turn in
+/// the fair mix). A source that fails keeps its last good stories (0.22): dropping them made the
+/// desk's times jump back and forth as feeds came and went.
+fn merge_source(
+    last_good: &mut std::collections::HashMap<String, Vec<gm_integrations::news::Story>>,
+    name: &str,
+    result: Result<
+        std::sync::Arc<Vec<gm_integrations::news::Story>>,
+        gm_integrations::ProviderError,
+    >,
+) -> (serde_json::Value, Vec<gm_integrations::news::Story>) {
+    match result {
+        Ok(found) => {
+            let found: Vec<_> = found
+                .iter()
+                .cloned()
+                .map(|mut st| {
                     st.source = name.to_string();
                     st
-                }));
-            }
-            Err(e) => sources.push(
-                serde_json::json!({ "name": name, "ok": false, "count": 0, "error": e.to_string() }),
-            ),
+                })
+                .collect();
+            last_good.insert(name.to_string(), found.clone());
+            (
+                serde_json::json!({ "name": name, "ok": true, "count": found.len(), "error": null }),
+                found,
+            )
+        }
+        Err(e) => {
+            let kept = last_good.get(name).cloned().unwrap_or_default();
+            (
+                serde_json::json!({
+                    "name": name, "ok": false, "count": kept.len(), "kept": !kept.is_empty(),
+                    "error": e.to_string(),
+                }),
+                kept,
+            )
         }
     }
-    stories.sort_by_key(|s| std::cmp::Reverse(s.seen_at));
+}
+
+/// One copy of each story, newest first, each at its earliest time: a later copy (a syndicated
+/// repost) can't move a story's time.
+fn earliest_copies(
+    mut stories: Vec<gm_integrations::news::Story>,
+) -> Vec<gm_integrations::news::Story> {
+    stories.sort_by_key(|s| s.seen_at);
     let mut seen = std::collections::HashSet::new();
-    stories.retain(|s| seen.insert(dedupe_key(&s.title)));
-    (sources, stories)
+    stories.retain(|s| seen.insert(gm_integrations::news::dedupe_key(&s.title)));
+    stories.sort_by_key(|s| std::cmp::Reverse(s.seen_at));
+    stories
+}
+
+/// The desk is rebuilt this often around the clock (0.22): feeds are cached for about a minute,
+/// so a faster loop finds nothing new.
+const DESK_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+/// A request fetches the feeds itself only when the last build is older than this (tests, or a
+/// stalled loop).
+const DESK_FRESH: std::time::Duration = std::time::Duration::from_secs(3 * 60);
+/// Lags kept per source for its median (about the last hour or two of new stories).
+const LAG_KEEP: usize = 50;
+/// A story first seen more than this after its publisher's time is an old one resurfacing, not
+/// a measure of how fast the feed is.
+const LAG_MAX_MINUTES: f64 = 360.0;
+
+#[derive(Default)]
+struct DeskCache {
+    /// The last build: when, the sources' states and every story.
+    built: Option<(
+        chrono::DateTime<chrono::Utc>,
+        Vec<serde_json::Value>,
+        Vec<gm_integrations::news::Story>,
+    )>,
+    /// Each source's last good stories, served while it fails.
+    last_good: std::collections::HashMap<String, Vec<gm_integrations::news::Story>>,
+    /// Per source, minutes from the publisher's time to this server first seeing the story.
+    lags: std::collections::HashMap<String, std::collections::VecDeque<f64>>,
+}
+
+/// The middle value, for a source's lag.
+fn median(v: &std::collections::VecDeque<f64>) -> Option<f64> {
+    let mut s: Vec<f64> = v.iter().copied().collect();
+    s.sort_by(f64::total_cmp);
+    s.get(s.len() / 2).copied()
+}
+
+/// Fetches every feed once, measures each source's lag on the stories new since the last build,
+/// and keeps the result for every request until the next build.
+async fn desk_build(
+    state: &AppState,
+) -> (
+    chrono::DateTime<chrono::Utc>,
+    Vec<serde_json::Value>,
+    Vec<gm_integrations::news::Story>,
+) {
+    use gm_integrations::news::dedupe_key;
+    let (mut sources, stories) = desk_stories(state).await;
+    let now = chrono::Utc::now();
+    let mut desk = state.desk.lock().expect("desk lock");
+    if let Some((_, _, before)) = &desk.built {
+        let known: std::collections::HashSet<String> =
+            before.iter().map(|s| dedupe_key(&s.title)).collect();
+        let new: Vec<(String, f64)> = stories
+            .iter()
+            .filter(|s| !known.contains(&dedupe_key(&s.title)))
+            .map(|s| {
+                (
+                    s.source.clone(),
+                    (now - s.seen_at).num_seconds() as f64 / 60.0,
+                )
+            })
+            .filter(|(_, m)| (0.0..=LAG_MAX_MINUTES).contains(m))
+            .collect();
+        for (source, minutes) in new {
+            let q = desk.lags.entry(source).or_default();
+            q.push_back(minutes);
+            if q.len() > LAG_KEEP {
+                q.pop_front();
+            }
+        }
+    }
+    for src in &mut sources {
+        let lag = src["name"]
+            .as_str()
+            .and_then(|n| desk.lags.get(n))
+            .and_then(median);
+        src["lag_minutes"] = serde_json::json!(lag.map(|m| (m * 10.0).round() / 10.0));
+    }
+    desk.built = Some((now, sources.clone(), stories.clone()));
+    (now, sources, stories)
+}
+
+/// The latest desk build, or a fresh one when there is none recent.
+async fn desk_snapshot(
+    state: &AppState,
+) -> (
+    Vec<serde_json::Value>,
+    Vec<gm_integrations::news::Story>,
+    chrono::DateTime<chrono::Utc>,
+) {
+    let built = state.desk.lock().expect("desk lock").built.clone();
+    match built {
+        Some((at, sources, stories))
+            if (chrono::Utc::now() - at).to_std().unwrap_or_default() < DESK_FRESH =>
+        {
+            (sources, stories, at)
+        }
+        _ => {
+            let (at, sources, stories) = desk_build(state).await;
+            (sources, stories, at)
+        }
+    }
 }
 
 /// Once a trading day, after 16:00 IST: the day's 1-minute bars for every NIFTY 50 stock and
@@ -2658,14 +2842,15 @@ struct DeskRead {
     stories: Vec<gm_integrations::news::Story>,
     readings: Vec<(gm_domain::analysis::macro_news::MacroReading, f64)>,
     leans: Vec<gm_domain::analysis::macro_news::AssetLean>,
-    now: chrono::DateTime<chrono::Utc>,
+    /// When the desk was built: the time it is "as of".
+    built: chrono::DateTime<chrono::Utc>,
     n_model: usize,
 }
 
 async fn desk_read(state: &AppState) -> DeskRead {
     use gm_domain::analysis::macro_news::{asset_leans, read_macro};
     use gm_integrations::news::Story;
-    let (sources, mut stories) = desk_stories(state).await;
+    let (sources, mut stories, built) = desk_snapshot(state).await;
     // Ages run from the newest story (never later than now): in a session that is minutes ago;
     // over a weekend the desk reads "as of" Friday's news instead of decaying it to nothing.
     let now = stories
@@ -2708,7 +2893,7 @@ async fn desk_read(state: &AppState) -> DeskRead {
         stories,
         readings,
         leans,
-        now,
+        built,
         n_model,
     }
 }
@@ -2719,7 +2904,7 @@ async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
         stories,
         readings,
         leans,
-        now,
+        built,
         n_model,
     } = desk_read(&state).await;
     let items: Vec<_> = stories
@@ -2754,7 +2939,9 @@ async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
             },
             None => "built-in".to_string(),
         },
-        "as_of": now,
+        // The build's own time, which only moves forward (it was the newest story's, which
+        // jumped back whenever a feed dropped out).
+        "as_of": built,
     }))
 }
 
@@ -4889,6 +5076,47 @@ mod tests {
         assert!(!nse_hours(at("2026-11-29T06:30:00Z")));
     }
 
+    #[test]
+    fn a_failing_feed_keeps_its_last_stories_and_a_repost_keeps_the_first_time() {
+        use gm_integrations::news::Story;
+        let story = |title: &str, at: &str| Story {
+            title: title.into(),
+            url: String::new(),
+            publisher: "P".into(),
+            source: String::new(),
+            seen_at: at.parse().unwrap(),
+            summary: None,
+        };
+        let mut last = std::collections::HashMap::new();
+        let first = Arc::new(vec![story("RBI holds rates", "2026-12-06T03:00:00Z")]);
+        let (src, got) = merge_source(&mut last, "Mint", Ok(first));
+        assert_eq!((src["ok"].clone(), got.len()), (serde_json::json!(true), 1));
+        assert_eq!(got[0].source, "Mint");
+        // The next fetch fails: the last stories stay on the desk, marked as kept.
+        let down = Err(gm_integrations::ProviderError::Unavailable(
+            "timeout".into(),
+        ));
+        let (src, got) = merge_source(&mut last, "Mint", down);
+        assert_eq!(src["ok"], false);
+        assert_eq!(src["kept"], true);
+        assert_eq!(got[0].title, "RBI holds rates");
+        // A later repost of the same story doesn't move its time.
+        let both = earliest_copies(vec![
+            story("RBI holds rates", "2026-12-06T03:20:00Z"),
+            story("RBI holds rates", "2026-12-06T03:00:00Z"),
+            story("Gold rises", "2026-12-06T03:10:00Z"),
+        ]);
+        let times: Vec<String> = both
+            .iter()
+            .map(|s| s.seen_at.format("%H:%M").to_string())
+            .collect();
+        assert_eq!(
+            times,
+            ["03:10", "03:00"],
+            "newest first, each at its first time"
+        );
+    }
+
     #[tokio::test]
     async fn desk_reads_market_news_into_asset_leans() {
         let (status, body) = get_json(news_app(false, true).await, "/api/v1/desk").await;
@@ -4904,6 +5132,14 @@ mod tests {
                 .any(|s| s["name"] == "Google News: Moneycontrol")
         );
         assert!(sources.iter().all(|s| s["ok"] == true), "{sources:?}");
+        // "As of" is when the desk was built, not the newest story's time, so it never runs
+        // backwards (0.22); each source reports its measured lag once it has new stories.
+        let as_of: chrono::DateTime<chrono::Utc> = body["as_of"].as_str().unwrap().parse().unwrap();
+        assert!(
+            (chrono::Utc::now() - as_of).num_seconds().abs() < 60,
+            "{as_of}"
+        );
+        assert!(sources.iter().all(|s| s.get("lag_minutes").is_some()));
         let stories = body["stories"].as_array().unwrap();
         assert!(
             stories.len() > 50 && stories.len() <= 150,

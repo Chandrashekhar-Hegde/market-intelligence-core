@@ -34,13 +34,31 @@ const KINDS: [&str; 14] = [
     "general",
 ];
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LlmConfig {
     pub base_url: String,
     pub model: String,
     pub api_key: Option<String>,
     /// Gap between background requests (free tiers allow about 15 a minute).
     pub pace: Duration,
+}
+
+/// The keys never reach a log: Debug shows how many there are, not what they are.
+impl std::fmt::Debug for LlmConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LlmConfig")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field(
+                "api_key",
+                &self
+                    .api_key
+                    .as_deref()
+                    .map(|k| format!("<{} key(s) hidden>", keys_in(k))),
+            )
+            .field("pace", &self.pace)
+            .finish()
+    }
 }
 
 impl LlmConfig {
@@ -462,6 +480,16 @@ const MIN_SPLIT: usize = 4;
 
 impl LlmReader {
     /// What the model has already read, without asking it anything.
+    /// Readings kept from before a restart, so they aren't asked for again.
+    pub fn remember(
+        &self,
+        company: impl IntoIterator<Item = (String, Reading)>,
+        market: impl IntoIterator<Item = (String, MarketReading)>,
+    ) {
+        self.cache.lock().expect("cache lock").extend(company);
+        self.market_cache.lock().expect("cache lock").extend(market);
+    }
+
     pub fn cached(&self, titles: &[String]) -> Vec<Option<Reading>> {
         let cache = self.cache.lock().expect("cache lock");
         titles.iter().map(|t| cache.get(t).cloned()).collect()
@@ -577,7 +605,7 @@ impl LlmReader {
     }
 }
 
-const DAILY_LIMIT: &str = "over its free daily limit; it resets at 13:30 IST";
+const DAILY_LIMIT: &str = "over its free daily limit; it resets at midnight Pacific time (13:30 IST in winter, 12:30 IST in summer)";
 /// After a "requests per day" refusal, wait this long before asking again rather than spending
 /// every retry on a closed quota.
 const DAILY_LIMIT_BACKOFF: Duration = Duration::from_secs(30 * 60);
@@ -624,6 +652,19 @@ fn error_message(body: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn debug_never_shows_a_key() {
+        let config = LlmConfig {
+            base_url: "https://x".into(),
+            model: "m".into(),
+            api_key: Some("sk-secret-one,sk-secret-two".into()),
+            pace: Duration::ZERO,
+        };
+        let shown = format!("{config:?}");
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(shown.contains("<2 key(s) hidden>"), "{shown}");
+    }
+
     use super::*;
 
     #[test]

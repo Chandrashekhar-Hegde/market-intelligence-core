@@ -27,8 +27,7 @@ use gm_integrations::universe::{NIFTY50, OTHER_ASSETS, companies_named};
 use serde::Deserialize;
 
 use super::{
-    ApiError, AppState, desk_stories, is_single_stock, read_stories, trading_signals,
-    validate_symbol, vote_on,
+    ApiError, AppState, is_single_stock, read_stories, trading_signals, validate_symbol, vote_on,
 };
 
 pub const TTL: Duration = Duration::from_secs(30 * 60);
@@ -153,7 +152,7 @@ pub(crate) type CompanyNews =
 
 /// Today's news vote per NIFTY 50 company, from the desk's headlines that name it.
 pub(crate) async fn company_news(state: &AppState) -> CompanyNews {
-    let (_, stories) = desk_stories(state).await;
+    let (_, stories, _) = crate::desk_snapshot(state).await;
     let mut by_symbol: HashMap<String, Vec<gm_integrations::news::Story>> = HashMap::new();
     for story in stories {
         for symbol in companies_named(&story.title) {
