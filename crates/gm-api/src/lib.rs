@@ -2476,33 +2476,11 @@ async fn desk_build(
     Vec<serde_json::Value>,
     Vec<gm_integrations::news::Story>,
 ) {
-    use gm_integrations::news::dedupe_key;
     let (mut sources, stories) = desk_stories(state).await;
     let now = chrono::Utc::now();
     let mut desk = state.desk.lock().expect("desk lock");
     if let Some((_, _, before)) = &desk.built {
-        let known: std::collections::HashSet<String> =
-            before.iter().map(|s| dedupe_key(&s.title)).collect();
-        // Only stories published after the source's newest one last time: a search that
-        // re-ranks an hours-old story into its results is not a feed being slow.
-        let mut newest: std::collections::HashMap<&str, chrono::DateTime<chrono::Utc>> =
-            std::collections::HashMap::new();
-        for s in before {
-            let n = newest.entry(s.source.as_str()).or_insert(s.seen_at);
-            *n = (*n).max(s.seen_at);
-        }
-        let new: Vec<(String, f64)> = stories
-            .iter()
-            .filter(|s| !known.contains(&dedupe_key(&s.title)))
-            .filter(|s| newest.get(s.source.as_str()).is_none_or(|n| s.seen_at > *n))
-            .map(|s| {
-                (
-                    s.source.clone(),
-                    (now - s.seen_at).num_seconds() as f64 / 60.0,
-                )
-            })
-            .filter(|(_, m)| (0.0..=LAG_MAX_MINUTES).contains(m))
-            .collect();
+        let new = fresh_lags(before, &stories, now);
         for (source, minutes) in new {
             let q = desk.lags.entry(source).or_default();
             q.push_back(minutes);
@@ -2520,6 +2498,42 @@ async fn desk_build(
     }
     desk.built = Some((now, sources.clone(), stories.clone()));
     (now, sources, stories)
+}
+
+/// Minutes from publication to first sight here, for stories that are new since the last build.
+/// Only stories published after the source's newest one last time count: a search that
+/// re-ranks an hours-old story is not a feed being slow, and a source with nothing last time
+/// (it failed, or the server just started) only sets its baseline.
+fn fresh_lags(
+    before: &[gm_integrations::news::Story],
+    stories: &[gm_integrations::news::Story],
+    now: chrono::DateTime<chrono::Utc>,
+) -> Vec<(String, f64)> {
+    use gm_integrations::news::dedupe_key;
+    let known: std::collections::HashSet<String> =
+        before.iter().map(|s| dedupe_key(&s.title)).collect();
+    let mut newest: std::collections::HashMap<&str, chrono::DateTime<chrono::Utc>> =
+        std::collections::HashMap::new();
+    for s in before {
+        let n = newest.entry(s.source.as_str()).or_insert(s.seen_at);
+        *n = (*n).max(s.seen_at);
+    }
+    stories
+        .iter()
+        .filter(|s| !known.contains(&dedupe_key(&s.title)))
+        .filter(|s| {
+            newest
+                .get(s.source.as_str())
+                .is_some_and(|n| s.seen_at > *n)
+        })
+        .map(|s| {
+            (
+                s.source.clone(),
+                (now - s.seen_at).num_seconds() as f64 / 60.0,
+            )
+        })
+        .filter(|(_, m)| (0.0..=LAG_MAX_MINUTES).contains(m))
+        .collect()
 }
 
 /// The latest desk build, or a fresh one when there is none recent.
@@ -5083,6 +5097,34 @@ mod tests {
         assert!(nse_hours(at("2026-11-30T10:29:00Z")));
         assert!(!nse_hours(at("2026-11-30T10:30:00Z")));
         assert!(!nse_hours(at("2026-11-29T06:30:00Z")));
+    }
+
+    #[test]
+    fn lag_counts_only_stories_newer_than_the_sources_last_newest() {
+        use gm_integrations::news::Story;
+        let story = |title: &str, source: &str, at: &str| Story {
+            title: title.into(),
+            url: String::new(),
+            publisher: "P".into(),
+            source: source.into(),
+            seen_at: at.parse().unwrap(),
+            summary: None,
+        };
+        let now: chrono::DateTime<chrono::Utc> = "2026-12-06T06:00:00Z".parse().unwrap();
+        let before = vec![story("Old Mint story", "Mint", "2026-12-06T05:50:00Z")];
+        let stories = vec![
+            story("Old Mint story", "Mint", "2026-12-06T05:50:00Z"),
+            // New and published after Mint's newest: 3 minutes late.
+            story("Fresh Mint story", "Mint", "2026-12-06T05:57:00Z"),
+            // New to the desk but older than Mint's newest: re-ranked, not slow.
+            story("Back-dated Mint story", "Mint", "2026-12-06T02:30:00Z"),
+            // ET had nothing last build (it failed, or the server just started): baseline only.
+            story("ET backlog", "Economic Times", "2026-12-06T05:00:00Z"),
+        ];
+        assert_eq!(
+            fresh_lags(&before, &stories, now),
+            vec![("Mint".to_string(), 3.0)]
+        );
     }
 
     #[test]
