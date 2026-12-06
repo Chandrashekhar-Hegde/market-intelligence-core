@@ -92,6 +92,35 @@ pub fn lean_label(action: LeanAction, proven: bool) -> &'static str {
     }
 }
 
+/// What to do and when to sell, in one line (0.23): a lean never says "buy" without its exit.
+pub fn exit_line(action: LeanAction, exit: &crate::api::Exit, currency: &str) -> String {
+    let below = match currency {
+        "INR" | "" => format!("₹{}", crate::fmt::price(exit.stop)),
+        c => format!("{} {c}", crate::fmt::price(exit.stop)),
+    };
+    match action {
+        LeanAction::BuyNow => match exit.sell_by {
+            Some(d) => format!(
+                "Buy now → sell by {}, or sooner if it closes below {below}",
+                d.format("%-d %b")
+            ),
+            None => format!("Buy now → sell in a month, or sooner if it closes below {below}"),
+        },
+        LeanAction::Wait => format!("If you own it: keep it; sell if it closes below {below}"),
+        LeanAction::Avoid => "If you own it: sell or trim. Don't add to it now".to_string(),
+    }
+}
+
+/// The same in a few words, for a table cell: "Sell by 6 Jan or below ₹2,444.10".
+pub fn exit_short(action: LeanAction, exit: &crate::api::Exit) -> String {
+    let below = crate::fmt::price(exit.stop);
+    match (action, exit.sell_by) {
+        (LeanAction::BuyNow, Some(d)) => format!("Sell by {} or below {below}", d.format("%-d %b")),
+        (LeanAction::Avoid, _) => "Own it? Sell or trim".to_string(),
+        _ => format!("Own it? Sell below {below}"),
+    }
+}
+
 /// The lean's badge: solid for a proven call, outlined for a lean, so the two never look alike.
 pub fn lean_badge(action: LeanAction, proven: bool, cx: &App) -> Div {
     let c = tokens::lean_color(action, cx);
@@ -237,6 +266,22 @@ pub fn stat_tile(big: impl Into<SharedString>, caption: impl Into<SharedString>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_lean_says_when_to_sell() {
+        let exit = crate::api::Exit {
+            stop: 2444.1,
+            sell_by: chrono::NaiveDate::from_ymd_opt(2027, 1, 6),
+        };
+        assert_eq!(
+            exit_line(LeanAction::BuyNow, &exit, "INR"),
+            "Buy now → sell by 6 Jan, or sooner if it closes below ₹2,444.10"
+        );
+        assert!(
+            exit_line(LeanAction::Wait, &exit, "INR").contains("sell if it closes below ₹2,444.10")
+        );
+        assert!(exit_line(LeanAction::Avoid, &exit, "INR").starts_with("If you own it: sell"));
+    }
     use gm_domain::analysis::lean::State;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{

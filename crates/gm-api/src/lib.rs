@@ -7024,6 +7024,17 @@ mod tests {
                     .contains("Not a proven edge"),
             "{lean}"
         );
+        // When to sell (0.23): a stop under the price, and a sell-by date 21 weekdays on.
+        let exit = &lean["exit"];
+        let price = lean["todo"]["buy_near"].as_f64().unwrap();
+        let stop = exit["stop"].as_f64().unwrap();
+        assert!(stop < price && stop >= price * 0.96 - 1e-9, "{exit}");
+        let sell_by: chrono::NaiveDate =
+            serde_json::from_value(exit["sell_by"].clone()).expect("sell_by");
+        assert!(
+            sell_by > chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
+            "{exit}"
+        );
         assert_eq!(
             reliance["spark"].as_array().unwrap().len(),
             crate::lean::SPARK_DAYS

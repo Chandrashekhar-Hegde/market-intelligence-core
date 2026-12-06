@@ -89,5 +89,6 @@ pub fn view(
     let todo = lean::todo(&closes, l.flip_level, CAPITAL, daily_value(bars));
     let mut v = serde_json::to_value(&l).unwrap_or_default();
     v["todo"] = serde_json::to_value(todo).unwrap_or_default();
+    v["exit"] = crate::exchange::exit_of(&closes, Some(&l), bars.last().map(|b| b.date));
     v
 }

@@ -187,7 +187,7 @@ pub(crate) async fn plan_route(
             .iter()
             .filter(|s| {
                 store.series.get(&s.symbol).is_some_and(|p| {
-                    crate::exchange::lean_now(p, news.get(&s.symbol))["action"] == buy_now
+                    crate::exchange::lean_now(p, news.get(&s.symbol), None)["action"] == buy_now
                 })
             })
             .take(k)
@@ -226,7 +226,7 @@ pub(crate) async fn plan_route(
             if let Some(p) = store.series.get(&h.symbol) {
                 leans.insert(
                     h.symbol.clone(),
-                    crate::exchange::lean_now(p, news.get(&h.symbol)),
+                    crate::exchange::lean_now(p, news.get(&h.symbol), store.days.last().copied()),
                 );
             }
         }

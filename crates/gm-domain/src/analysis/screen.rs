@@ -64,10 +64,13 @@ pub const MOMENTUM_EVIDENCE: &str = "Across the whole NSE (2018–2026, delisted
 /// How many top-momentum stocks the lean lists (as tested).
 pub const MOMENTUM_TOP: usize = 30;
 
-/// An exchange-traded fund, from NSE's naming (BEES, ETF, IETF and the like).
-pub fn is_etf(symbol: &str) -> bool {
+/// An exchange-traded fund, from NSE's naming: the symbol (BEES, ETF, IETF) or, when known,
+/// the name. Many symbols carry no marker (PVTBANKADD is "DSPAMC - DSPPVBKETF", MOSILVER is
+/// "MOTILALAMC - MOSILVER"), but NSE names a fund "<fund house> - <scheme>".
+pub fn is_etf(symbol: &str, name: Option<&str>) -> bool {
     let s = symbol.to_ascii_uppercase();
-    s.ends_with("BEES") || s.contains("ETF") || s.ends_with("IETF")
+    let n = name.unwrap_or_default().to_ascii_uppercase();
+    s.ends_with("BEES") || s.contains("ETF") || n.contains("ETF") || n.contains("AMC - ")
 }
 
 fn crore(v: f64) -> String {
@@ -172,7 +175,7 @@ fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close
     Screened {
         momentum_12_1,
         symbol: symbol.to_string(),
-        etf: is_etf(symbol),
+        etf: is_etf(symbol, None),
         n_days: returns.len(),
         median_value,
         vol_annual,
@@ -254,6 +257,10 @@ mod tests {
             "{w:?}"
         );
         // MAFANG (Mirae FANG+ ETF) has no ETF marker in its symbol: a known miss of the naming rule.
-        assert!(is_etf("NIFTYBEES") && !is_etf("MAFANG") && is_etf("SETFNIF50"));
+        assert!(is_etf("NIFTYBEES", None) && !is_etf("MAFANG", None) && is_etf("SETFNIF50", None));
+        assert!(is_etf("PVTBANKADD", Some("DSPAMC - DSPPVBKETF")));
+        assert!(is_etf("MOSILVER", Some("MOTILALAMC - MOSILVER")));
+        // The fund house itself is a company.
+        assert!(!is_etf("ABSLAMC", Some("ADIT BIRL SUN LIF AMC LTD")));
     }
 }

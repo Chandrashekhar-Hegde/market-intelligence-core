@@ -189,6 +189,10 @@ impl Store {
                     .collect();
                 let values: Vec<f64> = p.iter().map(|x| x.3 as f64).collect();
                 let mut s = screen(sym, &returns, &values, p.last().map_or(0.0, |x| x.1 as f64));
+                s.etf = gm_domain::analysis::screen::is_etf(
+                    sym,
+                    self.names.get(sym).map(String::as_str),
+                );
                 // Once a day, so Explore can list the Buy-now leans without working them out
                 // on every request.
                 s.lean =
@@ -494,7 +498,8 @@ pub fn compute_warnings(state: &AppState) {
         .iter()
         .filter(|(_, d)| d.last().is_some_and(|x| x.t == last))
         .filter_map(|(sym, d)| {
-            let flags = detect(d, gm_domain::analysis::screen::is_etf(sym), &day);
+            let etf = gm_domain::analysis::screen::is_etf(sym, names.get(sym).map(String::as_str));
+            let flags = detect(d, etf, &day);
             let risk = if flags.iter().any(|f| f.risk == Risk::Manipulation) {
                 Risk::Manipulation
             } else {
@@ -517,7 +522,9 @@ pub fn compute_warnings(state: &AppState) {
     // ETFs are left out of the study too: their volume follows creations and redemptions.
     let all: Vec<Vec<gm_domain::analysis::warnings::Day>> = days
         .into_iter()
-        .filter(|(sym, _)| !gm_domain::analysis::screen::is_etf(sym))
+        .filter(|(sym, _)| {
+            !gm_domain::analysis::screen::is_etf(sym, names.get(sym).map(String::as_str))
+        })
         .map(|(_, d)| d)
         .collect();
     let rows = study(&all, split);
@@ -827,7 +834,7 @@ pub async fn universe(
             "currency": "INR",
             "names": names_of(&store.names, &m),
             // Sparklines, the action and the cost of ₹10 lakh, as on every other view.
-            "leans": leans_of(&store.series, &m, &overlay),
+            "leans": leans_of(&store.series, &m, &overlay, store.days.last().copied()),
             "items": m,
         }));
     }
@@ -857,7 +864,7 @@ pub async fn universe(
             "currency": "INR",
             "names": names_of(&store.names, &m),
             // Sparklines, the action and the cost of ₹10 lakh, as on every other view.
-            "leans": leans_of(&store.series, &m, &overlay),
+            "leans": leans_of(&store.series, &m, &overlay, store.days.last().copied()),
             "items": m,
         }));
     }
@@ -915,7 +922,7 @@ pub async fn universe(
         "currency": "INR",
         "note": market_note.map(str::to_string).or_else(structure_note),
         "names": names_of(&store.names, &items),
-        "leans": leans_of(&store.series, &items, &overlay),
+        "leans": leans_of(&store.series, &items, &overlay, store.days.last().copied()),
         "items": items,
     }))
 }
@@ -930,14 +937,34 @@ pub(crate) fn closes_of(pts: &[Point]) -> Vec<f64> {
     closes
 }
 
+/// When to sell (0.23): below the lean's stop (the 200-day average, or 4% under the price,
+/// whichever is closer), and otherwise once the month the lean was measured over ends, counted
+/// in weekdays from the last close.
+pub(crate) fn exit_of(
+    closes: &[f64],
+    l: Option<&gm_domain::analysis::lean::Lean>,
+    last_day: Option<NaiveDate>,
+) -> serde_json::Value {
+    use gm_domain::analysis::lean::{HORIZON, stop_for};
+    match (l, closes.last()) {
+        (Some(l), Some(&entry)) => serde_json::json!({
+            "stop": stop_for(entry, l.flip_level),
+            "sell_by": last_day.map(|d| crate::plan::sell_by(d, HORIZON)),
+        }),
+        _ => serde_json::Value::Null,
+    }
+}
+
 /// A listing's lean today with news applied (0.22): what Plan offers and shows.
 pub(crate) fn lean_now(
     pts: &[Point],
     news: Option<&crate::news_move::NewsLean>,
+    last_day: Option<NaiveDate>,
 ) -> serde_json::Value {
     let closes = closes_of(pts);
     let l = gm_domain::analysis::lean::lean(&closes, None, None);
     serde_json::json!({
+        "exit": exit_of(&closes, l.as_ref(), last_day),
         "action": news.map(|n| n.action).or(l.as_ref().map(|l| l.action)),
         "news_driven": news.is_some(),
         "driver": news.and_then(|n| n.driver.as_ref()),
@@ -952,6 +979,7 @@ fn leans_of<'a>(
     series: &'a HashMap<String, Vec<Point>>,
     items: &[&Screened],
     news: &HashMap<String, crate::news_move::NewsLean>,
+    last_day: Option<NaiveDate>,
 ) -> HashMap<&'a String, serde_json::Value> {
     use gm_domain::analysis::{impact, lean};
     items
@@ -981,6 +1009,7 @@ fn leans_of<'a>(
                     "headline": l.as_ref().map(|l| l.headline.as_str()),
                     "spark": &closes[closes.len().saturating_sub(crate::lean::SPARK_DAYS)..],
                     "impact_10l": v.get(v.len() / 2).and_then(|d| impact::impact(1e6, *d, sd)),
+                    "exit": exit_of(&closes, l.as_ref(), last_day),
                 }),
             )
         })

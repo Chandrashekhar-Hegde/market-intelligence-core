@@ -518,21 +518,30 @@ impl Render for MixView {
                                 )
                                 .child(div().w(tokens::COL_ACTION).text_sm().children(lean.map(
                                     |l| {
-                                        div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(tokens::ink(
-                                                tokens::lean_color(l.action, cx),
-                                                cx,
-                                            ))
-                                            .child(format!(
-                                                "{}{}",
-                                                crate::ui::lean_label(l.action, l.proven),
-                                                if l.action == LeanAction::Avoid {
-                                                    " · think again"
-                                                } else {
-                                                    ""
-                                                }
-                                            ))
+                                        v_flex()
+                                            .child(
+                                                div()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(tokens::ink(
+                                                        tokens::lean_color(l.action, cx),
+                                                        cx,
+                                                    ))
+                                                    .child(format!(
+                                                        "{}{}",
+                                                        crate::ui::lean_label(l.action, l.proven),
+                                                        if l.action == LeanAction::Avoid {
+                                                            " · think again"
+                                                        } else {
+                                                            ""
+                                                        }
+                                                    )),
+                                            )
+                                            // When to sell (0.23).
+                                            .children(l.exit.as_ref().map(|e| {
+                                                div()
+                                                    .text_xs()
+                                                    .child(crate::ui::exit_short(l.action, e))
+                                            }))
                                     },
                                 )))
                                 .child(div().w(tokens::SPARK_W).children(
