@@ -743,6 +743,9 @@ pub struct Universe {
     pub n_listings: usize,
     pub n_consider: usize,
     pub n_avoid: usize,
+    /// How many avoided listings each reason covers: thin, new, jumpy (0.23).
+    #[serde(default)]
+    pub avoid_reasons: std::collections::HashMap<String, usize>,
     #[serde(default)]
     pub note: Option<String>,
     pub items: Vec<Listing>,
@@ -802,6 +805,8 @@ pub struct Fund {
     pub return_3m: Option<f64>,
     pub return_1y: Option<f64>,
     pub index: Option<String>,
+    #[serde(default)]
+    pub spark: Vec<f64>,
 }
 
 #[derive(Clone, Deserialize)]

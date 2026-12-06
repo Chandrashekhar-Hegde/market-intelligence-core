@@ -1,4 +1,4 @@
-//! Explore: every NSE stock and ETF, screened. What is fit to consider, what to avoid and why;
+//! Explore: every NSE stock and ETF, screened. What passes the safety checks, what to avoid and why;
 //! click a row for its full analysis.
 use gpui_kit::component::{
     ActiveTheme, Selectable as _,
@@ -307,8 +307,8 @@ impl Render for ExploreView {
                     .flex_wrap()
                     .gap_2()
                     .items_center()
-                    .child(self.tab("v-consider", "Fit to consider", Some("consider"), None, cx))
-                    .child(self.tab("v-avoid", "Avoid: costly or risky", Some("avoid"), None, cx))
+                    .child(self.tab("v-consider", "Passes safety checks", Some("consider"), None, cx))
+                    .child(self.tab("v-avoid", "Avoid: hard to sell or risky", Some("avoid"), None, cx))
                     .when(india, |r| {
                         r.child(self.tab("v-buy-now", "Buy now", Some("buy_now"), None, cx))
                             .child(self.tab("v-momentum", "Rose most in a year", Some("momentum"), None, cx))
@@ -370,6 +370,7 @@ impl Render for ExploreView {
                             .text_color(muted)
                             .child(div().w(crate::tokens::COL_LABEL).child("Follows"))
                             .child(div().flex_1().child("Fund"))
+                            .child(div().w(crate::tokens::SPARK_W).pl_2().child("Past year"))
                             .child(div().w(crate::tokens::COL_NUM).text_right().child("NAV"))
                             .child(
                                 div()
@@ -401,7 +402,12 @@ impl Render for ExploreView {
                             top.name,
                             pct(top.return_1y)
                         )));
-                    } else if !active {
+                    }
+                    // What happened, in one line: the middle fund's year and the spread (0.23).
+                    if let Some(line) = what_happened(&f.items) {
+                        intro = intro.child(div().mt_1().text_sm().child(line));
+                    }
+                    if !parking && !active {
                         intro = intro.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(
                             "Pick (★): for each index, the fund that kept the most of the index's return over the past year, which mostly means the lowest costs.",
                         ));
@@ -433,6 +439,20 @@ impl Render for ExploreView {
                                             format!("★ {}", x.name)
                                         } else {
                                             x.name.clone()
+                                        }),
+                                )
+                                // Its NAV every 4 weeks over the year (0.23).
+                                .child(
+                                    div()
+                                        .w(crate::tokens::SPARK_W)
+                                        .pl_2()
+                                        .text_color(muted)
+                                        .map(|d| {
+                                            if x.spark.len() < 2 {
+                                                d.child("–")
+                                            } else {
+                                                d.child(crate::ui::sparkline(&x.spark, false, cx))
+                                            }
                                         }),
                                 )
                                 .child(
@@ -479,7 +499,7 @@ impl Render for ExploreView {
             Some(Ok(u)) => {
                 crate::ready(window, cx, "explore");
                 let summary = format!(
-                    "{} listings as of {} ({} trading days of history): {} fit to consider, {} to avoid. Showing {}.{}",
+                    "{} listings as of {} ({} trading days of history): {} pass the safety checks, {} to avoid. Showing {}.{}",
                     u.n_listings,
                     u.as_of.clone().unwrap_or_default(),
                     u.days_of_history,
@@ -577,6 +597,20 @@ impl Render for ExploreView {
                             .clone()
                             .map(|n| div().w_full().mb_2().text_sm().child(n)),
                     )
+                    .children((self.view == "consider").then(|| {
+                        div().w_full().mb_1().text_sm().child(safety_line())
+                    }))
+                    .children((self.view == "avoid" && !u.avoid_reasons.is_empty()).then(|| {
+                        let n = |k: &str| u.avoid_reasons.get(k).copied().unwrap_or(0);
+                        div().w_full().mb_1().text_sm().child(format!(
+                            "Why they are here: {} are hard to sell at a fair price (under ₹1 crore traded on a typical day), {} have too little history (under {} trading days), {} swing too much (over {:.0}% a year). A listing can have more than one reason.",
+                            fmt::count(n("thin")),
+                            fmt::count(n("new")),
+                            fmt::count(gm_domain::analysis::screen::MIN_DAYS),
+                            fmt::count(n("jumpy")),
+                            gm_domain::analysis::screen::MAX_VOL * 100.0
+                        ))
+                    }))
                     .child(div().text_sm().text_color(muted).child(summary))
                     .child(
                         div()
@@ -783,6 +817,34 @@ impl Render for ExploreView {
     }
 }
 
+/// What "Passes safety checks" means, with the screen's own thresholds.
+pub fn safety_line() -> String {
+    use gm_domain::analysis::screen::{MAX_VOL, MIN_DAYS, MIN_TRADED_VALUE};
+    format!(
+        "Passes safety checks means three things: it trades ₹{:.0} crore or more on a typical day (so you can sell at a fair price), it has at least {} trading days (about 2 years) of history, and it swings less than {:.0}% a year. It says nothing about whether the price will rise: the What to do column says that.",
+        MIN_TRADED_VALUE / 1e7,
+        fmt::count(MIN_DAYS),
+        MAX_VOL * 100.0
+    )
+}
+
+/// "Over the past year the middle fund here rose 9.1%; most were between 7.0% and 11.2%."
+fn what_happened(funds: &[crate::api::Fund]) -> Option<String> {
+    let mut y: Vec<f64> = funds.iter().filter_map(|f| f.return_1y).collect();
+    if y.len() < 4 {
+        return None;
+    }
+    y.sort_by(f64::total_cmp);
+    let at = |q: f64| y[((y.len() - 1) as f64 * q).round() as usize];
+    Some(format!(
+        "Over the past year the middle fund here {} {}; most were between {} and {}.",
+        if at(0.5) >= 0.0 { "rose" } else { "fell" },
+        fmt::pct(at(0.5).abs()).trim_start_matches('+'),
+        fmt::pct(at(0.1)),
+        fmt::pct(at(0.9))
+    ))
+}
+
 /// A day's traded value in rupees, short enough for its column: ₹2.7 lakh cr, ₹842 cr, ₹74 lakh.
 /// What each action means, with how it did across NSE (`guide::LEAN_STUDY`).
 fn what_to_do_key(india: bool, cx: &App) -> Div {
@@ -852,6 +914,29 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn safety_checks_and_fund_years_read_plainly() {
+        let line = safety_line();
+        assert!(
+            line.contains("₹1 crore") && line.contains("500 trading days") && line.contains("60%"),
+            "{line}"
+        );
+        let funds: Vec<crate::api::Fund> = (0..10)
+            .map(|k| {
+                serde_json::from_value(serde_json::json!({
+                    "name": format!("F{k}"), "nav": 10.0, "return_1y": 0.05 + 0.01 * k as f64,
+                    "return_1m": null, "return_3m": null, "index": null,
+                }))
+                .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            what_happened(&funds).unwrap(),
+            "Over the past year the middle fund here rose 10.00%; most were between +6.00% and +13.00%."
+        );
+        assert!(what_happened(&funds[..3]).is_none());
+    }
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
 

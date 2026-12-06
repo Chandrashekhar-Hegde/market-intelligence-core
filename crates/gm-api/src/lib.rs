@@ -6114,6 +6114,20 @@ mod tests {
             .await;
             assert!(v["leans"].is_object(), "{view}: {v}");
         }
+        // 5-Star explains itself in plain words, with its record and the near misses (0.23).
+        let (_, five) = get_json(app_for_views.clone(), "/api/v1/universe?view=five_star").await;
+        let note = five["note"].as_str().unwrap();
+        assert!(
+            note.contains("What 5-Star means, simply") && note.contains("one item short"),
+            "{note}"
+        );
+        // Avoid says why, by reason.
+        let (_, avoid) = get_json(app_for_views, "/api/v1/universe?view=avoid").await;
+        let why = &avoid["avoid_reasons"];
+        assert!(
+            why["thin"].is_number() && why["new"].is_number() && why["jumpy"].is_number(),
+            "{why}"
+        );
     }
 
     #[tokio::test]
