@@ -201,6 +201,8 @@ the setup's numbers.
 - The bars are rebuilt from the store: closes adjusted backwards for splits, and open, high and low
   from the full daily file.
 - `note` gives the tested record. It is a watch list, never a call.
+- Since 0.23, rows one checklist item short follow the full matches. Their `reasons` begin "Almost there: lacks …", from `setup::Check::missing`. `q` narrows this view and `momentum` as it does the others.
+- Every other view also answers `avoid_reasons` (0.23): `{thin, new, jumpy}`, how many avoided listings each reason covers.
 
 Since 0.14 (#192) `market=` picks the exchange: `nse` (default), `bse` (the BSE listings of NSE's
 screened shares: `suffix` is `.BO`; BSE's own file isn't fetched because its terms couldn't be
@@ -234,7 +236,8 @@ p-values and `proven`; also `as_of`, `days`, `days_with_delivery`, `split_date`,
 
 `GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
 with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
-factor versions), and a `note` on how to read them.
+factor versions), and a `note` on how to read them. Since 0.23 each scheme also has `spark`: its NAV
+every 4 weeks over the past year (12 of AMFI's dated files), oldest first, ending today.
 
 `GET /api/v1/plan?amount=10000&days=3&max_loss=500&picks=RELIANCE,ITC` (Phase 0.12): the
 time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading days, `max_loss` ₹

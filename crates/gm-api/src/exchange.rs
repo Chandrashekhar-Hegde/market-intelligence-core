@@ -25,7 +25,7 @@ const SNAPSHOT: &str = "exchange.json";
 /// The 5-Star watch lists stocks within this distance under the base's high (the book's
 /// "close to resistance").
 const WATCH_NEAR: f64 = 0.05;
-const FIVE_STAR_NOTE: &str = "Stocks that match the partner's 5-Star checklist at the latest close: above their 50- and 200-day averages, a base of 4 to 8 months that fell 25% or less, a quiet right side, more volume on up days, and within 5% of the base's high. Breakouts first. Tested on every NSE listing since 2016, this setup didn't beat random stocks bought the same day with the same stop by more than chance, so this is a watch list, not a call.";
+const FIVE_STAR_NOTE: &str = "What 5-Star means, simply: a share that has been rising, then rested for 4 to 8 months without falling much, has gone quiet lately, and was bought more than sold while it rested. People who use it buy when the price breaks above the top of that resting range. The five checks: (1) the price is above its 50- and 200-day averages, so it has been rising; (2) the rest fell 25% or less from its high; (3) the last two weeks moved less than the rest of the base; (4) the high was tested a second time, or a quiet day sat inside a strong one; (5) more shares changed hands on up days than on down days. Is it worth following? On every NSE listing since 2016, the 141 breakouts that passed all five won 23% of the time and lost 0.8% a trade on average (held about 6 days, with the setup's own stop), no better than random shares bought the same day with the same stop. So this is a list to watch, not a call.";
 
 /// One listing's day: index into `Store::days`, close, log return from the exchange's previous
 /// close (split-adjusted by NSE), and traded value in rupees.
@@ -781,9 +781,19 @@ pub async fn universe(
         // The partner's 5-Star Setup: liquid stocks whose checklist holds at the latest close
         // and that sit within 5% of the base's high (or have broken it). No call: the study
         // found no edge (five_star.json).
-        let mut m: Vec<(Screened, f64)> = screened
+        // Rows that pass, then (0.23) "almost there": one item short, saying which.
+        let mut m: Vec<(Screened, f64, bool)> = screened
             .iter()
             .filter(|s| s.verdict == Verdict::Consider && !s.etf)
+            .filter(|s| {
+                needle.as_ref().is_none_or(|n| {
+                    s.symbol.contains(n.as_str())
+                        || store
+                            .names
+                            .get(&s.symbol)
+                            .is_some_and(|x| x.to_ascii_uppercase().contains(n.as_str()))
+                })
+            })
             .filter_map(|s| {
                 let bars = store.ohlcv(&s.symbol);
                 let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
@@ -793,10 +803,12 @@ pub async fn universe(
                     &gm_domain::indicators::ema_series(&closes, gm_domain::analysis::setup::TREND_SLOW),
                     bars.len().checked_sub(1)?,
                 )?;
-                (c.passes && c.from_resistance >= -WATCH_NEAR).then(|| {
+                let missing = c.missing();
+                (missing.len() <= 1 && c.from_resistance >= -WATCH_NEAR).then(|| {
                     let mut row = s.clone();
                     row.reasons = vec![format!(
-                        "{} weeks under its high of {:.2}, now {:.1}% {} it; fell {:.0}% at most; last two weeks {:.2} times the base's daily move; {:.1} times the volume on up days.",
+                        "{}{} weeks under its high of {:.2}, now {:.1}% {} it; fell {:.0}% at most; last two weeks {:.2} times the base's daily move; {:.1} times the volume on up days.",
+                        missing.first().map_or(String::new(), |m| format!("Almost there: lacks {m}. ")),
                         (c.base_days as f64 / 5.0).round(),
                         c.resistance,
                         c.from_resistance.abs() * 100.0,
@@ -805,13 +817,15 @@ pub async fn universe(
                         c.tightness,
                         c.volume_ratio
                     )];
-                    (row, c.from_resistance)
+                    (row, c.from_resistance, c.passes)
                 })
             })
             .collect();
-        // Breakouts first, then the nearest to breaking out.
-        m.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let m: Vec<&Screened> = m.iter().map(|(s, _)| s).collect();
+        // Full matches first; within each, breakouts first, then the nearest to breaking out.
+        m.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.total_cmp(&a.1)));
+        let n_pass = m.iter().filter(|r| r.2).count();
+        let n_almost = m.len() - n_pass;
+        let m: Vec<&Screened> = m.iter().map(|(s, _, _)| s).collect();
         return Json(serde_json::json!({
             "as_of": store.days.iter().max(),
             "days_of_history": store.days.len(),
@@ -820,8 +834,8 @@ pub async fn universe(
             "n_avoid": screened.iter().filter(|s| s.verdict == Verdict::Avoid).count(),
             // Few is normal: the study found 141 breakouts passing the whole checklist in 12 years.
             "note": format!(
-                "{} today. That is normal: the whole checklist is strict, and about 12 breakouts a year passed it across all of NSE since 2016, so most days show 0 to 3. {FIVE_STAR_NOTE}",
-                match m.len() {
+                "{} today, and {n_almost} more one item short (listed after them, marked \"Almost there\"). Few is normal: the whole checklist is strict, and about 12 breakouts a year passed it across all of NSE since 2016, so most days show 0 to 3. {FIVE_STAR_NOTE}",
+                match n_pass {
                     0 => "No stock matches".to_string(),
                     1 => "1 stock matches".to_string(),
                     n => format!("{n} stocks match"),
@@ -850,6 +864,16 @@ pub async fn universe(
                 .total_cmp(&a.momentum_12_1.unwrap_or(0.0))
         });
         m.truncate(gm_domain::analysis::screen::MOMENTUM_TOP);
+        // The search box narrows the 30 as it does every other view (0.23).
+        m.retain(|s| {
+            needle.as_ref().is_none_or(|n| {
+                s.symbol.contains(n.as_str())
+                    || store
+                        .names
+                        .get(&s.symbol)
+                        .is_some_and(|x| x.to_ascii_uppercase().contains(n.as_str()))
+            })
+        });
         return Json(serde_json::json!({
             "as_of": store.days.iter().max(),
             "days_of_history": store.days.len(),
@@ -909,12 +933,24 @@ pub async fn universe(
         .iter()
         .filter(|s| s.verdict == Verdict::Consider)
         .count();
+    let avoid_for = |why: &str| {
+        screened
+            .iter()
+            .filter(|s| s.verdict == Verdict::Avoid && s.reasons.iter().any(|r| r.starts_with(why)))
+            .count()
+    };
     Json(serde_json::json!({
         "as_of": store.days.iter().max(),
         "days_of_history": store.days.len(),
         "n_listings": screened.len(),
         "n_consider": consider,
         "n_avoid": screened.len() - consider,
+        // Why the Avoid list is long, by reason (a listing can have more than one; 0.23).
+        "avoid_reasons": {
+            "thin": avoid_for("Hard to sell"),
+            "new": avoid_for("Only "),
+            "jumpy": avoid_for("Very jumpy"),
+        },
         "source": "NSE bhavcopy (nsearchives)",
         "market": market,
         "markets": list,

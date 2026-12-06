@@ -90,6 +90,9 @@ pub struct Fund {
     pub use_for: String,
     /// For index funds: the index followed.
     pub index: Option<String>,
+    /// NAV every 4 weeks over the past year, oldest first, ending today (0.23): a sparkline.
+    #[serde(default)]
+    pub spark: Vec<f64>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -145,6 +148,11 @@ async fn build() -> Result<Funds, gm_integrations::ProviderError> {
         nav_on(&http, back(91)).await?,
         nav_on(&http, back(365)).await?,
     );
+    // A NAV every 4 weeks for a year (12 files, oldest first); one that fails leaves a gap.
+    let mut past = Vec::new();
+    for k in (1..=12u64).rev() {
+        past.push(nav_on(&http, back(28 * k)).await.unwrap_or_default());
+    }
     let ret = |then: &std::collections::HashMap<u32, f64>, code: u32, nav: f64| {
         then.get(&code).filter(|v| **v > 0.0).map(|v| nav / v - 1.0)
     };
@@ -157,6 +165,11 @@ async fn build() -> Result<Funds, gm_integrations::ProviderError> {
                 return_1m: ret(&m1, s.code, s.nav),
                 return_3m: ret(&m3, s.code, s.nav),
                 return_1y: ret(&y1, s.code, s.nav),
+                spark: past
+                    .iter()
+                    .filter_map(|m| m.get(&s.code).copied().filter(|v| *v > 0.0))
+                    .chain([s.nav])
+                    .collect(),
                 code: s.code,
                 name: s.name,
                 category: s.category,

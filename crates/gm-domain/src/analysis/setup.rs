@@ -94,6 +94,29 @@ pub struct Check {
     pub passes: bool,
 }
 
+impl Check {
+    /// The checklist items that don't hold, in plain words (empty when it `passes`).
+    pub fn missing(&self) -> Vec<&'static str> {
+        [
+            (self.above_trend, "price above its 50- and 200-day averages"),
+            (self.depth <= MAX_DEPTH, "a base that fell 25% or less"),
+            (self.tightness <= TIGHT_RATIO, "quieter days lately"),
+            (
+                self.mother_low.is_some() || self.touches >= 2,
+                "a second test of the high, or a quiet inside day",
+            ),
+            (
+                self.volume_ratio > 1.0,
+                "more volume on up days than down days",
+            ),
+        ]
+        .into_iter()
+        .filter(|(ok, _)| !ok)
+        .map(|(_, what)| what)
+        .collect()
+    }
+}
+
 /// The checklist at the close of day `t`, using only days up to `t`. None until there is
 /// enough history (`BASE_MAX` + `TREND_SLOW` sessions) or when there is no base under a
 /// resistance made 80+ sessions ago.
@@ -334,6 +357,26 @@ pub fn deflated_sharpe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_names_each_failed_item_and_nothing_when_it_passes() {
+        let mut c = Check {
+            above_trend: true,
+            base_days: 100,
+            resistance: 100.0,
+            depth: 0.1,
+            from_resistance: -0.02,
+            tightness: 0.5,
+            mother_low: None,
+            touches: 2,
+            volume_ratio: 1.3,
+            stop: 95.0,
+            passes: true,
+        };
+        assert!(c.missing().is_empty());
+        c.volume_ratio = 0.9;
+        assert_eq!(c.missing(), ["more volume on up days than down days"]);
+    }
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
     use rand_distr::{Distribution, StandardUniform};

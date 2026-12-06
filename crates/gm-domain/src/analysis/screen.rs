@@ -66,11 +66,18 @@ pub const MOMENTUM_TOP: usize = 30;
 
 /// An exchange-traded fund, from NSE's naming: the symbol (BEES, ETF, IETF) or, when known,
 /// the name. Many symbols carry no marker (PVTBANKADD is "DSPAMC - DSPPVBKETF", MOSILVER is
-/// "MOTILALAMC - MOSILVER"), but NSE names a fund "<fund house> - <scheme>".
+/// "MOTILALAMC - MOSILVER", MIDCAPBETA is "UTIAMC-MIDCAPBETA"), but NSE names a fund
+/// "<fund house> - <scheme>", with or without the spaces.
 pub fn is_etf(symbol: &str, name: Option<&str>) -> bool {
     let s = symbol.to_ascii_uppercase();
     let n = name.unwrap_or_default().to_ascii_uppercase();
-    s.ends_with("BEES") || s.contains("ETF") || n.contains("ETF") || n.contains("AMC - ")
+    let tight = n.replace(' ', "");
+    s.ends_with("BEES")
+        || s.contains("ETF")
+        || n.contains("ETF")
+        || n.contains(" - ")
+        || tight.contains("AMC-")
+        || tight.contains("MF-")
 }
 
 fn crore(v: f64) -> String {
@@ -260,6 +267,9 @@ mod tests {
         assert!(is_etf("NIFTYBEES", None) && !is_etf("MAFANG", None) && is_etf("SETFNIF50", None));
         assert!(is_etf("PVTBANKADD", Some("DSPAMC - DSPPVBKETF")));
         assert!(is_etf("MOSILVER", Some("MOTILALAMC - MOSILVER")));
+        assert!(is_etf("MIDCAPBETA", Some("UTIAMC-MIDCAPBETA")));
+        assert!(is_etf("LIQUIDSHRI", Some("SHRIRAM - LIQUIDSHRI")));
+        assert!(!is_etf("BAJAJ-AUTO", Some("BAJAJ AUTO LIMITED")));
         // The fund house itself is a company.
         assert!(!is_etf("ABSLAMC", Some("ADIT BIRL SUN LIF AMC LTD")));
     }
