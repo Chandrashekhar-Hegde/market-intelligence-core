@@ -62,6 +62,8 @@ pub struct Prefs {
     pub layout: Option<DockAreaState>,
     /// The price chart's style: candles, line, area, bars or heikin (owner, 30 Nov 2026).
     pub chart_style: String,
+    /// What the price chart draws over the prices: avg50, avg200, volume, log (0.23).
+    pub chart_layers: Vec<String>,
     /// What Compare had on screen last (empty: its starting three).
     pub compare: Vec<String>,
     /// Your mix's holdings last time (empty: its starting five).
@@ -82,6 +84,7 @@ impl Default for Prefs {
             status_bar: true,
             layout: None,
             chart_style: "candles".into(),
+            chart_layers: Vec::new(),
             compare: Vec::new(),
             mix: Vec::new(),
         }
