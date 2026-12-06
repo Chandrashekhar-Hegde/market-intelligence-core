@@ -139,7 +139,11 @@ fn pct(log: f64) -> String {
 }
 
 /// The flags for the last day of `days` (oldest first), against the `LOOKBACK` days before it.
-pub fn detect(days: &[Day]) -> Vec<Flag> {
+///
+/// `etf`: an ETF's volume jumps when market makers create or redeem units, and arbitrage ties
+/// its price to the index, so it is never called a pump (#245). `day` names the file's day
+/// ("on 4 Dec"): the facts are read later, often in the next session, so never "today" (#244).
+pub fn detect(days: &[Day], etf: bool, day: &str) -> Vec<Flag> {
     let Some((today, before)) = days.split_last() else {
         return Vec::new();
     };
@@ -151,7 +155,7 @@ pub fn detect(days: &[Day]) -> Vec<Flag> {
     } else {
         numeric::quantile_sorted(&numeric::sorted(&values), 0.5)
     };
-    let thin = usual_value < MIN_TRADED_VALUE;
+    let thin = usual_value < MIN_TRADED_VALUE && !etf;
     let logs: Vec<f64> = past
         .iter()
         .filter(|d| d.value > 0.0)
@@ -164,7 +168,7 @@ pub fn detect(days: &[Day]) -> Vec<Flag> {
             detector: Detector::VolumeSpike,
             risk: Risk::Unusual,
             fact: format!(
-                "Traded {} today, {:.0} times its usual {} a day.",
+                "Traded {} {day}, {:.0} times its usual {} a day.",
                 crore(today.value),
                 today.value / usual_value.max(1.0),
                 crore(usual_value)
@@ -179,7 +183,7 @@ pub fn detect(days: &[Day]) -> Vec<Flag> {
             detector: Detector::Jump,
             risk: Risk::Unusual,
             fact: format!(
-                "Moved {} while the market moved {}: far beyond its usual daily swing.",
+                "Moved {} {day} while the market moved {}: far beyond its usual daily swing.",
                 pct(today.ret),
                 pct(today.market)
             ),
@@ -193,13 +197,14 @@ pub fn detect(days: &[Day]) -> Vec<Flag> {
             detector: Detector::Gap,
             risk: Risk::Unusual,
             fact: format!(
-                "Opened {} from yesterday's close, far outside its usual opening.",
+                "Opened {} from the previous close {day}, far outside its usual opening.",
                 pct(g)
             ),
         });
     }
     let deliveries: Vec<f64> = past.iter().filter_map(|d| d.delivery).collect();
     if volume_spike
+        && !etf
         && let Some(d) = today.delivery
         && deliveries.len() >= MIN_HISTORY
     {
@@ -210,7 +215,7 @@ pub fn detect(days: &[Day]) -> Vec<Flag> {
                 // In a liquid share it is a day-trading frenzy; in a thin one, the pump pattern.
                 risk: if thin { Risk::Manipulation } else { Risk::Unusual },
                 fact: format!(
-                    "Only {d:.0}% of today's volume was taken as delivery, against its usual {usual:.0}%: most of it was bought and sold within the day."
+                    "Only {d:.0}% of the volume {day} was taken as delivery, against its usual {usual:.0}%: most of it was bought and sold within the day."
                 ),
             });
         }
@@ -228,7 +233,7 @@ pub fn detect(days: &[Day]) -> Vec<Flag> {
                 Risk::Unusual
             },
             fact: format!(
-                "Closed {} at its {:.0}% price-band limit{}.",
+                "Closed {} {day} at its {:.0}% price-band limit{}.",
                 if simple > 0.0 { "up" } else { "down" },
                 band * 100.0,
                 if thin {
@@ -309,7 +314,7 @@ pub fn study(listings: &[Vec<Day>], split: u32) -> Vec<StudyRow> {
             base[half].0 += 1;
             base[half].1 += usize::from(big);
             let today = days[i].ret - days[i].market;
-            for flag in detect(window) {
+            for flag in detect(window, false, "") {
                 let k = Detector::ALL
                     .iter()
                     .position(|d| *d == flag.detector)
@@ -398,7 +403,7 @@ mod tests {
 
     #[test]
     fn a_calm_day_raises_nothing() {
-        assert!(detect(&calm(80)).is_empty());
+        assert!(detect(&calm(80), false, "on 4 Dec").is_empty());
     }
 
     #[test]
@@ -407,7 +412,7 @@ mod tests {
         let last = d.last_mut().unwrap();
         last.value = 5e9;
         last.delivery = Some(8.0);
-        let flags = detect(&d);
+        let flags = detect(&d, false, "on 4 Dec");
         let kinds: Vec<_> = flags.iter().map(|f| f.detector).collect();
         assert_eq!(
             kinds,
@@ -430,7 +435,7 @@ mod tests {
         let last = thin.last_mut().unwrap();
         last.value = 1e7;
         last.delivery = Some(8.0);
-        let low = detect(&thin)
+        let low = detect(&thin, false, "on 4 Dec")
             .into_iter()
             .find(|f| f.detector == Detector::LowDelivery)
             .unwrap();
@@ -443,11 +448,14 @@ mod tests {
         // The whole market fell 6%: the share falling 6% with it is not unusual.
         let last = d.last_mut().unwrap();
         (last.ret, last.market) = (-0.06, -0.06);
-        assert!(detect(&d).is_empty());
+        assert!(detect(&d, false, "on 4 Dec").is_empty());
         // Up 10% (log), pinned at the high, alone.
         let last = d.last_mut().unwrap();
         (last.ret, last.market, last.close_at) = (1.10f64.ln(), 0.0, 1);
-        let kinds: Vec<_> = detect(&d).iter().map(|f| f.detector).collect();
+        let kinds: Vec<_> = detect(&d, false, "on 4 Dec")
+            .iter()
+            .map(|f| f.detector)
+            .collect();
         assert_eq!(kinds, [Detector::Jump, Detector::BandHit]);
     }
 
@@ -462,7 +470,7 @@ mod tests {
             .collect();
         let last = d.last_mut().unwrap();
         (last.ret, last.value, last.close_at) = (1.05f64.ln(), 2e7, 1);
-        let flags = detect(&d);
+        let flags = detect(&d, false, "on 4 Dec");
         let kinds: Vec<_> = flags.iter().map(|f| f.detector).collect();
         assert!(kinds.contains(&Detector::ThinSpike), "{flags:?}");
         let band = flags
@@ -470,6 +478,19 @@ mod tests {
             .find(|f| f.detector == Detector::BandHit)
             .unwrap();
         assert_eq!(band.risk, Risk::Manipulation, "a thin share at its band");
+        assert!(flags.iter().all(|f| !f.fact.contains("today")), "{flags:?}");
+        assert!(
+            flags.iter().any(|f| f.fact.contains("on 4 Dec")),
+            "{flags:?}"
+        );
+        // The same day in an ETF: unusual, never a pump (#245).
+        let etf = detect(&d, true, "on 4 Dec");
+        assert!(!etf.is_empty());
+        assert!(
+            etf.iter()
+                .all(|f| f.risk == Risk::Unusual && f.detector != Detector::ThinSpike),
+            "{etf:?}"
+        );
     }
 
     #[test]

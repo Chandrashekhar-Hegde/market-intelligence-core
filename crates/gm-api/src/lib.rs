@@ -662,8 +662,22 @@ async fn access_gate(State(state): State<AppState>, request: Request, next: Next
     let path = request.uri().path();
     // Health for the platform probe; the webhook carries its own HMAC; /access is the login form.
     let exempt = matches!(path, "/health" | "/access" | "/payments/webhooks/razorpay");
-    if exempt || presented_token(request.headers()).is_some_and(|t| constant_time_eq(t, token)) {
+    let presented = presented_token(request.headers());
+    if exempt || presented.is_some_and(|t| constant_time_eq(t, token)) {
         return next.run(request).await;
+    }
+    // Programs (the app, scripts) get JSON they can read; people get the sign-in form (#250).
+    if path.starts_with("/api/") {
+        let error = if presented.is_some() {
+            "That access token was refused."
+        } else {
+            "An access token is required."
+        };
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "error": error })),
+        )
+            .into_response();
     }
     access_form(StatusCode::UNAUTHORIZED, "")
 }
@@ -1935,6 +1949,21 @@ async fn stream(
         .iter()
         .filter_map(|s| state.stream.last(s))
         .collect::<Vec<_>>();
+    // NSE ticks carry no day high, day low or currency (#252): take them from today's minute
+    // bars (cached) once, then widen the high and low with each tick.
+    let mut day = std::collections::HashMap::new();
+    for symbol in &symbols {
+        if let Ok(Ok(d)) = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            state.yahoo.intraday(symbol, "1d"),
+        )
+        .await
+        {
+            let high = d.points.iter().map(|p| p.high).fold(f64::NAN, f64::max);
+            let low = d.points.iter().map(|p| p.low).fold(f64::NAN, f64::min);
+            day.insert(symbol.clone(), (high, low, d.meta.currency.clone()));
+        }
+    }
     let subscription = state.stream.subscribe(symbols);
     let live = futures_util::stream::unfold(subscription, |mut sub| async move {
         loop {
@@ -1948,7 +1977,8 @@ async fn stream(
     });
     let events = futures_util::StreamExt::map(
         futures_util::StreamExt::chain(futures_util::stream::iter(initial), live),
-        |tick| {
+        move |mut tick| {
+            fill_day(&mut tick, &mut day);
             Ok(Event::default()
                 .event("tick")
                 .json_data(&tick)
@@ -1956,6 +1986,24 @@ async fn stream(
         },
     );
     Ok(Sse::new(events).keep_alive(KeepAlive::default()))
+}
+
+/// Fills a tick's missing day high, low and currency from what is known of the day so far.
+fn fill_day(
+    tick: &mut gm_integrations::yahoo_stream::Tick,
+    day: &mut std::collections::HashMap<String, (f64, f64, Option<String>)>,
+) {
+    let Some((high, low, currency)) = day.get_mut(&tick.symbol) else {
+        return;
+    };
+    // NaN (no bars yet) loses to the price in max/min.
+    *high = high.max(tick.price);
+    *low = low.min(tick.price);
+    tick.day_high = tick.day_high.or(Some(*high));
+    tick.day_low = tick.day_low.or(Some(*low));
+    if tick.currency.is_none() {
+        tick.currency.clone_from(currency);
+    }
 }
 
 type LiveWatch = std::collections::HashMap<
@@ -2095,7 +2143,15 @@ async fn quote(
             meta.day_volume = t.day_volume;
         }
     }
-    let close_range = close_range(&state, &meta).await;
+    let mut close_range = close_range(&state, &meta).await;
+    // BSE serves no minute bars for many listings; its NSE twin trades the same share (#252).
+    if close_range.is_none()
+        && let Some(base) = meta.symbol.strip_suffix(".BO")
+    {
+        let mut twin = meta.clone();
+        twin.symbol = format!("{base}.NS");
+        close_range = self::close_range(&state, &twin).await;
+    }
     // How far behind the market the price is: a delayed feed (BSE about 15 min, CME futures
     // about 10) or a share nobody has traded for a while. Only while the market is open.
     let behind_secs = meta
@@ -3188,7 +3244,7 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
     );
     row(
         "News reader (Gemini)",
-        None,
+        state.llm.as_ref().and_then(|l| l.last_ok()),
         match &state.llm {
             Some(l) => {
                 let (i, n) = l.key_in_use();
@@ -4689,6 +4745,34 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "platform health probe stays open");
 
+        // Programs get JSON, people get the form (#250).
+        for (auth, said) in [(None, "required"), (Some("Bearer nope"), "refused")] {
+            let mut req = get_req("/api/v1/quote?symbol=RELIANCE.NS");
+            if let Some(auth) = auth {
+                req = req.header("authorization", auth);
+            }
+            let response = gated_app()
+                .await
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&body).expect("JSON, not the form");
+            assert!(v["error"].as_str().unwrap().contains(said), "{v}");
+        }
+        let page = gated_app()
+            .await
+            .oneshot(get_req("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(page.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("Private beta"));
+
         let wrong = get_req("/version")
             .header("authorization", "Bearer nope")
             .body(Body::empty())
@@ -5097,6 +5181,33 @@ mod tests {
         assert!(nse_hours(at("2026-11-30T10:29:00Z")));
         assert!(!nse_hours(at("2026-11-30T10:30:00Z")));
         assert!(!nse_hours(at("2026-11-29T06:30:00Z")));
+    }
+
+    #[test]
+    fn a_tick_without_its_day_range_gets_it_from_the_day_so_far() {
+        let mut tick = gm_integrations::yahoo_stream::Tick {
+            symbol: "RELIANCE.NS".into(),
+            price: 1350.0,
+            change: 5.0,
+            change_pct: 0.4,
+            day_high: None,
+            day_low: None,
+            day_volume: None,
+            currency: None,
+            exchange: None,
+            tick_time: "2026-12-07T05:00:00Z".parse().unwrap(),
+            source: "yahoo-streamer".into(),
+        };
+        let mut day = std::collections::HashMap::from([(
+            "RELIANCE.NS".to_string(),
+            (1345.0, 1330.0, Some("INR".to_string())),
+        )]);
+        fill_day(&mut tick, &mut day);
+        // A new high widens the day's range.
+        assert_eq!(
+            (tick.day_high, tick.day_low, tick.currency.as_deref()),
+            (Some(1350.0), Some(1330.0), Some("INR"))
+        );
     }
 
     #[test]

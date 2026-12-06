@@ -439,6 +439,9 @@ pub struct TodayItem {
     /// The last six weeks of closes.
     #[serde(default)]
     pub spark: Vec<f64>,
+    /// When the server worked this answer out; an old one is kept when a refresh fails.
+    #[serde(default)]
+    pub analysed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 pub async fn today() -> Result<Vec<TodayItem>, String> {

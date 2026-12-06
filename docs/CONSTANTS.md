@@ -71,6 +71,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `NEWS_EVIDENCE`, `STOCHASTIC_EVIDENCE` | text | Fitted (research) | Results of `news_next_day.py` and `stochastic_check.py` quoted in the scoreboard |
 | `DP_CHARGE` | ₹15.93 per stock sold | Market fact | Depository charge: ₹13.5 + 18% GST at the largest discount broker (Nov 2026); per stock per day sold |
 | `SHORT_TERM_EVIDENCE` | text | Fitted (research) | The short-term answer's evidence: `scripts/research/quant_study.py` and `news_next_day.py` on 10 years of NSE bhavcopy (28 Nov 2026) |
+| `MIN_PERIODS` | 3 | Statistical floor (#246) | Fewer separate 3-year periods and the 3+ year answer says "too little history": with 2, both beating an FD happens 25% of the time by chance; 3 keeps NIFTY's 10 years |
 | `FIRM`, `LEAN` | 80, 60% | Judgement (owner decision, 27 Nov 2026) | "Buy and hold" needs 80% of beating the FD over 3 years; 60 to 80 is a SIP |
 
 ## Trading rules (`signals.rs`)

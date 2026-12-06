@@ -85,6 +85,8 @@ pub struct LlmReader {
     /// Why the last background batch failed, cleared by the next success: the app says so
     /// instead of silently showing the built-in reader.
     last_error: Arc<Mutex<Option<String>>>,
+    /// When the model last returned a batch of readings (for the health page, #240).
+    last_ok: Arc<Mutex<Option<chrono::DateTime<chrono::Utc>>>>,
     /// Titles waiting for the model (market reading or company reading), drained by one worker
     /// in full batches, so many small callers don't each spend a request of a daily quota.
     queue: Arc<Mutex<std::collections::VecDeque<(bool, String)>>>,
@@ -243,6 +245,7 @@ impl LlmReader {
             market_cache: Arc::default(),
             pending: Arc::default(),
             last_error: Arc::default(),
+            last_ok: Arc::default(),
             queue: Arc::default(),
             worker: Arc::default(),
             key_index: Arc::default(),
@@ -264,6 +267,11 @@ impl LlmReader {
     /// Why the model isn't reading right now, in plain words; None when the last batch worked.
     pub fn trouble(&self) -> Option<String> {
         self.last_error.lock().expect("error lock").clone()
+    }
+
+    /// When the model last read a batch.
+    pub fn last_ok(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        *self.last_ok.lock().expect("ok lock")
     }
 
     /// One chat completion. Free tiers answer 429 or 503 under load: one retry after a pause.
@@ -365,9 +373,18 @@ impl LlmReader {
         let mut work: Vec<&[String]> = missing.chunks(BATCH).rev().collect();
         let mut skipped = None;
         while let Some(chunk) = work.pop() {
-            let content = self.chat(PROMPT, chunk).await?;
+            let content = match self.chat(PROMPT, chunk).await {
+                Ok(c) => c,
+                // A big batch that times out is tried again in halves (#240).
+                Err(e) if timed_out(&e) && chunk.len() > MIN_SPLIT => {
+                    split(chunk, &mut work);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             match parse_reply(&content, chunk.len(), &self.config.model) {
                 Ok(readings) => {
+                    *self.last_ok.lock().expect("ok lock") = Some(chrono::Utc::now());
                     let mut cache = self.cache.lock().expect("cache lock");
                     for (title, reading) in chunk.iter().cloned().zip(readings) {
                         cache.insert(title, reading);
@@ -399,9 +416,18 @@ impl LlmReader {
         let mut work: Vec<&[String]> = missing.chunks(BATCH).rev().collect();
         let mut skipped = None;
         while let Some(chunk) = work.pop() {
-            let content = self.chat(MARKET_PROMPT, chunk).await?;
+            let content = match self.chat(MARKET_PROMPT, chunk).await {
+                Ok(c) => c,
+                // A big batch that times out is tried again in halves (#240).
+                Err(e) if timed_out(&e) && chunk.len() > MIN_SPLIT => {
+                    split(chunk, &mut work);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             match parse_market_reply(&content, chunk.len()) {
                 Ok(readings) => {
+                    *self.last_ok.lock().expect("ok lock") = Some(chrono::Utc::now());
                     let mut cache = self.market_cache.lock().expect("cache lock");
                     for (title, reading) in chunk.iter().cloned().zip(readings) {
                         cache.insert(title, reading);
@@ -443,6 +469,11 @@ fn with_causes(e: &dyn std::error::Error) -> String {
 /// costs a few retries instead of the whole batch falling back to the built-in reader.
 fn miscounted(e: &ProviderError) -> bool {
     e.to_string().contains("wrong number of readings")
+}
+
+/// A request that ran out of time (reqwest names it in the error's causes).
+fn timed_out(e: &ProviderError) -> bool {
+    e.to_string().contains("timed out")
 }
 
 fn split<'a>(chunk: &'a [String], work: &mut Vec<&'a [String]>) {
