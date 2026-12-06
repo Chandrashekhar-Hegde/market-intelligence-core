@@ -76,21 +76,22 @@ Item states (GitHub labels):
 | 22a | — | 0.21 news, rates and commodity moves change the action ([plan](plans/phase-0.21.md)); the owner's 5 Dec rounds also shipped in #285 and #287 | done (#288–#291) | — |
 | 22b | — | 0.22 bug hunt ([plan](plans/phase-0.22.md)): routing, charts everywhere, Compare, Your mix, Plan with today's leans, a live brief, news without the wait | done (#292–#298) | — |
 | 22c | — | Next: a news tie counts only when the share moves *with* the asset (today a −1.2× bank beta turns IT shares to Buy now on bad bank news: sector rotation, not a channel); check flip counts on production after | `agent-ready` | — |
-| 23 | [#238](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/238) | 0.17 delayed feeds (BSE, CME) labelled as delayed, not live | partly done (#260: Instrument; Explore and Today left) | — |
-| 24 | [#239](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/239) | 0.17 production speed in market hours (smoke test fails on warm analyze) | `agent-ready` | — |
-| 25 | [#240](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/240) | 0.17 Gemini news reader: keep partial replies, smaller batches on timeout, health records success | `agent-ready` | — |
-| 26 | [#242](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/242) | 0.17 web app starts in seconds (compressed wasm, progress, no console spam) | `agent-ready` | — |
-| 27 | [#251](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/251) | 0.17 hedge a holding or a mix (β hedge, basis risk), with a CHART-TO-QUANT entry | `needs-owner-input` | owner: futures/ETFs/options |
-| 28 | [#241](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/241) | 0.17 Today rows never silently stale | `agent-ready` | — |
-| 29 | [#250](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/250) | 0.17 JSON 401 for API calls without a token | `agent-ready` | — |
-| 30 | [#244](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/244) | 0.17 warnings dated by their file, not "today" | `agent-ready` | — |
-| 31 | [#245](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/245) | 0.17 warnings: no pump alarms on ETFs | `agent-ready` | — |
-| 32 | [#246](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/246) | 0.17 brief: no chances from 1–3 independent periods | `agent-ready` | — |
-| 33 | [#243](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/243) | 0.17 Compare in plain words | `agent-ready` | — |
-| 34 | [#247](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/247) | 0.17 Explore periods include today's live move | `agent-ready` | — |
-| 35 | [#252](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/252) | 0.17 stream ticks complete; BSE close range | `agent-ready` | — |
-| 36 | [#248](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/248) | 0.17 news list never jumps | `agent-ready` | — |
-| 37 | [#249](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/249) | 0.17 tab strip never clips a label | `agent-ready` | — |
+| 22d | — | 0.23 housekeeping and the owner's 15 points ([plan](plans/phase-0.23.md)): every open bug and P1, News as a screen, Explore and Compare in plain words, Holdings with a hedge, chart tools, a Plan you can steer (intraday, pools, weights, a fan) | done (#301–#311, #312) | — |
+| 23 | [#238](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/238) | 0.17 delayed feeds (BSE, CME) labelled as delayed, not live | done (#260, #302) | — |
+| 24 | [#239](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/239) | 0.17 production speed in market hours (smoke test fails on warm analyze) | #304 shipped; open until a passing smoke in NSE hours | — |
+| 25 | [#240](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/240) | 0.17 Gemini news reader: keep partial replies, smaller batches on timeout, health records success | done (#301) | — |
+| 26 | [#242](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/242) | 0.17 web app starts in seconds (compressed wasm, progress, no console spam) | done (#303) | — |
+| 27 | [#251](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/251) | 0.17 hedge a holding or a mix (β hedge, basis risk), with a CHART-TO-QUANT entry | done (#309: NIFTY futures, β × value) | — |
+| 28 | [#241](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/241) | 0.17 Today rows never silently stale | done (#301) | — |
+| 29 | [#250](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/250) | 0.17 JSON 401 for API calls without a token | done (#301) | — |
+| 30 | [#244](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/244) | 0.17 warnings dated by their file, not "today" | done (#301) | — |
+| 31 | [#245](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/245) | 0.17 warnings: no pump alarms on ETFs | done (#301) | — |
+| 32 | [#246](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/246) | 0.17 brief: no chances from 1–3 independent periods | done (#301) | — |
+| 33 | [#243](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/243) | 0.17 Compare in plain words | done (#308) | — |
+| 34 | [#247](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/247) | 0.17 Explore periods include today's live move | done (#302) | — |
+| 35 | [#252](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/252) | 0.17 stream ticks complete; BSE close range | done (#301) | — |
+| 36 | [#248](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/248) | 0.17 news list never jumps | done (#302) | — |
+| 37 | [#249](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/249) | 0.17 tab strip never clips a label | done (#302) | — |
 | 38 | [#173](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/173) | Constants register for `gm-api` and UI tokens | `agent-ready` | — |
 | 39 | [#86](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/86) → [#87](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/87) → [#88](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/88) | Fundamentals (#86 done in #237) → quality metrics (#87 partly done in #237: annual-report check and DCF left) → Monte Carlo DCF | `agent-ready` | — |
 | 40 | [#176](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/176) | 0.16 investor-formula scores (Buffett, Piotroski, Greenblatt, …) | `agent-ready` | — |

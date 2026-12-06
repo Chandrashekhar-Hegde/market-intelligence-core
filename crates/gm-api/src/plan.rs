@@ -138,15 +138,19 @@ pub(crate) async fn plan_route(
             .filter(|s| !s.is_empty())
             .collect()
     });
-    // Without a choice: cash, ETFs, momentum and picks (the 0.22 default). Cash is always in:
-    // it is what the plan falls back to when nothing else is within the limit.
+    // Without a choice: cash, ETFs, momentum and picks (the 0.22 default); for a day trade,
+    // the shares leaning Buy now and picks. Cash is always in: it is what the plan falls back to
+    // when nothing else is within the limit.
     let wants = |pool: &str| {
         pool == "cash"
-            || pools
-                .as_ref()
-                .map_or(!matches!(pool, "five_star" | "buy_now"), |p| {
-                    p.iter().any(|x| x == pool)
-                })
+            || pools.as_ref().map_or(
+                if q.intraday {
+                    matches!(pool, "buy_now" | "picks")
+                } else {
+                    !matches!(pool, "five_star" | "buy_now")
+                },
+                |p| p.iter().any(|x| x == pool),
+            )
     };
     // Today's leans with news (0.22): momentum shares must lean Buy now; every share's is shown.
     let news = crate::news_move::nse_overlay(&state).await;
@@ -221,7 +225,16 @@ pub(crate) async fn plan_route(
             series.push(Some(points.iter().map(|p| (p.0, p.2 as f64)).collect()));
             Some(holdings.len() - 1)
         };
-        if wants("etfs") {
+        // An ETF's official open is its pre-open auction price, and it is biased: NIFTYBEES lost
+        // 0.41% a day from it to the close over 2016-26 while the index did not (METHODOLOGY,
+        // day trading). A day trade from it would report that bias, so ETFs sit day trades out.
+        let mut skipped = Vec::new();
+        let etf_open = "an ETF: its official open is the pre-open auction price, which runs high (NIFTYBEES lost 0.41% a day from it to the close), so a day trade from it would mislead";
+        if wants("etfs") && q.intraday {
+            skipped.push(
+                serde_json::json!({"symbol": "NIFTYBEES, GOLDBEES, SILVERBEES", "why": etf_open}),
+            );
+        } else if wants("etfs") {
             add("NIFTYBEES", "NIFTY 50 ETF (NIFTYBEES)");
             add("GOLDBEES", "Gold ETF (GOLDBEES)");
             add("SILVERBEES", "Silver ETF (SILVERBEES)");
@@ -295,7 +308,6 @@ pub(crate) async fn plan_route(
             .collect();
         // A pick must still trade: a renamed or delisted listing keeps its old days in the
         // store, and would both price the order at an old close and cut the shared history.
-        let mut skipped = Vec::new();
         let mut picks: Vec<String> = Vec::new();
         for sym in (if wants("picks") {
             q.picks.as_deref()
@@ -317,6 +329,9 @@ pub(crate) async fn plan_route(
                         store.days.get(last.0 as usize).map_or(String::new(), |d| d.format("%-d %b %Y").to_string())
                     ),
                 })),
+                Some(_) if q.intraday && screened.iter().any(|s| s.symbol == sym && s.etf) => {
+                    skipped.push(serde_json::json!({"symbol": sym, "why": etf_open}));
+                }
                 Some(_) => {
                     if add(&sym, &sym).is_some() {
                         picks.push(sym);
@@ -353,10 +368,30 @@ pub(crate) async fn plan_route(
     let traded: Vec<usize> = (0..holdings.len())
         .filter(|&i| series[i].is_some())
         .collect();
-    if traded.is_empty() {
+    if traded.is_empty() && last_day.is_none() {
         return Err(ApiError::bad_request(
             "the exchange data is still loading; try again in a few minutes".to_string(),
         ));
+    }
+    if traded.is_empty() {
+        let why: Vec<String> = skipped
+            .iter()
+            .map(|s| {
+                format!(
+                    "{} is {}",
+                    s["symbol"].as_str().unwrap_or(""),
+                    s["why"].as_str().unwrap_or("")
+                )
+            })
+            .collect();
+        return Err(ApiError::bad_request(format!(
+            "Nothing to buy among the kinds you chose{}. Choose another kind, or add your own shares.",
+            if why.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", why.join("; "))
+            }
+        )));
     }
     let mut common: Vec<u32> = series[traded[0]]
         .as_ref()

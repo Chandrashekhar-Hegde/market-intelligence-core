@@ -60,3 +60,27 @@ On 6 Dec the owner asked for four things:
 - **Hedge lot sizes and orders.** No live orders (principle 6); NSE's contract specifications are linked instead.
 - **Indicators beyond averages and volume.** None has passed a test here.
 - **A bigger Railway instance.** It's a paid resource, so it's the owner's call if #239 still fails after step 4.
+
+## Result (6 Dec)
+All twelve steps shipped: #301–#311, and this PR (12). Each was deployed and checked on
+production: the API smoke, `audit_live` (0 numbers differ on all 5 instruments, same answer
+twice), and health.
+- **Bugs:** #240–#250 and #252 are closed. #286: the stream reconnects after 60 s of silence.
+- **#239 stays open.** Warm analyze took 0.65–0.71 s on production on 6 Dec, outside market
+  hours. It closes after a passing smoke between 09:15 and 15:30 IST.
+- **#238, #247, #248:** fixed and tested with stubbed live ticks. Not yet seen in NSE hours.
+- **News, Explore, Compare, Holdings (#251), chart tools:** as listed in STATUS.
+- **Plan:**
+  - pools, your own weights, a fan from the same futures as the result, "How this plan was
+    chosen", and a day trade on 500 past sessions.
+  - Found while checking it: an ETF's official open (the pre-open auction) runs high.
+    NIFTYBEES fell from it to the close on a typical day of the last 500 (−0.26%; −0.41% a day
+    over 2016–26), while RELIANCE was flat (−0.05%). ETFs therefore sit day trades out, and the
+    day trade's default is the NSE shares leaning Buy now.
+  - On every period tested, the 5%-limit plan parks short money in the overnight fund. Every
+    market choice's typical result after costs was below the fund's.
+- **Not verified:**
+  - the NSE-hours behaviour above;
+  - fund sparklines, which appear after the next fund refresh;
+  - Holdings' hedge and correlation sections (below the screenshot fold; the wording is
+    unit-tested).
