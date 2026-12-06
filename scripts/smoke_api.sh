@@ -305,7 +305,7 @@ assert len(ok) * 2 >= len(body["sources"]), body["sources"]
 for s in body["sources"]:
     if not s["ok"]:
         print(f"  desk source {s['name']} failed: {(s['error'] or '')[:80]}")
-assert body["stories"] and len(body["leans"]) == 10, (len(body["stories"]), len(body["leans"]))
+assert body["stories"] and len(body["leans"]) == 14, (len(body["stories"]), len(body["leans"]))
 from datetime import datetime
 newest = max(datetime.fromisoformat(s["seen_at"].replace("Z", "+00:00")) for s in body["stories"])
 asof = datetime.fromisoformat(body["as_of"].replace("Z", "+00:00"))

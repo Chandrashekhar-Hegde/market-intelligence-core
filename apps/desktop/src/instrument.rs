@@ -39,8 +39,8 @@ const REANCHOR_EVERY_POLLS: usize = 8;
 const REFETCH_POLLS: usize = 30;
 
 enum Load {
-    /// Nothing open: the markets home.
-    Home,
+    /// Nothing open yet: the search, and where to find things.
+    Empty,
     Loading(String),
     Failed(String),
     Ready(Box<api::Instrument>),
@@ -51,7 +51,8 @@ pub struct InstrumentView {
     range: &'static str,
     chart: Entity<PriceChart>,
     futures: Entity<crate::futures::FuturesView>,
-    home: Entity<crate::home::HomeView>,
+    /// The screen the Back button returns to ("Explore"), when Instrument was opened from one.
+    back: Option<&'static str>,
     amount: Entity<InputState>,
     /// "I want to make ₹" and "the most I'd lose ₹", and the odds for them.
     goal_in: Entity<InputState>,
@@ -92,6 +93,11 @@ pub struct InstrumentView {
     _poll: Task<()>,
 }
 
+/// The Back button was pressed: the shell opens the screen this was opened from.
+pub struct Back;
+
+impl gpui_kit::EventEmitter<Back> for InstrumentView {}
+
 impl InstrumentView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
@@ -126,13 +132,8 @@ impl InstrumentView {
             })
             .detach();
         }
-        // Opens on the markets home unless a symbol is given (screenshots).
+        // Opens empty unless a symbol is given (screenshots).
         let symbol = std::env::var("GM_DESKTOP_SYMBOL").ok();
-        let home = cx.new(crate::home::HomeView::new);
-        cx.subscribe(&home, |this, _, open: &crate::today::Open, cx| {
-            this.load(open.0.clone(), cx)
-        })
-        .detach();
         let chart = cx.new(|_| PriceChart::new());
         // A short range (1D, 3D, 1W, 1M) asks for intraday bars.
         cx.subscribe(&chart, |this, _, want: &crate::chart::WantIntraday, cx| {
@@ -158,8 +159,8 @@ impl InstrumentView {
             _company_task: None,
             _goal_task: None,
             selected: 3,
-            state: Load::Home,
-            home,
+            state: Load::Empty,
+            back: None,
             stale: None,
             show_maths: std::env::var("GM_DESKTOP_MATHS").is_ok(),
             live: None,
@@ -218,8 +219,7 @@ impl InstrumentView {
     fn find(&mut self, text: String, exchange: Option<String>, cx: &mut Context<Self>) {
         let t = text.trim().to_string();
         if t.is_empty() {
-            // An empty search goes back to the markets home.
-            return self.go_home(cx);
+            return self.clear(cx);
         }
         if exchange.is_none()
             && (t.contains(['.', '^', '='])
@@ -368,17 +368,31 @@ impl InstrumentView {
         }));
     }
 
-    /// Back to the markets home, with fresh prices.
-    pub fn go_home(&mut self, cx: &mut Context<Self>) {
-        self.state = Load::Home;
+    /// Nothing open (the address `#/instrument`). Drops a search still running, so it can't
+    /// open something a moment later.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.state = Load::Empty;
         self.found = None;
         self.stale = None;
         self._task = None;
-        self.home.update(cx, |h, cx| h.refresh(cx));
+        self._search = None;
         cx.notify();
     }
 
+    /// Where the Back button goes, named; None hides it.
+    pub fn set_back(&mut self, to: Option<&'static str>) {
+        self.back = to;
+    }
+
+    /// A name or symbol is still being looked up or loaded.
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
+    pub fn is_loading(&self) -> bool {
+        matches!(self.state, Load::Loading(_))
+    }
+
     pub fn load(&mut self, text: String, cx: &mut Context<Self>) {
+        // A search still running would replace this a moment later.
+        self._search = None;
         self.found = None;
         self.state = Load::Loading(text.clone());
         self.stale = None;
@@ -529,13 +543,13 @@ impl InstrumentView {
         }
     }
 
-    /// The symbol shown or being opened, for the web address; None on the markets home.
+    /// The symbol shown or being opened, for the web address; None when nothing is open.
     #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
     pub fn symbol(&self) -> Option<String> {
         match &self.state {
             Load::Ready(i) => Some(i.symbol.clone()),
             Load::Loading(t) => Some(t.clone()),
-            Load::Home | Load::Failed(_) => None,
+            Load::Empty | Load::Failed(_) => None,
         }
     }
 
@@ -1370,22 +1384,26 @@ impl Render for InstrumentView {
         let top = h_flex()
             .gap_2()
             .items_center()
-            .child(
-                Button::new("home")
-                    .label("Markets")
+            .children(self.back.map(|to| {
+                Button::new("back")
+                    .label(format!("← {to}"))
                     .ghost()
                     .compact()
-                    .selected(matches!(self.state, Load::Home))
-                    .tooltip("Back to the markets home")
-                    .on_click(cx.listener(|this, _, _, cx| this.go_home(cx))),
-            )
+                    .tooltip(format!("Back to {to}"))
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Back)))
+            }))
             .child(
                 div()
                     .w(crate::tokens::INPUT_SEARCH)
                     .child(Input::new(&self.search)),
             );
         let body = match &self.state {
-            Load::Home => div().mt_4().child(self.home.clone()),
+            Load::Empty => {
+                crate::ready(window, cx, "instrument");
+                div().mt_6().text_color(muted).child(
+                    "Type a company, index, fund, coin or currency above. Or pick one on Markets, Today or Explore.",
+                )
+            }
             Load::Loading(what) => div().mt_6().child(SharedString::from(format!(
                 "Loading {what}… (ten years of prices, tested)"
             ))),
@@ -1923,7 +1941,7 @@ mod tests {
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
 
     #[gpui_kit::test]
-    async fn instrument_opens_on_the_markets_home_and_comes_back_to_it(cx: &mut TestAppContext) {
+    async fn instrument_starts_empty_and_back_returns_where_it_came_from(cx: &mut TestAppContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::settings::init(cx);
@@ -1941,25 +1959,31 @@ mod tests {
             })
             .expect("window")
         });
+        let backs = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = backs.clone();
+        cx.update(|cx| {
+            cx.subscribe(&view, move |_, _: &Back, _| seen.set(seen.get() + 1))
+                .detach()
+        });
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
-            assert!(
-                matches!(view.read(cx).state, Load::Home),
-                "starts on the home"
-            );
-            view.update(cx, |v, cx| v.load("RELIANCE.NS".into(), cx));
+            assert!(matches!(view.read(cx).state, Load::Empty), "starts empty");
+            view.update(cx, |v, cx| {
+                v.set_back(Some("Explore"));
+                v.load("RELIANCE.NS".into(), cx)
+            });
             // Loading, or already showing a copy cached on this computer by an earlier run.
             assert!(matches!(
                 view.read(cx).state,
                 Load::Loading(_) | Load::Ready(_)
             ));
             window.render_frame(cx);
-            window.click("home", cx);
-            assert!(
-                matches!(view.read(cx).state, Load::Home),
-                "the Markets button goes home"
-            );
+            window.click("back", cx);
         })
         .unwrap();
+        assert_eq!(backs.get(), 1, "Back asks the shell to return");
+        // An empty search clears the screen and cancels any search still running.
+        cx.update(|cx| view.update(cx, |v, cx| v.find(String::new(), None, cx)));
+        cx.update(|cx| assert!(matches!(view.read(cx).state, Load::Empty)));
     }
 }

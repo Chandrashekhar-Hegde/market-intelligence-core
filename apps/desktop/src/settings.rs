@@ -39,7 +39,8 @@ impl ThemePref {
 }
 
 /// Layouts saved by an older build are dropped rather than misread.
-pub const LAYOUT_VERSION: usize = 2;
+/// 3: the Markets screen (0.22).
+pub const LAYOUT_VERSION: usize = 3;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
