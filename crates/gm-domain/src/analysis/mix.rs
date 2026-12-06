@@ -71,13 +71,35 @@ fn sub_cov(cov: &[Vec<f64>], keep: &[usize]) -> Vec<Vec<f64>> {
 /// is dropped (dearest first) and the rest re-balanced, so a small amount gives fewer, buyable
 /// holdings instead of rounding them to zero.
 pub fn allocate(symbols: &[String], prices: &[f64], cov: &[Vec<f64>], budget: f64) -> Allocation {
-    let mut keep: Vec<usize> = (0..symbols.len()).filter(|&i| prices[i] > 0.0).collect();
+    allocate_to(symbols, prices, cov, budget, None)
+}
+
+/// As `allocate`, with the targets the user chose (0.23): `own[i]` is holding i's relative weight
+/// (any scale; equal values give equal money). A holding with no weight is left out. The same
+/// whole-share rounding and too-dear rule apply.
+pub fn allocate_to(
+    symbols: &[String],
+    prices: &[f64],
+    cov: &[Vec<f64>],
+    budget: f64,
+    own: Option<&[f64]>,
+) -> Allocation {
+    let mut keep: Vec<usize> = (0..symbols.len())
+        .filter(|&i| prices[i] > 0.0 && own.is_none_or(|o| o[i] > 0.0))
+        .collect();
     let mut too_dear = Vec::new();
     let weights = loop {
         if keep.is_empty() {
             break Vec::new();
         }
-        let w = erc_weights(&sub_cov(cov, &keep));
+        let w = match own {
+            Some(o) => {
+                let mut w: Vec<f64> = keep.iter().map(|&i| o[i]).collect();
+                normalise(&mut w);
+                w
+            }
+            None => erc_weights(&sub_cov(cov, &keep)),
+        };
         // The holding whose share price most exceeds its target amount goes first.
         let worst = keep
             .iter()
@@ -164,6 +186,31 @@ pub fn allocate(symbols: &[String], prices: &[f64], cov: &[Vec<f64>], budget: f6
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn your_own_weights_are_kept_and_equal_money_is_equal() {
+        let s: Vec<String> = ["A", "B", "C"].map(String::from).to_vec();
+        let p = [10.0, 10.0, 10.0];
+        let own = allocate_to(&s, &p, &cov3(), 100_000.0, Some(&[60.0, 30.0, 10.0]));
+        let w: Vec<f64> = own.lines.iter().map(|l| l.weight).collect();
+        assert_eq!(w, vec![0.6, 0.3, 0.1]);
+        let eq = allocate_to(&s, &p, &cov3(), 100_000.0, Some(&[1.0, 1.0, 1.0]));
+        // Equal to the share: the leftover buys one more of one.
+        assert!(
+            eq.lines
+                .iter()
+                .all(|l| l.shares.abs_diff(eq.lines[0].shares) <= 1)
+        );
+        // No weight: left out, the rest re-scaled.
+        let two = allocate_to(&s, &p, &cov3(), 100_000.0, Some(&[1.0, 0.0, 1.0]));
+        assert_eq!(two.lines.len(), 2);
+        assert!((two.lines[0].weight - 0.5).abs() < 1e-9);
+        // And differs from equal risk.
+        assert_ne!(
+            allocate(&s, &p, &cov3(), 100_000.0).lines[0].shares,
+            own.lines[0].shares
+        );
+    }
 
     fn cov3() -> Vec<Vec<f64>> {
         // Vols 15%, 30%, 20%; the first two correlated 0.6, the third 0.1 with each.

@@ -516,8 +516,13 @@ feed such as BSE or CME, or no trades). Before, it meant "not from the stream".
 - **`portfolio`:** `value`, `n_common_days`, the dates, `vol_annual` (shrunk covariance),
   `vol_annual_history`, `risk` (VaR/ES, worst fall, Sharpe as for one instrument),
   `contributions[]` (`symbol`, `value`, `weight`, `risk_share`, `vol_annual`),
-  `first_factor_share` and `covariance_shrinkage`.
-- **`holdings[]`:** each holding's price, currency and `value_inr`.
+  `first_factor_share` and `covariance_shrinkage`; since 0.23 also `correlation` (the holdings'
+  daily-return correlations, in holding order) and `index` (`[date, level]`, the holdings as one
+  line from 100).
+- **`hedge`** (0.23, #251; `null` without NIFTY history): `benchmark` (`^NSEI`), `beta`,
+  `r_squared`, `notional` (β × value: NIFTY futures to sell) and `own_vol_annual` (what is left).
+- **`holdings[]`:** each holding's price, currency and `value_inr`. (The app takes each one's
+  lean and when to sell from `/api/v1/summary`, as on every other screen.)
 - **`stored`:** always `false`. **`note`:** says so when currencies differ.
 - **Errors:** 400 with the reason.
 
