@@ -1,14 +1,19 @@
 //! The news desk: what today's headlines lean towards, and who read them.
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::{
-    Context, FontWeight, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task,
-    TestSupportExt as _, Window, div,
+    Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window,
+    div,
 };
 
 use crate::api;
 
 pub struct NewsView {
     desk: Option<Result<api::Desk, String>>,
+    /// The headlines on screen. New ones wait behind a "show" line, so the list a reader is
+    /// reading never moves under them (#248).
+    shown: Vec<api::Story>,
+    waiting: usize,
     _task: Task<()>,
 }
 
@@ -46,8 +51,10 @@ impl NewsView {
                 let desk = api::desk().await;
                 let alive = this.update(cx, |v, cx| {
                     // A failed refresh keeps the last desk on screen.
-                    if desk.is_ok() || v.desk.is_none() {
-                        v.desk = Some(desk);
+                    match desk {
+                        Ok(d) => v.take(d),
+                        Err(e) if v.desk.is_none() => v.desk = Some(Err(e)),
+                        Err(_) => {}
                     }
                     cx.notify();
                 });
@@ -59,8 +66,39 @@ impl NewsView {
         });
         Self {
             desk: None,
+            shown: Vec::new(),
+            waiting: 0,
             _task: task,
         }
+    }
+
+    /// A fresh desk: the leans update at once; new headlines wait to be shown.
+    fn take(&mut self, desk: api::Desk) {
+        if self.shown.is_empty() {
+            self.shown = desk.stories.clone();
+        } else {
+            let on_screen: std::collections::HashSet<&str> =
+                self.shown.iter().map(|s| s.title.as_str()).collect();
+            self.waiting = desk
+                .stories
+                .iter()
+                .filter(|s| !on_screen.contains(s.title.as_str()))
+                .count();
+            // Rows already shown keep their place but take the newest reading.
+            for row in &mut self.shown {
+                if let Some(s) = desk.stories.iter().find(|s| s.title == row.title) {
+                    *row = s.clone();
+                }
+            }
+        }
+        self.desk = Some(Ok(desk));
+    }
+
+    fn show_new(&mut self) {
+        if let Some(Ok(d)) = &self.desk {
+            self.shown = d.stories.clone();
+        }
+        self.waiting = 0;
     }
 }
 
@@ -118,8 +156,23 @@ impl Render for NewsView {
             .child(div().text_sm().text_color(muted).child(
                 "These leans reach every share tied to them: a bank share follows Indian banks, a metal maker follows copper. When they are strong they change that share's answer, marked \"Changed by today's news (no track record yet)\". On 3 years of headlines, prices moved on the day the news came out and not after, so treat a news-driven answer as a quick reaction. Click a headline to read it at its source.",
             ))
-            .child(div().mt_4().font_weight(FontWeight::BOLD).child(format!("{} headlines", desk.stories.len())))
-            .children(desk.stories.iter().take(60).enumerate().map(|(ix, s)| {
+            .child(div().mt_4().font_weight(FontWeight::BOLD).child(format!("{} headlines", self.shown.len())))
+            .children((self.waiting > 0).then(|| {
+                let n = self.waiting;
+                div()
+                    .id("news-show-new")
+                    .test_support()
+                    .cursor_pointer()
+                    .py_1()
+                    .text_sm()
+                    .text_color(cx.theme().link)
+                    .child(format!("{n} new {} · show", if n == 1 { "headline" } else { "headlines" }))
+                    .on_click(cx.listener(|v, _, _, cx| {
+                        v.show_new();
+                        cx.notify();
+                    }))
+            }))
+            .children(self.shown.iter().take(60).enumerate().map(|(ix, s)| {
                 let effects = s.impacts.iter().map(|i| format!("{} {}", arrow(i.direction), i.asset)).collect::<Vec<_>>().join("  ");
                 v_flex()
                     .py_1p5()
@@ -187,7 +240,7 @@ mod tests {
         .unwrap();
         cx.update(|cx| {
             view.update(cx, |v, cx| {
-                v.desk = Some(Ok(desk));
+                v.take(desk);
                 cx.notify();
             })
         });
@@ -201,6 +254,50 @@ mod tests {
             cx.opened_url().as_deref(),
             Some("https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=1")
         );
+    }
+
+    /// A new headline waits behind "1 new headline · show": the row being read stays put.
+    #[gpui_kit::test]
+    async fn a_new_headline_never_pushes_the_list_down(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::settings::init(cx);
+        });
+        let (window, view) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1200.), px(1600.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(NewsView::new)).expect("window")
+        });
+        let desk = |titles: &[&str]| -> api::Desk {
+            serde_json::from_value(serde_json::json!({
+                "reader": "built-in", "leans": [],
+                "stories": titles.iter().map(|t| serde_json::json!({"title": t, "publisher": "P", "theme": "Other"})).collect::<Vec<_>>(),
+            }))
+            .unwrap()
+        };
+        cx.update(|cx| view.update(cx, |v, _| v.take(desk(&["Old story"]))));
+        cx.update(|cx| view.update(cx, |v, _| v.take(desk(&["New story", "Old story"]))));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            view.update(cx, |v, _| {
+                assert_eq!((v.shown[0].title.as_str(), v.waiting), ("Old story", 1));
+            })
+        });
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("news-show-new", cx);
+        })
+        .unwrap();
+        cx.update(|cx| {
+            view.update(cx, |v, _| {
+                assert_eq!((v.shown[0].title.as_str(), v.waiting), ("New story", 0));
+            })
+        });
     }
 
     #[test]

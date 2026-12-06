@@ -518,7 +518,13 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                                 .gap_2()
                                 .items_baseline()
                                 .child(price)
-                                .child(div().text_sm().text_color(muted).child(change)),
+                                .child(div().text_sm().text_color(muted).child(change))
+                                .children(fmt::feed_delay(&item.symbol).map(|m| {
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(format!("{m} min late"))
+                                })),
                         ),
                 )
                 .child(crate::ui::sparkline(&item.spark, false, cx)),
