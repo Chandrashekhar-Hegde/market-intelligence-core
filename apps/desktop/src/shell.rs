@@ -30,6 +30,7 @@ use crate::{api, explore, instrument, mix, news, plan, today};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     Today,
+    Markets,
     Instrument,
     Explore,
     Plan,
@@ -41,8 +42,9 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 9] = [
+    pub const ALL: [Screen; 10] = [
         Screen::Today,
+        Screen::Markets,
         Screen::Instrument,
         Screen::Explore,
         Screen::Plan,
@@ -57,6 +59,7 @@ impl Screen {
     pub fn name(self) -> &'static str {
         match self {
             Screen::Today => "today",
+            Screen::Markets => "markets",
             Screen::Instrument => "instrument",
             Screen::Explore => "explore",
             Screen::Plan => "plan",
@@ -71,6 +74,7 @@ impl Screen {
     pub fn title(self) -> &'static str {
         match self {
             Screen::Today => "Today",
+            Screen::Markets => "Markets",
             Screen::Instrument => "Instrument",
             Screen::Explore => "Explore",
             Screen::Plan => "Plan",
@@ -82,17 +86,19 @@ impl Screen {
         }
     }
 
-    fn icon(self) -> IconName {
+    fn icon(self) -> gpui_kit::component::Icon {
         match self {
-            Screen::Today => IconName::LayoutDashboard,
-            Screen::Instrument => IconName::Search,
-            Screen::Explore => IconName::Globe,
-            Screen::Plan => IconName::Calendar,
-            Screen::Mix => IconName::ChartPie,
-            Screen::Compare => IconName::Network,
-            Screen::News => IconName::Inbox,
-            Screen::Guide => IconName::BookOpen,
-            Screen::Settings => IconName::Settings,
+            // Not among the component's own names: the full icon set has it (served with the rest).
+            Screen::Markets => gpui_kit::assets::IconName::ChartLine.into(),
+            Screen::Today => IconName::LayoutDashboard.into(),
+            Screen::Instrument => IconName::Search.into(),
+            Screen::Explore => IconName::Globe.into(),
+            Screen::Plan => IconName::Calendar.into(),
+            Screen::Mix => IconName::ChartPie.into(),
+            Screen::Compare => IconName::Network.into(),
+            Screen::News => IconName::Inbox.into(),
+            Screen::Guide => IconName::BookOpen.into(),
+            Screen::Settings => IconName::Settings.into(),
         }
     }
 
@@ -205,6 +211,8 @@ pub struct Shell {
     panels: Vec<Entity<ScreenPanel>>,
     instrument: Entity<instrument::InstrumentView>,
     current: Screen,
+    /// The screen shown before the current one, for Instrument's Back button.
+    previous: Screen,
     /// The web address's #fragment as last read or written (web only).
     #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]
     route: String,
@@ -215,6 +223,7 @@ pub struct Shell {
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let today = cx.new(today::TodayView::new);
+        let markets = cx.new(crate::home::HomeView::new);
         let instrument = cx.new(|cx| instrument::InstrumentView::new(window, cx));
         let explore = cx.new(|cx| explore::ExploreView::new(window, cx));
         let plan = cx.new(|cx| plan::PlanView::new(window, cx));
@@ -224,9 +233,28 @@ impl Shell {
         let guide = cx.new(|_| crate::guide::GuideView);
         let shell = cx.weak_entity();
         let prefs = cx.new(|cx| SettingsView::new(shell, cx));
+        // Every screen opens an instrument the same way: through here, so the sidebar, the address
+        // and Back all follow.
         cx.subscribe_in(&today, window, |this, _, open: &today::Open, window, cx| {
             this.show_instrument(open.0.clone(), window, cx)
         })
+        .detach();
+        cx.subscribe_in(
+            &markets,
+            window,
+            |this, _, open: &today::Open, window, cx| {
+                this.show_instrument(open.0.clone(), window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &instrument,
+            window,
+            |this, _, _: &instrument::Back, window, cx| {
+                let to = this.previous;
+                this.open(to, window, cx)
+            },
+        )
         .detach();
         cx.subscribe_in(
             &explore,
@@ -237,8 +265,9 @@ impl Shell {
         )
         .detach();
 
-        let views: [AnyView; 9] = [
+        let views: [AnyView; 10] = [
             today.into(),
+            markets.into(),
             instrument.clone().into(),
             explore.into(),
             plan.into(),
@@ -289,6 +318,7 @@ impl Shell {
             panels,
             instrument,
             current: Screen::Today,
+            previous: Screen::Markets,
             route: String::new(),
             status: api::Status::default(),
             _tick: Task::ready(()),
@@ -354,6 +384,7 @@ impl Shell {
     pub fn default_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let center = [
             Screen::Today,
+            Screen::Markets,
             Screen::Instrument,
             Screen::Explore,
             Screen::Plan,
@@ -407,12 +438,34 @@ impl Shell {
             }
             a.select_panel(id, window, cx);
         });
-        self.current = screen;
+        // The sidebar and the address follow the middle only: a side dock opened beside it
+        // (the news desk) doesn't change what is "current".
+        let middle = self
+            .area
+            .read(cx)
+            .layout(DockPlacement::Center)
+            .is_some_and(|t| t.contains_panel(id));
+        if middle && screen != self.current {
+            self.previous = self.current;
+            self.current = screen;
+            if screen == Screen::Instrument {
+                let back = self.previous.title();
+                self.instrument.update(cx, |v, _| v.set_back(Some(back)));
+            }
+        }
+        #[cfg(target_family = "wasm")]
+        if screen != Screen::Instrument {
+            self.write_route(route(screen, None));
+        }
         cx.notify();
     }
 
     fn show_instrument(&mut self, symbol: String, window: &mut Window, cx: &mut Context<Self>) {
         self.open(Screen::Instrument, window, cx);
+        // The address at once (these symbols are already exact), not on the next poll: a Back
+        // pressed straight after the click must return to the screen it came from.
+        #[cfg(target_family = "wasm")]
+        self.write_route(route(Screen::Instrument, Some(&symbol)));
         self.instrument.update(cx, |v, cx| v.load(symbol, cx));
     }
 
@@ -443,20 +496,43 @@ impl Shell {
         if hash != self.route {
             // Changed outside the app: a reload, Back, Forward or a typed address.
             self.route = hash.clone();
-            if let Some((screen, symbol)) = parse_route(&hash) {
-                match symbol {
-                    Some(s) if self.instrument.read(cx).symbol().as_deref() != Some(&s) => {
+            match parse_route(&hash) {
+                Some((Screen::Instrument, Some(s))) => {
+                    if self.instrument.read(cx).symbol().as_deref() != Some(&s) {
                         self.show_instrument(s, window, cx)
+                    } else {
+                        self.open(Screen::Instrument, window, cx)
                     }
-                    _ => self.open(screen, window, cx),
                 }
+                // "#/instrument" is the empty Instrument screen (and old links to the markets
+                // home, which now has its own address).
+                Some((Screen::Instrument, None)) => {
+                    self.open(Screen::Instrument, window, cx);
+                    self.instrument.update(cx, |v, cx| v.clear(cx));
+                }
+                Some((screen, _)) => self.open(screen, window, cx),
+                None => {}
             }
+            return;
+        }
+        // While a typed name is still being looked up, wait: the address gets the symbol it
+        // resolves to (reliance → RELIANCE.NS), as one history entry.
+        if self.current == Screen::Instrument && self.instrument.read(cx).is_loading() {
             return;
         }
         let symbol = (self.current == Screen::Instrument)
             .then(|| self.instrument.read(cx).symbol())
             .flatten();
-        let want = route(self.current, symbol.as_deref());
+        self.write_route(route(self.current, symbol.as_deref()));
+    }
+
+    /// Puts `want` in the address bar (a new history entry) unless it already names it.
+    #[cfg(target_family = "wasm")]
+    fn write_route(&mut self, want: String) {
+        let Some(location) = web_sys::window().map(|w| w.location()) else {
+            return;
+        };
+        let hash = location.hash().unwrap_or_default();
         if parse_route(&want) != parse_route(&hash) {
             let _ = location.set_hash(&want);
             // Read back: the browser may percent-encode it (^ becomes %5E).
@@ -890,6 +966,46 @@ mod tests {
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
 
     /// Every screen opens from the sidebar and draws, even with no server to answer.
+    /// Opening an instrument from a screen, and Back to it; the news desk beside the middle
+    /// doesn't change what the sidebar marks.
+    #[gpui_kit::test]
+    async fn back_returns_to_the_screen_an_instrument_was_opened_from(cx: &mut TestAppContext) {
+        settings::forget();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            settings::init(cx);
+        });
+        let (window, shell) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1360.), px(900.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| Shell::new(window, cx))
+            })
+            .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| {
+            shell.update(cx, |s, cx| {
+                s.open(Screen::Explore, window, cx);
+                s.open(Screen::News, window, cx);
+                assert_eq!(s.current, Screen::Explore, "the news desk is a side dock");
+                s.show_instrument("TCS.NS".into(), window, cx);
+                assert_eq!(s.current, Screen::Instrument);
+                assert_eq!(s.previous, Screen::Explore);
+            });
+            window.render_frame(cx);
+            window.click("back", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(shell.read(cx).current, Screen::Explore));
+        settings::forget();
+    }
+
     #[gpui_kit::test]
     async fn every_screen_opens_and_draws(cx: &mut TestAppContext) {
         settings::forget();
