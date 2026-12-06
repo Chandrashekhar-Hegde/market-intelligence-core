@@ -982,6 +982,16 @@ momentum stocks were chosen for theirs). The pick is the choice with the best me
 costs among those whose average loss in the worst 5% of futures (CVaR, Rockafellar & Uryasev
 2000) is within the limit; if none is, the overnight fund.
 
+**Today's leans and news (0.22, 6 Dec 2026).** The planner looks at today, but only to choose
+what is offered, not to change the odds. A momentum stock is offered only when its lean, with
+today's news and tied-asset moves applied (`news_move::nse_overlay`, as everywhere else), is Buy
+now. Every share and ETF held in any choice returns its lean, the news behind it and a month's
+sparkline (`leans`), and the app shows them beside the orders ("Avoid · think again" on the
+user's own picks, which are kept: they are the user's call). The 11.5% growth stays the same for
+every holding: no tested signal shows that a lean or a headline changes how much a share grows
+over the plan's period (news-driven leans are only now being recorded and scored in
+`/calibration`), so letting it move the odds would be a forecast without evidence.
+
 **Stop-losses (3 Dec 2026, after the live test).** Held to the end, almost no market choice
 fits an ordinary limit (₹5,000 on ₹1 lakh over a month), so the planner used to say "park it"
 nearly every time.

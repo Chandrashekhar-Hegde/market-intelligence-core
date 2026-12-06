@@ -95,6 +95,9 @@ pub(crate) async fn plan_route(
         ));
     }
     let max_loss = q.max_loss.unwrap_or(q.amount * 0.05).max(0.0);
+    // Today's leans with news (0.22): momentum shares must lean Buy now; every share's is shown.
+    let news = crate::news_move::nse_overlay(&state).await;
+    let mut leans = serde_json::Map::new();
     let mut holdings: Vec<Holding> = Vec::new();
     let mut series: Vec<Option<Vec<(u32, f64)>>> = Vec::new();
 
@@ -179,8 +182,14 @@ pub(crate) async fn plan_route(
         } else {
             0
         };
+        let buy_now = serde_json::json!("buy_now");
         let momentum: Vec<String> = mom
             .iter()
+            .filter(|s| {
+                store.series.get(&s.symbol).is_some_and(|p| {
+                    crate::exchange::lean_now(p, news.get(&s.symbol))["action"] == buy_now
+                })
+            })
             .take(k)
             .filter_map(|s| add(&s.symbol, &s.symbol).map(|_| s.symbol.clone()))
             .collect();
@@ -211,6 +220,14 @@ pub(crate) async fn plan_route(
                         picks.push(sym);
                     }
                 }
+            }
+        }
+        for h in &holdings {
+            if let Some(p) = store.series.get(&h.symbol) {
+                leans.insert(
+                    h.symbol.clone(),
+                    crate::exchange::lean_now(p, news.get(&h.symbol)),
+                );
             }
         }
         (picks, momentum, skipped, store.days.last().copied())
@@ -358,9 +375,10 @@ pub(crate) async fn plan_route(
         "track_record": track_record(q.days, max_loss / q.amount),
         "choices_why": choices_why(q.days, q.amount),
         "skipped_picks": skipped,
+        "leans": leans,
         "prices_as_of": last_day,
         "sell_by": last_day.map(|d| sell_by(d, q.days)),
-        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. A choice that breaks your limit when held to the end is tried with a stop-loss: each holding sold at the first day's close at or below the same share under its buy price (a gap past the stop taken in full), at the widest such stop that keeps the average of the worst 5% of futures within your limit. The pick, among choices within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
+        "method": "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. Every share gets the same growth because no tested signal has shown one share beats another; today's leans and news decide which shares are offered (a momentum share must lean Buy now, with today's news applied) and are shown beside each, not the odds. A choice that breaks your limit when held to the end is tried with a stop-loss: each holding sold at the first day's close at or below the same share under its buy price (a gap past the stop taken in full), at the widest such stop that keeps the average of the worst 5% of futures within your limit. The pick, among choices within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.",
     })))
 }
 

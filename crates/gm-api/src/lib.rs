@@ -5761,6 +5761,20 @@ mod tests {
             names.contains(&"Your picks (RELIANCE), equal risk"),
             "{names:?}"
         );
+        // Every share held shows today's lean (0.22), and any momentum share leans Buy now.
+        let leans = body["leans"].as_object().unwrap();
+        assert!(leans["RELIANCE"]["action"].is_string(), "{body}");
+        assert!(leans["RELIANCE"]["spark"].as_array().unwrap().len() > 1);
+        for o in body["plan"]["options"].as_array().unwrap() {
+            if o["name"].as_str().unwrap().starts_with("Momentum") {
+                for b in o["bought"].as_array().unwrap() {
+                    let sym = b["symbol"].as_str().unwrap();
+                    if !sym.starts_with("AMFI:") {
+                        assert_eq!(leans[sym]["action"], "buy_now", "{sym}");
+                    }
+                }
+            }
+        }
         // The store's last day is 2024-10-26 (a Saturday in this fixture): 21 weekdays on.
         assert_eq!(body["sell_by"], "2024-11-25");
         // Bad input is refused plainly.

@@ -220,7 +220,9 @@ time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading d
 (default 5% of the amount), `picks` up to 10 NSE symbols. Returns `plan.options[]` (each with
 `bought` units, `cash_left`, `costs`, `median`, `low`/`high` (90%), `worst_5_avg`,
 `profit_chance`, `percentiles`, `within_limit`), `plan.pick`, `plan.why`, `history_days` and
-`method`. 400 while the fund list or exchange store is still loading.
+`method`. `leans` (0.22) gives each NSE holding's lean today with news applied: `action`,
+`news_driven`, `driver` (`words`, `url`), `headline` and `spark`. Momentum stocks are offered only
+when their lean is Buy now. 400 while the fund list or exchange store is still loading.
 
 `GET /api/v1/brief` (Phase 0.11) is the morning brief: `sections` titled "Do now", "Invest in
 (3+ years)", "Flagged / going bad", "Get out now / get in now" and "1 day · 3 days · day trading",
