@@ -33,6 +33,8 @@ use super::{
 pub const TTL: Duration = Duration::from_secs(30 * 60);
 /// Instruments computed at once: the maths is CPU-bound and Yahoo dislikes bursts.
 const PARALLEL: usize = 4;
+/// The list's heavy maths runs one item at a time; fetching still overlaps (`PARALLEL`).
+static BACKGROUND_CPU: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 const MAX_EXTRA: usize = 20;
 const PATHS: usize = 1_000;
 
@@ -212,6 +214,9 @@ async fn entry(
         }),
         None => None,
     };
+    // One background analysis at a time, so the list's refresh leaves the other cores to
+    // people's requests (#239: 7.8 s warm analyses in market hours while it ran four at once).
+    let _cpu = BACKGROUND_CPU.acquire().await.ok();
     let report = tokio::task::spawn_blocking(move || {
         analyze(&AnalysisInput {
             symbol: &sym,
