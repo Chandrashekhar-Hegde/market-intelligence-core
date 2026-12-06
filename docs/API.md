@@ -248,6 +248,25 @@ time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading d
 `news_driven`, `driver` (`words`, `url`), `headline` and `spark`. Momentum stocks are offered only
 when their lean is Buy now. 400 while the fund list or exchange store is still loading.
 
+Since 0.23 `/api/v1/plan` also takes:
+- `pools`, comma-separated: `cash`, `etfs`, `momentum`, `five_star` (shares passing the 5-Star
+  check today), `buy_now` (the most traded NSE shares leaning Buy now) and `picks`. Cash is
+  always in. Without it: cash, ETFs, momentum (from 126 days) and picks. With it, shares are
+  offered at any period.
+- `weights` for your picks, e.g. `RELIANCE:40,ITC:60`, which adds "Your picks at your weights".
+- `intraday=true`, a day trade: each choice is bought at the open and sold by the close, on
+  every past session that NSE's full daily file covers for all its holdings (at most 500). The
+  costs are `EQUITY_INTRADAY` (0.126%). A stop counts as hit when the day's low reached it.
+  `fan` is `null`, `evidence` carries `SHORT_TERM_EVIDENCE`, and `sell_by` is `null` (sell by
+  the close).
+
+It also returns:
+- `fan`: the pick's results along the way, `[{day, p: [5th, 25th, 50th, 75th, 95th]}]`, at up to
+  60 days. These are the same futures as the outcome, so the last median is `median`.
+- `how`: five numbered steps with this plan's numbers.
+- `pools`: the pools used.
+- `intraday`.
+
 `GET /api/v1/brief` is the live brief (0.22; it replaced 0.11's morning brief). The server
 rebuilds it every 2 minutes, around the clock, starting once the Today list is warm, so nobody
 waits for it. Fields:

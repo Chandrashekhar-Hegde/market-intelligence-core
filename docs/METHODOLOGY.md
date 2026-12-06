@@ -1039,6 +1039,28 @@ narrower 90% range (−₹130 to +₹9,945 on ₹10,000) and a smaller worst 5% 
 either alone (−₹1,413 and −₹3,884), for about the same typical result, because they rarely fall
 together. Over 3 days every market choice loses on average after costs.
 
+### Choosing, adjusting, the fan and the day trade (0.23)
+- **Pools** (`pools=`): the overnight fund (always included), the NIFTY 50, gold and silver
+  ETFs, the momentum lean, shares passing the 5-Star check today (nearest their breakout first),
+  the most traded NSE shares leaning Buy now, and your own picks.
+  - Each list holds as many shares as the amount carries (`stocks_for`), at equal risk.
+  - Choosing a pool lifts the 126-day floor on single shares. The plan then shows what such a
+    pick did, still with the market's growth and no edge assumed.
+- **Your weights** (`weights=`): your picks at the weights you set, normalised, as one more
+  choice next to equal risk. A pick you give no weight is left out.
+- **The fan:** the pick's result at up to 60 days (`FAN_POINTS`) along the period. It is drawn
+  from the same 10,000 futures, seed and stop as the outcome, so its last median is the
+  outcome's median (tested), with 5/25/50/75/95% bands. The Plan draws it with the stop's ₹ loss
+  and the sell-by date.
+- **The day trade** (`intraday=true`): open to close on past sessions, as in CHART-TO-QUANT §13.
+  - Costs are `EQUITY_INTRADAY` (0.126%).
+  - A stop is hit when the day's low reached it.
+  - Every past session is one outcome. The chance shown is a share of past days, with its
+    margin of error from that count.
+- **"How this plan was chosen":** five steps with the plan's own numbers. These are the
+  candidates, the weighting, the simulation (or the past sessions), how many choices meet the
+  limit (and how many only with a stop), and the pick rule with its result.
+
 ## Profit goals (`analysis/goal.rs`, `/api/v1/goal`, `/plan?goal`)
 
 The owner asked for the other side of the loss limit: "I want to make ₹X".

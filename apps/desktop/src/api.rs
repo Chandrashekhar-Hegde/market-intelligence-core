@@ -863,6 +863,17 @@ pub struct PlanAnswer {
     pub prices_as_of: Option<String>,
     #[serde(default)]
     pub sell_by: Option<String>,
+    /// 0.23: the pick along the way, how it was chosen, a day trade or not, its evidence.
+    #[serde(default)]
+    pub fan: Option<Vec<gm_domain::analysis::planner::FanPoint>>,
+    #[serde(default)]
+    pub how: Vec<String>,
+    #[serde(default)]
+    pub intraday: bool,
+    #[serde(default)]
+    pub evidence: Option<String>,
+    #[serde(default)]
+    pub history_days: usize,
 }
 
 /// The time-bound planner for an amount, a period in trading days and a loss limit.
@@ -881,21 +892,36 @@ pub struct PlanLean {
     pub exit: Option<Exit>,
 }
 
-pub async fn plan(
-    amount: f64,
-    days: usize,
-    max_loss: f64,
-    goal: f64,
-    picks: &str,
-) -> Result<PlanAnswer, String> {
-    serde_json::from_value(
-        get(&format!(
-            "/api/v1/plan?amount={amount}&days={days}&max_loss={max_loss}&goal={goal}&picks={}",
-            enc(picks)
-        ))
-        .await?,
-    )
-    .map_err(|e| format!("plan: {e}"))
+/// What a plan is asked: the amount, period (0 = a day trade), loss limit, goal, and (0.23)
+/// which pools to choose from (None = the server's default) and weights for the picks.
+#[derive(Clone, Default)]
+pub struct PlanAsk {
+    pub amount: f64,
+    pub days: usize,
+    pub max_loss: f64,
+    pub goal: f64,
+    pub picks: String,
+    pub pools: Option<Vec<&'static str>>,
+    pub weights: String,
+}
+
+pub async fn plan(a: PlanAsk) -> Result<PlanAnswer, String> {
+    let mut url = format!(
+        "/api/v1/plan?amount={}&days={}&max_loss={}&goal={}&picks={}&weights={}",
+        a.amount,
+        a.days.max(1),
+        a.max_loss,
+        a.goal,
+        enc(&a.picks),
+        enc(&a.weights)
+    );
+    if a.days == 0 {
+        url.push_str("&intraday=true");
+    }
+    if let Some(p) = &a.pools {
+        url.push_str(&format!("&pools={}", p.join(",")));
+    }
+    serde_json::from_value(get(&url).await?).map_err(|e| format!("plan: {e}"))
 }
 
 /// One fan for the futures chart, `days` trading days ahead of the live price: the forecast

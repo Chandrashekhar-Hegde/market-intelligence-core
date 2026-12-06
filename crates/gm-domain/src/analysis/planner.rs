@@ -138,28 +138,49 @@ pub fn simulate(
     goal: Option<f64>,
     seed: u64,
 ) -> Outcome {
-    let run = |stop: Option<f64>, paths: usize| {
+    let run = |stop: Option<f64>| {
         run(
-            holdings, returns, spec, amount, days, max_loss, goal, seed, stop, paths,
+            holdings,
+            returns,
+            spec,
+            amount,
+            days,
+            max_loss,
+            goal,
+            seed,
+            stop,
+            &[],
         )
+        .0
     };
-    let hold = run(None, PATHS);
-    let traded = spec
-        .weights
-        .iter()
-        .any(|(i, _)| holdings[*i].cash_yield.is_none());
+    let hold = run(None);
     // A one-day plan sells at the first close anyway: a stop changes nothing.
-    if hold.within_limit || !traded || days < 2 {
+    if days < 2 {
         return hold;
     }
-    let mut best = run(Some(STOP_MIN), PATHS);
+    widest_stop(hold, traded(holdings, spec), run)
+}
+
+fn traded(holdings: &[Holding], spec: &OptionSpec) -> bool {
+    spec.weights
+        .iter()
+        .any(|(i, _)| holdings[*i].cash_yield.is_none())
+}
+
+/// `hold` when it is within the limit (or nothing can be stopped); otherwise the run with the
+/// widest stop in [`STOP_MIN`, `STOP_MAX`] that is, found by bisection, or `hold` if none is.
+fn widest_stop(hold: Outcome, traded: bool, run: impl Fn(Option<f64>) -> Outcome) -> Outcome {
+    if hold.within_limit || !traded {
+        return hold;
+    }
+    let mut best = run(Some(STOP_MIN));
     if !best.within_limit {
         return hold;
     }
     let (mut lo, mut hi) = (STOP_MIN, STOP_MAX);
     for _ in 0..STOP_STEPS {
         let mid = (lo + hi) / 2.0;
-        let o = run(Some(mid), PATHS);
+        let o = run(Some(mid));
         if o.within_limit {
             (lo, best) = (mid, o);
         } else {
@@ -169,79 +190,72 @@ pub fn simulate(
     best
 }
 
+/// The most points a fan carries (a 3-year plan is drawn from 60 days along it).
+pub const FAN_POINTS: usize = 60;
+
+/// One day along the plan: the 5th, 25th, 50th, 75th and 95th percentiles of the result after
+/// costs (as if sold that day), in ₹.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FanPoint {
+    pub day: usize,
+    pub p: [f64; 5],
+}
+
+/// The chosen option's results along the way (0.23): the same futures `simulate` drew (same seed,
+/// same stop), at up to `FAN_POINTS` days spread over the period, so its last point's median is
+/// the outcome's median.
 #[allow(clippy::too_many_arguments)]
-fn run(
+pub fn fan(
     holdings: &[Holding],
     returns: &[Vec<f64>],
     spec: &OptionSpec,
     amount: f64,
     days: usize,
+    stop: Option<f64>,
+    seed: u64,
+) -> Vec<FanPoint> {
+    let k = days.clamp(1, FAN_POINTS);
+    let mut at: Vec<usize> = (1..=k).map(|j| (j * days).div_ceil(k)).collect();
+    at.dedup();
+    run(
+        holdings,
+        returns,
+        spec,
+        amount,
+        days,
+        f64::INFINITY,
+        None,
+        seed,
+        stop,
+        &at,
+    )
+    .1
+}
+
+fn quantile(sorted: &[f64], p: f64) -> f64 {
+    let n = sorted.len();
+    sorted[((p * (n - 1) as f64).round() as usize).min(n - 1)]
+}
+
+/// The outcome from every future's result after costs (`results`, any order).
+#[allow(clippy::too_many_arguments)]
+fn summarise(
+    spec: &OptionSpec,
+    holdings: &[Holding],
+    units: &[(usize, f64)],
+    cash_left: f64,
+    costs: f64,
+    mut results: Vec<f64>,
     max_loss: f64,
     goal: Option<f64>,
-    seed: u64,
     stop: Option<f64>,
-    paths: usize,
+    stopped: usize,
 ) -> Outcome {
-    let (units, cash_left) = buy(holdings, spec, amount);
-    let traded: Vec<&(usize, f64)> = units
-        .iter()
-        .filter(|(i, _)| holdings[*i].cash_yield.is_none())
-        .collect();
-    let invested_traded: f64 = traded.iter().map(|(i, u)| u * holdings[*i].price).sum();
-    let costs = invested_traded * ROUND_TRIP_COST + DP_CHARGE * traded.len() as f64;
-    let n = returns
-        .iter()
-        .map(Vec::len)
-        .filter(|l| *l > 0)
-        .min()
-        .unwrap_or(0);
-    let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let mut stopped = 0usize;
-    let mut results: Vec<f64> = (0..paths)
-        .map(|_| {
-            // One joint path: the same days for every holding (blocks of BLOCK days).
-            let mut path_days = Vec::with_capacity(days);
-            while path_days.len() < days && n > 0 {
-                let u: f64 = StandardUniform.sample(&mut rng);
-                let start = ((u * n as f64) as usize).min(n - 1);
-                for k in 0..BLOCK {
-                    if path_days.len() == days {
-                        break;
-                    }
-                    path_days.push((start + k) % n);
-                }
-            }
-            let mut value = cash_left;
-            let mut hit = false;
-            for (i, u) in &units {
-                let h = &holdings[*i];
-                let growth = match (h.cash_yield, stop) {
-                    (Some(y), _) => (1.0 + y).powf(days as f64 / DAYS_A_YEAR),
-                    (None, None) => path_days.iter().map(|&d| returns[*i][d]).sum::<f64>().exp(),
-                    (None, Some(s)) => {
-                        // Sold at the first close at or below the stop, gap and all.
-                        let floor = (1.0 - s).ln();
-                        let mut cum = 0.0;
-                        for &d in &path_days {
-                            cum += returns[*i][d];
-                            if cum <= floor {
-                                hit = true;
-                                break;
-                            }
-                        }
-                        cum.exp()
-                    }
-                };
-                value += u * h.price * growth;
-            }
-            stopped += hit as usize;
-            value - amount - costs
-        })
-        .collect();
+    let paths = results.len().max(1);
     results.sort_by(f64::total_cmp);
-    let q = |p: f64| results[((p * (paths - 1) as f64).round() as usize).min(paths - 1)];
-    let tail = paths / 20;
-    let worst_5_avg = results[..tail.max(1)].iter().sum::<f64>() / tail.max(1) as f64;
+    let q = |p: f64| quantile(&results, p);
+    let tail = (paths / 20).max(1);
+    let worst_5_avg = results[..tail].iter().sum::<f64>() / tail as f64;
     Outcome {
         name: spec.name.clone(),
         bought: units
@@ -270,18 +284,181 @@ fn run(
     }
 }
 
+/// The traded part of an order and its round-trip costs at `rate` plus `fixed` per holding.
+fn order_costs(holdings: &[Holding], units: &[(usize, f64)], rate: f64, fixed: f64) -> f64 {
+    let traded: Vec<&(usize, f64)> = units
+        .iter()
+        .filter(|(i, _)| holdings[*i].cash_yield.is_none())
+        .collect();
+    let invested: f64 = traded.iter().map(|(i, u)| u * holdings[*i].price).sum();
+    invested * rate + fixed * traded.len() as f64
+}
+
+/// The futures, and (for `fan_at`, ascending days within 1..=days) the results along the way.
+#[allow(clippy::too_many_arguments)]
+fn run(
+    holdings: &[Holding],
+    returns: &[Vec<f64>],
+    spec: &OptionSpec,
+    amount: f64,
+    days: usize,
+    max_loss: f64,
+    goal: Option<f64>,
+    seed: u64,
+    stop: Option<f64>,
+    fan_at: &[usize],
+) -> (Outcome, Vec<FanPoint>) {
+    let (units, cash_left) = buy(holdings, spec, amount);
+    let costs = order_costs(holdings, &units, ROUND_TRIP_COST, DP_CHARGE);
+    let n = returns
+        .iter()
+        .map(Vec::len)
+        .filter(|l| *l > 0)
+        .min()
+        .unwrap_or(0);
+    let floor = stop.map(|s| (1.0 - s).ln());
+    let mut rng = ChaCha8Rng::seed_from_u64(seed);
+    let mut stopped = 0usize;
+    let mut along: Vec<Vec<f64>> = vec![Vec::with_capacity(PATHS); fan_at.len()];
+    let results: Vec<f64> = (0..PATHS)
+        .map(|_| {
+            // One joint path: the same days for every holding (blocks of BLOCK days).
+            let mut path_days = Vec::with_capacity(days);
+            while path_days.len() < days && n > 0 {
+                let u: f64 = StandardUniform.sample(&mut rng);
+                let start = ((u * n as f64) as usize).min(n - 1);
+                for k in 0..BLOCK {
+                    if path_days.len() == days {
+                        break;
+                    }
+                    path_days.push((start + k) % n);
+                }
+            }
+            let mut value = cash_left;
+            let mut at = vec![cash_left; fan_at.len()];
+            let mut hit = false;
+            for (i, u) in &units {
+                let h = &holdings[*i];
+                let base = u * h.price;
+                let growth = match h.cash_yield {
+                    Some(y) => {
+                        for (k, &t) in fan_at.iter().enumerate() {
+                            at[k] += base * (1.0 + y).powf(t as f64 / DAYS_A_YEAR);
+                        }
+                        (1.0 + y).powf(days as f64 / DAYS_A_YEAR)
+                    }
+                    None => {
+                        // Sold at the first close at or below the stop, gap and all.
+                        let (mut cum, mut out, mut k) = (0.0, false, 0);
+                        for (t, &d) in path_days.iter().enumerate() {
+                            if !out {
+                                cum += returns[*i][d];
+                                if floor.is_some_and(|f| cum <= f) {
+                                    out = true;
+                                    hit = true;
+                                }
+                            }
+                            while k < fan_at.len() && fan_at[k] == t + 1 {
+                                at[k] += base * cum.exp();
+                                k += 1;
+                            }
+                        }
+                        cum.exp()
+                    }
+                };
+                value += base * growth;
+            }
+            for (k, v) in at.into_iter().enumerate() {
+                along[k].push(v - amount - costs);
+            }
+            stopped += hit as usize;
+            value - amount - costs
+        })
+        .collect();
+    let fan = fan_at
+        .iter()
+        .zip(along)
+        .map(|(&day, mut r)| {
+            r.sort_by(f64::total_cmp);
+            FanPoint {
+                day,
+                p: [0.05, 0.25, 0.5, 0.75, 0.95].map(|p| quantile(&r, p)),
+            }
+        })
+        .collect();
+    (
+        summarise(
+            spec, holdings, &units, cash_left, costs, results, max_loss, goal, stop, stopped,
+        ),
+        fan,
+    )
+}
+
+/// One past session of a holding, for a trade from the open: (open, low, close).
+pub type Session = (f64, f64, f64);
+
+/// A day trade of `spec` (0.23): bought at the open, sold by the close, on each past session
+/// every traded holding has (`sessions[i]`, aligned; empty for cash-like funds). A stop sells a
+/// holding at `1 − stop` of its open if the day's low reached it; the open is the buy, so there is
+/// no overnight gap past it. Costs: `rate` of the traded amount for the round trip, no DP charge
+/// (nothing is delivered). Each past day is one future: no bootstrap, no drift adjustment, what
+/// open-to-close actually did.
+pub fn intraday(
+    holdings: &[Holding],
+    sessions: &[Vec<Session>],
+    spec: &OptionSpec,
+    amount: f64,
+    max_loss: f64,
+    goal: Option<f64>,
+    rate: f64,
+) -> Outcome {
+    let run = |stop: Option<f64>| {
+        let (units, cash_left) = buy(holdings, spec, amount);
+        let costs = order_costs(holdings, &units, rate, 0.0);
+        let n = sessions
+            .iter()
+            .map(Vec::len)
+            .filter(|l| *l > 0)
+            .min()
+            .unwrap_or(0);
+        let mut stopped = 0;
+        let results: Vec<f64> = (0..n.max(1))
+            .map(|d| {
+                let mut value = cash_left;
+                let mut hit = false;
+                for (i, u) in &units {
+                    let h = &holdings[*i];
+                    let g = match (h.cash_yield, sessions[*i].get(d)) {
+                        (Some(y), _) => (1.0 + y).powf(1.0 / DAYS_A_YEAR),
+                        (None, Some(&(open, low, close))) => match stop {
+                            Some(s) if low <= open * (1.0 - s) => {
+                                hit = true;
+                                1.0 - s
+                            }
+                            _ => close / open,
+                        },
+                        (None, None) => 1.0,
+                    };
+                    value += u * h.price * g;
+                }
+                stopped += hit as usize;
+                value - amount - costs
+            })
+            .collect();
+        summarise(
+            spec, holdings, &units, cash_left, costs, results, max_loss, goal, stop, stopped,
+        )
+    };
+    widest_stop(run(None), traded(holdings, spec), run)
+}
+
 /// What a choice actually made over the period, after the same costs as `simulate`: bought in
 /// whole units at today's prices, each holding grown by `growth[i]` (its realised price ratio
 /// over the period; a cash-like fund's realised value ratio), less the round-trip cost and the
 /// DP charge per traded holding. Used to score the planner on dates it never saw (#163).
 pub fn realise(holdings: &[Holding], spec: &OptionSpec, amount: f64, growth: &[f64]) -> f64 {
     let (units, cash_left) = buy(holdings, spec, amount);
-    let traded: Vec<&(usize, f64)> = units
-        .iter()
-        .filter(|(i, _)| holdings[*i].cash_yield.is_none())
-        .collect();
-    let invested_traded: f64 = traded.iter().map(|(i, u)| u * holdings[*i].price).sum();
-    let costs = invested_traded * ROUND_TRIP_COST + DP_CHARGE * traded.len() as f64;
+    let costs = order_costs(holdings, &units, ROUND_TRIP_COST, DP_CHARGE);
     let value: f64 = units
         .iter()
         .map(|(i, u)| u * holdings[*i].price * growth[*i])
@@ -310,6 +487,44 @@ pub fn plan(
         .iter()
         .map(|s| simulate(holdings, returns, s, amount, days, max_loss, goal, seed))
         .collect();
+    choose(options, amount, days, max_loss, goal, PATHS)
+}
+
+/// The day-trade plan (0.23): every option traded open to close on the same past sessions.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_intraday(
+    holdings: &[Holding],
+    sessions: &[Vec<Session>],
+    specs: &[OptionSpec],
+    amount: f64,
+    max_loss: f64,
+    goal: Option<f64>,
+    rate: f64,
+) -> Plan {
+    let options: Vec<Outcome> = specs
+        .iter()
+        .map(|s| intraday(holdings, sessions, s, amount, max_loss, goal, rate))
+        .collect();
+    let n = sessions
+        .iter()
+        .map(Vec::len)
+        .filter(|l| *l > 0)
+        .min()
+        .unwrap_or(1);
+    let mut p = choose(options, amount, 1, max_loss, goal, n);
+    p.why = p.why.replace("futures", "past days");
+    p
+}
+
+/// The pick among `options` and why, for `futures` futures (or past days) each.
+fn choose(
+    options: Vec<Outcome>,
+    amount: f64,
+    days: usize,
+    max_loss: f64,
+    goal: Option<f64>,
+    futures: usize,
+) -> Plan {
     let chance = |o: &Outcome| o.goal_chance.unwrap_or(0.0);
     let pick = (0..options.len())
         .filter(|&i| options[i].within_limit)
@@ -377,7 +592,7 @@ pub fn plan(
         options,
         pick,
         why,
-        chance_error: super::montecarlo::chance_error(PATHS),
+        chance_error: super::montecarlo::chance_error(futures),
     }
 }
 
@@ -393,6 +608,88 @@ mod tests {
                 drift + vol * z
             })
             .collect()
+    }
+
+    /// The fan replays the outcome's own futures: its last point is the final result, its
+    /// bands widen with time, and a stopped plan's fan carries the same stop.
+    #[test]
+    fn the_fan_ends_where_the_outcome_does() {
+        let (h, r, specs) = setup();
+        for (spec, stop) in [(&specs[1], None), (&specs[2], Some(0.08))] {
+            let o = run(
+                &h,
+                &r,
+                spec,
+                100_000.0,
+                250,
+                f64::INFINITY,
+                None,
+                7,
+                stop,
+                &[],
+            )
+            .0;
+            let f = fan(&h, &r, spec, 100_000.0, 250, stop, 7);
+            assert_eq!(f.len(), FAN_POINTS);
+            assert_eq!(f.last().unwrap().day, 250);
+            assert_eq!(f.last().unwrap().p[2], o.median);
+            assert_eq!(f.last().unwrap().p[0], o.low);
+            let spread = |p: &FanPoint| p.p[4] - p.p[0];
+            assert!(spread(&f[0]) < spread(&f[59]), "{f:?}");
+        }
+        // Short plans draw every day.
+        assert_eq!(fan(&h, &r, &specs[1], 100_000.0, 3, None, 7).len(), 3);
+    }
+
+    /// A day trade on sessions with a known result: up 1% open to close every day gives
+    /// amount × 1% less costs; a day whose low reached the stop is sold there.
+    #[test]
+    fn a_day_trade_takes_what_open_to_close_did() {
+        let h = vec![Holding {
+            symbol: "X".into(),
+            name: "X".into(),
+            price: 100.0,
+            cash_yield: None,
+        }];
+        let spec = OptionSpec {
+            name: "X".into(),
+            weights: vec![(0, 1.0)],
+        };
+        let up: Vec<Session> = vec![(100.0, 99.5, 101.0); 200];
+        let o = intraday(&h, &[up], &spec, 10_000.0, 1e9, None, 0.001);
+        assert!((o.median - (100.0 - 10.0)).abs() < 1e-6, "{o:?}");
+        assert_eq!(o.profit_chance, 1.0);
+        // Half the days fall 3% by the close; the 1% stop sells those at −1% instead.
+        let mixed: Vec<Session> = (0..200)
+            .map(|d| {
+                if d % 2 == 0 {
+                    (100.0, 99.5, 101.0)
+                } else {
+                    (100.0, 96.0, 97.0)
+                }
+            })
+            .collect();
+        let held = intraday(
+            &h,
+            std::slice::from_ref(&mixed),
+            &spec,
+            10_000.0,
+            1e9,
+            None,
+            0.001,
+        );
+        assert!(
+            (held.worst_5_avg - (-300.0 - 10.0)).abs() < 1e-6,
+            "{held:?}"
+        );
+        // A ₹150 limit can't hold to the close; the widest stop that keeps it is about 1.4%.
+        let capped = intraday(&h, &[mixed], &spec, 10_000.0, 150.0, None, 0.001);
+        let st = capped.stop.expect("needs a stop");
+        assert!(
+            capped.within_limit && (0.012..0.0141).contains(&st),
+            "{capped:?}"
+        );
+        assert_eq!(capped.stopped_chance, Some(0.5));
     }
 
     fn setup() -> (Vec<Holding>, Vec<Vec<f64>>, Vec<OptionSpec>) {
@@ -507,7 +804,7 @@ mod tests {
     fn a_stop_brings_a_too_risky_choice_within_the_limit_and_is_kept_tight_enough() {
         let (h, r, s) = setup();
         // ₹10,000 for a month losing at most ₹500: the index held to the end breaks that.
-        let held = run(&h, &r, &s[1], 10_000.0, 21, 500.0, None, 7, None, PATHS);
+        let held = run(&h, &r, &s[1], 10_000.0, 21, 500.0, None, 7, None, &[]).0;
         assert!(!held.within_limit, "{}", held.worst_5_avg);
         let o = simulate(&h, &r, &s[1], 10_000.0, 21, 500.0, None, 7);
         let stop = o.stop.expect("a stop is needed");
@@ -524,7 +821,7 @@ mod tests {
         assert!(p.why.contains("only with a stop-loss"), "{}", p.why);
         // The widest such stop, to the search's precision: one 0.5 point wider breaks the limit.
         let wider = Some(stop + 0.005);
-        let wider = run(&h, &r, &s[1], 10_000.0, 21, 500.0, None, 7, wider, PATHS);
+        let wider = run(&h, &r, &s[1], 10_000.0, 21, 500.0, None, 7, wider, &[]).0;
         assert!(!wider.within_limit, "{} at {stop}", wider.worst_5_avg);
         // Within the limit already: no stop. Cash never gets one.
         let easy = simulate(&h, &r, &s[1], 10_000.0, 21, 5_000.0, None, 7);
@@ -549,7 +846,7 @@ mod tests {
             name: "x".into(),
             weights: vec![(0, 1.0)],
         };
-        let o = run(&h, &r, &spec, 10_000.0, 5, 100.0, None, 1, Some(0.05), 200);
+        let o = run(&h, &r, &spec, 10_000.0, 5, 100.0, None, 1, Some(0.05), &[]).0;
         // Every future: sold after day one at −10%, less costs.
         let want = -1_000.0 - 10_000.0 * ROUND_TRIP_COST - DP_CHARGE;
         assert!((o.median - want).abs() < 1e-6, "{} vs {want}", o.median);

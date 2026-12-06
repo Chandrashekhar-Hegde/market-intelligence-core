@@ -4076,6 +4076,9 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "days", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 750 } },
                         { "name": "max_loss", "in": "query", "required": false, "description": "₹; default 5% of the amount", "schema": { "type": "number" } },
                         { "name": "picks", "in": "query", "required": false, "description": "Your NSE symbols, comma-separated", "schema": { "type": "string" } },
+                        { "name": "pools", "in": "query", "required": false, "description": "Kinds of choice (0.23): cash, etfs, momentum, five_star, buy_now, picks", "schema": { "type": "string" } },
+                        { "name": "weights", "in": "query", "required": false, "description": "Your weights for your picks (0.23), e.g. RELIANCE:40,ITC:60", "schema": { "type": "string" } },
+                        { "name": "intraday", "in": "query", "required": false, "description": "A day trade (0.23): open to close on past sessions", "schema": { "type": "boolean" } },
                         { "name": "goal", "in": "query", "required": false, "description": "₹ profit wanted after costs: the pick is then the choice most likely to reach it", "schema": { "type": "number" } }
                     ],
                     "responses": { "200": { "description": "plan {amount, days, max_loss, options [{name, bought, cash_left, costs, median, low, high, worst_5_avg, profit_chance, percentiles, within_limit, goal_chance}], pick, why}, history_days, method" } }
@@ -6206,11 +6209,22 @@ mod tests {
                 .collect()
         };
         let old = series(200.0)[..100].to_vec();
+        // NSE's full file for the ETFs: each day opens 0.5% under its close, low 1% under the
+        // open, so a day trade from the open makes 0.5% a day before costs.
+        let full = |close: f64| -> Vec<serde_json::Value> {
+            (0..300)
+                .map(|i| {
+                    let open = close / 1.005;
+                    serde_json::json!([i, open, close, open * 0.99, null])
+                })
+                .collect()
+        };
         let store = serde_json::json!({
             "days": days, "holidays": [],
+            "extra": { "NIFTYBEES": full(280.0), "GOLDBEES": full(110.0), "SILVERBEES": full(140.0) },
             "series": {
                 "NIFTYBEES": series(280.0), "GOLDBEES": series(110.0), "RELIANCE": series(1300.0),
-                "SILVERBEES": series(140.0),
+                "SILVERBEES": series(140.0), "ITC": series(450.0),
                 // A listing that stopped trading on its 100th day (as ZOMATO became ETERNAL).
                 "OLDNAME": old,
             },
@@ -6321,6 +6335,77 @@ mod tests {
         }
         // The store's last day is 2024-10-26 (a Saturday in this fixture): 21 weekdays on.
         assert_eq!(body["sell_by"], "2024-11-25");
+        // 0.23: the pick's fan ends at its outcome, and "how" says why, step by step.
+        let pick = &body["plan"]["options"][body["plan"]["pick"].as_u64().unwrap() as usize];
+        let fan = body["fan"].as_array().unwrap();
+        assert_eq!(fan.len(), 21);
+        assert_eq!(fan[20]["p"][2], pick["median"], "{body}");
+        assert_eq!(body["how"].as_array().unwrap().len(), 5);
+        // Only the pools asked for (cash is always there to fall back on).
+        let (status, body) =
+            get_json(app.clone(), "/api/v1/plan?amount=100000&days=21&pools=etfs").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        for o in body["plan"]["options"].as_array().unwrap() {
+            let n = o["name"].as_str().unwrap();
+            assert!(n.starts_with("Park it") || n.contains("ETF"), "{n}");
+        }
+        assert_eq!(body["pools"], serde_json::json!(["cash", "etfs"]));
+        // Your own weights for your picks are kept.
+        let (status, body) = get_json(
+            app.clone(),
+            "/api/v1/plan?amount=100000&days=21&pools=picks&picks=RELIANCE,ITC&weights=RELIANCE:75,ITC:25",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let mine = body["plan"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| {
+                o["name"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Your picks at your weights")
+            })
+            .unwrap_or_else(|| panic!("{body}"));
+        let amt = |sym: &str| {
+            mine["bought"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["symbol"] == sym)
+                .unwrap()["amount"]
+                .as_f64()
+                .unwrap()
+        };
+        let share = amt("RELIANCE") / (amt("RELIANCE") + amt("ITC"));
+        assert!((share - 0.75).abs() < 0.02, "{share}");
+        // A day trade: open to close on the full file's days, no fan, the evidence beside it.
+        let (status, body) = get_json(
+            app.clone(),
+            "/api/v1/plan?amount=100000&days=1&intraday=true&pools=etfs&max_loss=5000",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["intraday"], true);
+        assert!(
+            body["fan"].is_null() && body["evidence"].is_string(),
+            "{body}"
+        );
+        let nifty = body["plan"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["name"] == "All in the NIFTY 50 ETF")
+            .unwrap();
+        // 0.5% a day on what was bought, less 0.126% costs.
+        let spent = nifty["bought"][0]["amount"].as_f64().unwrap();
+        let want = spent * 0.005 - spent * 0.00126;
+        assert!(
+            (nifty["median"].as_f64().unwrap() - want).abs() < 1.0,
+            "{nifty}"
+        );
+        assert_eq!(body["history_days"], 300);
         // Bad input is refused plainly.
         let (status, _) = get_json(app, "/api/v1/plan?amount=10&days=3").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
