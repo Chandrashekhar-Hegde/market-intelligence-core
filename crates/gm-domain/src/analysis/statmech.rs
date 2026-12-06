@@ -35,7 +35,8 @@ pub fn permutation_entropy(x: &[f64], order: usize) -> Option<f64> {
     if order < 2 || x.len() < order + 1 {
         return None;
     }
-    let mut counts: std::collections::HashMap<Vec<usize>, usize> = Default::default();
+    // Ordered, so the float sum below is the same on every run (a HashMap's order is random).
+    let mut counts: std::collections::BTreeMap<Vec<usize>, usize> = Default::default();
     for w in x.windows(order) {
         let mut idx: Vec<usize> = (0..order).collect();
         idx.sort_by(|&a, &b| w[a].total_cmp(&w[b]));
@@ -87,6 +88,17 @@ mod tests {
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;
     use rand_distr::{Distribution, StandardNormal, StudentT};
+
+    /// Byte-identical on every call (production's audit caught the last digit moving).
+    #[test]
+    fn entropy_is_the_same_number_every_time() {
+        let mut rng = ChaCha8Rng::seed_from_u64(3);
+        let x: Vec<f64> = (0..2500).map(|_| StandardNormal.sample(&mut rng)).collect();
+        let first = permutation_entropy(&x, 5).unwrap().to_bits();
+        for _ in 0..50 {
+            assert_eq!(permutation_entropy(&x, 5).unwrap().to_bits(), first);
+        }
+    }
 
     #[test]
     fn random_order_has_full_entropy_and_a_pattern_has_less() {
