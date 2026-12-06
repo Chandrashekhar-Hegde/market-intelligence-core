@@ -257,6 +257,9 @@ Since 0.23 `/api/v1/plan` also takes:
 - `intraday=true`, a day trade: each choice is bought at the open and sold by the close, on
   every past session that NSE's full daily file covers for all its holdings (at most 500). The
   costs are `EQUITY_INTRADAY` (0.126%). A stop counts as hit when the day's low reached it.
+  ETFs are left out and named in `skipped_picks`: their official open is the pre-open auction
+  price, which runs high. The default pools for a day trade are `buy_now` and `picks`. When
+  nothing is left to buy, the route answers 400 with the reason.
   `fan` is `null`, `evidence` carries `SHORT_TERM_EVIDENCE`, and `sell_by` is `null` (sell by
   the close).
 

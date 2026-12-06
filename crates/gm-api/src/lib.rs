@@ -6221,7 +6221,7 @@ mod tests {
         };
         let store = serde_json::json!({
             "days": days, "holidays": [],
-            "extra": { "NIFTYBEES": full(280.0), "GOLDBEES": full(110.0), "SILVERBEES": full(140.0) },
+            "extra": { "NIFTYBEES": full(280.0), "RELIANCE": full(1300.0) },
             "series": {
                 "NIFTYBEES": series(280.0), "GOLDBEES": series(110.0), "RELIANCE": series(1300.0),
                 "SILVERBEES": series(140.0), "ITC": series(450.0),
@@ -6381,9 +6381,20 @@ mod tests {
         let share = amt("RELIANCE") / (amt("RELIANCE") + amt("ITC"));
         assert!((share - 0.75).abs() < 0.02, "{share}");
         // A day trade: open to close on the full file's days, no fan, the evidence beside it.
+        // ETFs sit it out (their official open is biased) and say why; ETFs alone leave nothing.
         let (status, body) = get_json(
             app.clone(),
             "/api/v1/plan?amount=100000&days=1&intraday=true&pools=etfs&max_loss=5000",
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            body["error"].as_str().unwrap().contains("pre-open auction"),
+            "{body}"
+        );
+        let (status, body) = get_json(
+            app.clone(),
+            "/api/v1/plan?amount=100000&days=1&intraday=true&pools=picks&picks=RELIANCE,NIFTYBEES&max_loss=5000",
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -6396,8 +6407,12 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|o| o["name"] == "All in the NIFTY 50 ETF")
-            .unwrap();
+            .find(|o| o["name"] == "Your picks (RELIANCE), equal risk")
+            .unwrap_or_else(|| panic!("{body}"));
+        assert!(
+            body["skipped_picks"].to_string().contains("NIFTYBEES"),
+            "{body}"
+        );
         // 0.5% a day on what was bought, less 0.126% costs.
         let spent = nifty["bought"][0]["amount"].as_f64().unwrap();
         let want = spent * 0.005 - spent * 0.00126;

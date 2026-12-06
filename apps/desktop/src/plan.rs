@@ -31,8 +31,12 @@ pub(crate) const POOLS: [(&str, &str); 5] = [
     ("picks", "My picks"),
 ];
 
-/// The pools the server uses when none are named: momentum only from about 6 months.
+/// The pools the server uses when none are named: momentum only from about 6 months; a day
+/// trade takes the shares leaning Buy now (ETFs sit day trades out: their official open is biased).
 pub(crate) fn default_pools(days: usize) -> Vec<&'static str> {
+    if days == 0 {
+        return vec!["buy_now", "picks"];
+    }
     let mut p = vec!["etfs", "picks"];
     if days >= 126 {
         p.push("momentum");
@@ -1148,6 +1152,7 @@ mod tests {
         o.stop = None;
         assert_eq!(stop_loss(&o), None);
         assert_eq!(default_pools(21), ["etfs", "picks"]);
+        assert_eq!(default_pools(0), ["buy_now", "picks"]);
         assert_eq!(default_pools(250), ["etfs", "picks", "momentum"]);
     }
 }

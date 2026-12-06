@@ -312,6 +312,8 @@ with numbers.
    - A stop sells at `1 − stop` of the open when the day's low reached it. The stop is the widest
      that keeps the worst 5% within the user's limit, as for longer plans.
    - Intraday costs are `EQUITY_INTRADAY`, 0.126% a round trip, with no DP charge.
+   - ETFs are left out: their official open is the pre-open auction price, biased high
+     (NIFTYBEES −0.41% a day open to close, 2016–26).
 3. **The maths.** The result on day d is Σ units × price × g − costs, where g = close/open, or
    1 − stop when low ≤ open × (1 − stop). Each past day is one outcome: no bootstrap and no drift
    added, so this is what open-to-close actually did. The pick rule is the same as every plan's.

@@ -1055,6 +1055,10 @@ together. Over 3 days every market choice loses on average after costs.
 - **The day trade** (`intraday=true`): open to close on past sessions, as in CHART-TO-QUANT §13.
   - Costs are `EQUITY_INTRADAY` (0.126%).
   - A stop is hit when the day's low reached it.
+  - ETFs are left out. Their official open is the pre-open auction price, which runs high: from
+    it to the close, NIFTYBEES lost 0.41% a day over 2016–26 (the 0.11 study) and 0.26% on a
+    typical day of the last 500, while shares like RELIANCE were flat (−0.05%). The default
+    pool is the NSE shares leaning Buy now.
   - Every past session is one outcome. The chance shown is a share of past days, with its
     margin of error from that count.
 - **"How this plan was chosen":** five steps with the plan's own numbers. These are the
