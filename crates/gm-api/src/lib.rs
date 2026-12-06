@@ -137,6 +137,8 @@ struct AppState {
     brief: brief::Cache,
     /// The news desk's latest build (every minute), each source's last good copy and its lag.
     desk: Arc<std::sync::Mutex<DeskCache>>,
+    /// Recent analyses by request, answered again for `ANALYZE_KEEP` (#239).
+    analyzed: Arc<std::sync::Mutex<AnalyzeCache>>,
     /// Gemini's plain-words explanations, per section and facts (`explain`).
     explained: explain::Cache,
     /// Every NSE listing's last two years and the screen built on them.
@@ -398,6 +400,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         news_weights: Arc::default(),
         rule_priors: Arc::default(),
         today: Arc::default(),
+        analyzed: Arc::default(),
         news_moves: Default::default(),
         brief: Arc::default(),
         desk: Arc::default(),
@@ -1290,9 +1293,48 @@ fn plain_kind(
 /// Full single-instrument analysis for any symbol Yahoo knows: distribution, predictability,
 /// volatility (EWMA, GARCH-t), Monte Carlo fan charts, VaR/ES, drawdown, and benchmark
 /// exposure when a benchmark applies.
+/// How long an identical analysis is answered from memory: the price data under it is cached
+/// for about a minute anyway, and the maths is deterministic for a given seed. In market hours a
+/// fresh 10-year analysis took 7.8 s on production (#239); a repeat now takes milliseconds.
+const ANALYZE_KEEP: std::time::Duration = std::time::Duration::from_secs(60);
+
+type AnalyzeCache = std::collections::HashMap<String, (std::time::Instant, serde_json::Value)>;
+
 async fn analyze_instrument(
     State(state): State<AppState>,
     Query(query): Query<AnalyzeQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    // "random" asks for a fresh draw every time: never from memory.
+    let key = (query.seed.as_deref() != Some("random")).then(|| {
+        format!(
+            "{}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            query.symbol.to_ascii_uppercase(),
+            query.range,
+            query.benchmark,
+            query.seed,
+            query.paths,
+            query.fd
+        )
+    });
+    if let Some(k) = &key
+        && let Some((at, v)) = state.analyzed.lock().expect("analyze cache").get(k)
+        && at.elapsed() < ANALYZE_KEEP
+    {
+        return Ok(Json(v.clone()));
+    }
+    let analyzed = Arc::clone(&state.analyzed);
+    let Json(value) = analyze_fresh(state, query).await?;
+    if let Some(k) = key {
+        let mut cache = analyzed.lock().expect("analyze cache");
+        cache.retain(|_, (at, _)| at.elapsed() < ANALYZE_KEEP);
+        cache.insert(k, (std::time::Instant::now(), value.clone()));
+    }
+    Ok(Json(value))
+}
+
+async fn analyze_fresh(
+    state: AppState,
+    query: AnalyzeQuery,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     use gm_domain::analysis::{AnalysisInput, DEFAULT_HORIZONS, DEFAULT_PATHS, MAX_PATHS, analyze};
     // Ten years by default: more out-of-sample days for validation (owner, 27 Nov 2026).
@@ -7176,8 +7218,14 @@ mod tests {
         assert_eq!(a["report"]["projections"], b["report"]["projections"]);
         assert!(a["benchmark"].is_null() && a["report"]["benchmark"].is_null());
         assert_eq!(a["report"]["projections"][0]["n_paths"], 500);
-        let (_, c) = get_json(app, &uri.replace("seed=9", "seed=10")).await;
+        let (_, c) = get_json(app.clone(), &uri.replace("seed=9", "seed=10")).await;
         assert_ne!(a["report"]["projections"], c["report"]["projections"]);
+        // A repeat is answered from memory for a minute (#239), but "random" never is.
+        assert_eq!(a, b);
+        let random = uri.replace("seed=9", "seed=random");
+        let (_, r1) = get_json(app.clone(), &random).await;
+        let (_, r2) = get_json(app, &random).await;
+        assert_ne!(r1["report"]["projections"], r2["report"]["projections"]);
     }
 
     #[tokio::test]

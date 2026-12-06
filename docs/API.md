@@ -268,6 +268,7 @@ instead).
 limit, the reader moves to the next.
 
 `GET /api/v1/analyze?symbol=&range=10y&benchmark=auto&seed=&paths=2000&fd=0.07` analyses any symbol (default `10y` since 27 Nov 2026; the app offers 5 or 10 years):
+an identical request within 60 s is answered from memory, since the prices under it are cached for about a minute anyway; `seed=random` never is (#239).
 
 - `plain` (Phase 0.11) is the analysis in plain words, from `gm_domain::analysis::plain` and shared
   with the desktop app: `action` (`buy`, `sell`, `trim`, `keep`, `sip`, `index_instead`, `fd`,
