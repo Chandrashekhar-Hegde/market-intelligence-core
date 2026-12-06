@@ -108,8 +108,22 @@ fundamentals time series, served in the company's own currency as reported.
 ## Analysis Endpoint
 
 `GET /api/v1/desk` is the market news desk: `{sources, stories, leans, reader, as_of}`.
-- `sources`: each feed and search with `ok`, `count` and `error`.
+
+How it is kept fresh (0.22):
+- The server builds the desk every minute, around the clock, and every request reads that build.
+  A request fetches the feeds itself only when there is no build from the last 3 minutes.
+- `as_of` is the build's time, so it only moves forward. Before 0.22 it was the newest story's
+  time, which jumped back when a feed dropped out.
+
+Fields:
+- `sources`: each feed and search with `ok`, `count`, `error` and `lag_minutes`.
+  - A failing source keeps its last good stories (`kept: true`) instead of vanishing.
+  - `lag_minutes` is the median, over the source's last 50 new stories, of the time from the
+    publisher's timestamp to this server first seeing the story. A story counts only if it is
+    newer than the source's newest one at the previous build, because a search that re-ranks an
+    old story into its results isn't a slow feed. It is null until the source has new stories.
 - `stories`: `{title, url, publisher, source, seen_at, theme, impacts: [{asset, direction, reason}]}`.
+  A story carried by several sources keeps its earliest time.
 - `leans`: one per asset, `{asset, label, symbol, score, lean, drivers}`.
 
 The leans are uncalibrated and never feed the advice.

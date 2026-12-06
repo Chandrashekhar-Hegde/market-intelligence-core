@@ -597,7 +597,7 @@ mod tests {
                 lean: 1,
                 drivers: vec![0],
             }],
-            now: chrono::Utc::now(),
+            built: chrono::Utc::now(),
             n_model: 0,
         };
         let ctx = test_context(assets, closes(walk(&mkt, shares_days)), desk);
