@@ -68,6 +68,12 @@ pub fn pct(x: f64) -> String {
     )
 }
 
+/// This computer's clock (the browser's in the web build, through chrono's `wasmbind`): for
+/// ages that keep counting between fetches.
+pub fn now() -> chrono::DateTime<chrono::Utc> {
+    chrono::Utc::now()
+}
+
 /// An exchange timestamp ("2026-11-27T09:59:10Z") as India time, "27 Nov 15:29 IST". From the
 /// string itself, so the browser build needs no clock.
 pub fn ist(utc: &str) -> String {

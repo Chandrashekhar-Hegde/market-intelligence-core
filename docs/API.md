@@ -224,11 +224,28 @@ time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading d
 `news_driven`, `driver` (`words`, `url`), `headline` and `spark`. Momentum stocks are offered only
 when their lean is Buy now. 400 while the fund list or exchange store is still loading.
 
-`GET /api/v1/brief` (Phase 0.11) is the morning brief: `sections` titled "Do now", "Invest in
-(3+ years)", "Flagged / going bad", "Get out now / get in now" and "1 day · 3 days · day trading",
-each a list of `bullets`; `writer` is `template` or the model that worded it; `facts` are the
-numbers it was written from (the Today scan and the news desk). A model's wording is used only if
-every number in it appears in the facts. Served at once from the cache (saved on the data volume, so also after a restart); refreshed in the background when older than 30 minutes, and re-worded only when its facts change.
+`GET /api/v1/brief` is the live brief (0.22; it replaced 0.11's morning brief). The server
+rebuilds it every 2 minutes, around the clock, starting once the Today list is warm, so nobody
+waits for it. Fields:
+- `sections`, each with a `title` and `bullets`, written by rule from the facts: "Sell or trim (if
+  you own it)", "Buy now", "Watch", "What's moving now", "Invest in (3+ years)" and "1 day · 3
+  days · day trading".
+- `facts.sell`, `facts.buy` and `facts.watch`: the lines behind the first three sections. Each has
+  `name`, `symbol`, `line`, `news` (today's news decided it) and `url` (the story).
+  - The Today list's leans are refreshed with the latest news overlay every time.
+  - A proven call is left alone.
+  - Each share appears in one list only: a jumpy share leaning Buy now goes under Buy, marked
+    "buy less".
+- `events`: the desk's market-moving stories, each with `title`, `url`, `publisher`, `seen_at` and
+  `moves`.
+- `facts.news_turned`: how many NSE shares today's news turned to Buy now, Avoid or Wait.
+- `lead`: two or three sentences on top. A model writes it only when the facts changed (headlines
+  included), at most every 15 minutes (`lead_at`, `lead_tried_at`), and only if every number in it
+  is in the facts. Otherwise the app's own sentence is used, and `writer` is `template`.
+- `as_of`: when the brief was built.
+
+A brief saved on the data volume answers at once after a restart (one saved before 0.22 is rebuilt
+instead).
 
 `GM_LLM_API_KEY` may list several keys separated by commas: when one is refused for its daily
 limit, the reader moves to the next.
@@ -494,7 +511,7 @@ minutes after its last request.
 `GET /api/v1/health/detail` (0.16, behind the gate) says when each source last worked, for the
 app's Settings → "Is it working?": `{"checked_at", "sources": [{"name", "last_ok", "detail"}]}`.
 - **Sources:** Yahoo's live stream (newest tick), the Today analysis (newest and oldest entry),
-  the morning brief (who wrote it, and why the template did if it did), NSE's daily files (last
+  the brief (rebuilt every 2 minutes; who wrote its lead, and why the template did if it did), NSE's daily files (last
   day read), the news recorder (last write), and Gemini (model, which key of how many is in use,
   its last problem).
 - `last_ok` is an RFC 3339 time or `null`; `detail` is a plain sentence.

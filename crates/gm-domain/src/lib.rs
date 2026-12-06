@@ -74,6 +74,7 @@ mod register {
                 "MORE_DOWN ",
                 "RATE_CONTEXT ",
                 "RATE_DOUBT ",
+                "OTHER_DOLLARS ",
                 "CLAUSE_BREAKS ",
                 "REPORTS ",
                 "AI ",

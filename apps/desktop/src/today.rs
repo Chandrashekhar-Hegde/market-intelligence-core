@@ -20,6 +20,7 @@ pub struct TodayView {
     stale: Option<String>,
     _tasks: [Task<()>; 2],
     _reload: Option<Task<()>>,
+    _brief_reload: Option<Task<()>>,
     _poll: Task<()>,
 }
 
@@ -27,6 +28,10 @@ pub struct TodayView {
 const LIVE_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 /// The whole list (calls, chances, headlines) is fetched again every this many polls (5 minutes).
 const RELOAD_POLLS: usize = 150;
+/// The brief is fetched again every this many polls (1 minute; the server rebuilds it every 2).
+const BRIEF_POLLS: usize = 30;
+/// Lines per brief section before "Read the full brief".
+const BRIEF_LINES: usize = 3;
 /// `/live` answers at most this many symbols per request.
 const LIVE_BATCH: usize = 50;
 
@@ -39,16 +44,7 @@ impl TodayView {
         let cached_brief = api::from_disk(api::brief);
         let stale = cached_items.as_ref().map(|(_, at)| at.clone());
         let task = Self::fetch_list(cx);
-        let brief = cx.spawn(async move |this, cx| {
-            let brief = api::brief().await;
-            this.update(cx, |v, cx| {
-                if brief.is_ok() || v.brief.is_none() {
-                    v.brief = Some(brief);
-                }
-                cx.notify();
-            })
-            .ok();
-        });
+        let brief = Self::fetch_brief(cx);
         Self {
             items: cached_items.map(|(i, _)| Ok(i)),
             brief: cached_brief.map(|(b, _)| Ok(b)),
@@ -56,6 +52,7 @@ impl TodayView {
             stale,
             _tasks: [task, brief],
             _reload: None,
+            _brief_reload: None,
             _poll: cx.spawn(async move |this, cx| {
                 let mut polls = 0usize;
                 loop {
@@ -64,6 +61,9 @@ impl TodayView {
                     let Ok(symbols) = this.update(cx, |v, cx| {
                         if polls.is_multiple_of(RELOAD_POLLS) {
                             v._reload = Some(Self::fetch_list(cx));
+                        }
+                        if polls.is_multiple_of(BRIEF_POLLS) {
+                            v._brief_reload = Some(Self::fetch_brief(cx));
                         }
                         v.symbols()
                     }) else {
@@ -138,93 +138,240 @@ fn apply_ticks(items: &mut [api::TodayItem], ticks: &std::collections::HashMap<S
 }
 
 impl TodayView {
+    /// The brief, kept on an error so a failed refresh never blanks it.
+    fn fetch_brief(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let brief = api::brief().await;
+            this.update(cx, |v, cx| {
+                if brief.is_ok() || v.brief.is_none() {
+                    v.brief = Some(brief);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+    }
+
     fn brief_card(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
         let t = cx.theme();
-        let (muted, border, _blue) = (t.muted_foreground, t.border, t.blue);
-        let card = v_flex()
-            .mt_4()
-            .p_4()
-            .gap_2()
-            .rounded_md()
-            .border_1()
-            .border_color(border);
-        match &self.brief {
-            None => card.child(div().text_color(muted).child("Writing the morning brief…")),
-            Some(Err(e)) => card.child(
-                div()
-                    .text_color(muted)
-                    .child(SharedString::from(format!("No brief: {e}"))),
-            ),
-            Some(Ok(b)) => {
-                let by = if b.writer == "template" {
-                    "Written from the app's numbers".to_string()
-                } else {
-                    format!("Worded by {} from the app's numbers", b.writer)
-                };
-                let mut card = card.child(
-                    h_flex()
-                        .gap_3()
-                        .items_center()
-                        .child(
-                            div()
-                                .text_lg()
-                                .font_weight(FontWeight::BOLD)
-                                .child("Morning brief"),
-                        )
-                        .child(
-                            div()
-                                .px_2()
-                                .py_0p5()
-                                .rounded_md()
-                                .bg(crate::tokens::badge(cx).0)
-                                .text_color(crate::tokens::badge(cx).1)
-                                .text_xs()
-                                .child(by),
-                        ),
-                );
-                if let Some(note) = &b.note {
-                    card = card.child(div().text_xs().text_color(muted).child(note.clone()));
-                }
-                let open = self.brief_open;
-                let (sections, lines) = if open {
-                    (usize::MAX, usize::MAX)
-                } else {
-                    (3, 1)
-                };
-                card.children(b.sections.iter().take(sections).map(|s| {
-                    v_flex()
-                        .mt_1()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(s.title.clone()),
-                        )
-                        .children(
-                            s.bullets
-                                .iter()
-                                .take(lines)
-                                .map(|b| div().text_sm().child(format!("• {b}"))),
-                        )
-                }))
-                .child(
+        let (muted, blue) = (t.muted_foreground, crate::tokens::ink(t.blue, cx));
+        let card = crate::ui::card(cx).mt_4().gap_2();
+        let b = match &self.brief {
+            None => return card.child(div().text_color(muted).child("Writing the brief…")),
+            Some(Err(e)) => {
+                return card.child(
                     div()
-                        .id("brief-more")
-                        .mt_1()
-                        .text_sm()
-                        .text_color(crate::tokens::ink(cx.theme().blue, cx))
-                        .cursor_pointer()
-                        .child(if open {
-                            "Show less"
-                        } else {
-                            "Read the full brief"
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.brief_open = !this.brief_open;
-                            cx.notify();
-                        })),
-                )
+                        .text_color(muted)
+                        .child(SharedString::from(format!("No brief: {e}"))),
+                );
             }
+            Some(Ok(b)) => b,
+        };
+        let now = fmt::now();
+        let when = b.as_of.map_or(String::new(), |at| {
+            format!(
+                "As of {} · updated {}",
+                crate::news::ist(at),
+                crate::news::ago(Some(now), Some(at))
+            )
+        });
+        let by = if b.writer == "template" {
+            "Lists from the app's numbers".to_string()
+        } else {
+            format!(
+                "Lead worded by {}{}; lists from the app's numbers",
+                b.writer,
+                b.lead_at
+                    .map_or(String::new(), |t| format!(" at {}", crate::news::ist(t)))
+            )
+        };
+        let open = self.brief_open;
+        let lines = if open { usize::MAX } else { BRIEF_LINES };
+        // Sell / buy / watch: each name opens its screen; a story link where the news decided it.
+        let list =
+            |key: &'static str, title: &str, rows: &[api::BriefLine], fallback: &[String]| {
+                let body = if rows.is_empty() {
+                    v_flex().children(
+                        fallback
+                            .iter()
+                            .map(|l| div().text_sm().text_color(muted).child(l.clone())),
+                    )
+                } else {
+                    v_flex()
+                        .gap_0p5()
+                        .children(rows.iter().take(lines).enumerate().map(|(k, r)| {
+                            let symbol = r.symbol.clone();
+                            // Name on the left, the reason wrapping beside it, its story under.
+                            h_flex()
+                                .items_start()
+                                .gap_2()
+                                .text_sm()
+                                .child(
+                                    div()
+                                        .id((key, k))
+                                        .w(crate::tokens::COL_NAME)
+                                        .flex_none()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(blue)
+                                        .cursor_pointer()
+                                        .child(r.name.clone())
+                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                            if !symbol.is_empty() {
+                                                cx.emit(Open(symbol.clone()))
+                                            }
+                                        })),
+                                )
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(div().child(r.line.clone()))
+                                        .children(r.url.as_deref().filter(|u| !u.is_empty()).map(
+                                            |u| {
+                                                crate::ui::link(
+                                                    (key, k + 1000),
+                                                    "Read the story",
+                                                    u,
+                                                    cx,
+                                                )
+                                            },
+                                        )),
+                                )
+                        }))
+                };
+                v_flex()
+                    .mt_1()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title.to_string()),
+                    )
+                    .child(body)
+            };
+        let bullets = |k: usize| {
+            b.sections
+                .get(k)
+                .map(|s| s.bullets.clone())
+                .unwrap_or_default()
+        };
+        let title =
+            |k: usize, d: &str| b.sections.get(k).map_or(d.to_string(), |s| s.title.clone());
+        let events = v_flex()
+            .mt_1()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title(3, "What's moving now")),
+            )
+            .children(b.events.iter().take(lines).enumerate().map(|(k, e)| {
+                v_flex()
+                    .child(
+                        crate::ui::link(
+                            ("brief-event", k),
+                            e.title.clone(),
+                            e.url.as_deref().unwrap_or(""),
+                            cx,
+                        )
+                        .text_sm(),
+                    )
+                    .child(div().text_xs().text_color(muted).child(format!(
+                        "{} · {}{}",
+                        e.publisher,
+                        crate::news::ago(Some(now), e.seen_at),
+                        if e.moves.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · {}", e.moves)
+                        }
+                    )))
+            }))
+            .children(
+                bullets(3)
+                    .into_iter()
+                    .filter(|l| l.starts_with("Across NSE") || b.events.is_empty())
+                    .map(|l| div().text_sm().text_color(muted).child(l)),
+            );
+        let mut card = card
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .flex_wrap()
+                    .child(div().text_lg().font_weight(FontWeight::BOLD).child("Brief"))
+                    .child(div().text_sm().text_color(muted).child(when))
+                    .child(
+                        div()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .bg(crate::tokens::badge(cx).0)
+                            .text_color(crate::tokens::badge(cx).1)
+                            .text_xs()
+                            .child(by),
+                    ),
+            )
+            .children(
+                b.lead
+                    .clone()
+                    .map(|l| div().font_weight(FontWeight::SEMIBOLD).child(l)),
+            )
+            .children(
+                b.note
+                    .clone()
+                    .map(|n| div().text_xs().text_color(muted).child(n)),
+            )
+            .child(list(
+                "brief-sell",
+                &title(0, "Sell or trim (if you own it)"),
+                &b.facts.sell,
+                &bullets(0),
+            ))
+            .child(list(
+                "brief-buy",
+                &title(1, "Buy now"),
+                &b.facts.buy,
+                &bullets(1),
+            ))
+            .child(list(
+                "brief-watch",
+                &title(2, "Watch"),
+                &b.facts.watch,
+                &bullets(2),
+            ))
+            .child(events);
+        if open {
+            card = card.children(b.sections.iter().skip(4).map(|s| {
+                v_flex()
+                    .mt_1()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(s.title.clone()),
+                    )
+                    .children(
+                        s.bullets
+                            .iter()
+                            .map(|b| div().text_sm().child(format!("• {b}"))),
+                    )
+            }));
         }
+        card.child(
+            div()
+                .id("brief-more")
+                .mt_1()
+                .text_sm()
+                .text_color(blue)
+                .cursor_pointer()
+                .child(if open {
+                    "Show less"
+                } else {
+                    "Read the full brief"
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.brief_open = !this.brief_open;
+                    cx.notify();
+                })),
+        )
     }
 }
 

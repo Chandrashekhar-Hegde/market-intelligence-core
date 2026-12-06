@@ -548,7 +548,9 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
   | Foreign investors buying | NIFTY ↑ |
 
   The reverse news has the reverse effect. Reports of index moves ("Sensex rises 300 points")
-  are shown but never count.
+  are shown but never count. "Dollar" right after another country's name (Australian, Canadian,
+  New Zealand, Hong Kong, Singapore, Taiwan; `OTHER_DOLLARS`) is not the US dollar and counts for
+  nothing (6 Dec 2026: "Australian Dollar Extends Slump" had moved the rupee and gold leans).
 - **Leans.** Per asset: Σ direction × 0.5 × ½^(hours / 48). Within a theme the stories count for
   no more than the strongest one, since many outlets cover one event. A lean shows from
   |score| ≥ 0.25, about one fresh story.

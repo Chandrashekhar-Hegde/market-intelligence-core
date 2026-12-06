@@ -245,20 +245,25 @@ assert len(items) >= 60 and len(failed) <= 5, (len(items), failed)
 print(f"  today: {len(items)} instruments, {len(failed)} unavailable, calls: {', '.join(calls) or 'none'}")
 PY
 
-  # Morning brief: five sections, written by the template or worded by the model.
+  # The live brief: sell / buy / watch / moving now, rebuilt every 2 minutes, with a lead.
   curl -fsS --max-time 180 "$BASE_URL/api/v1/brief" -o /tmp/gm_brief.json
   python3 - /tmp/gm_brief.json <<'PY'
 import json, sys
 b = json.load(open(sys.argv[1]))
 titles = [s["title"] for s in b["sections"]]
-assert titles == ["Do now", "Invest in (3+ years)", "Flagged / going bad", "Get out now / get in now", "1 day · 3 days · day trading"], titles
+assert titles == ["Sell or trim (if you own it)", "Buy now", "Watch", "What's moving now", "Invest in (3+ years)", "1 day · 3 days · day trading"], titles
 assert all(s["bullets"] for s in b["sections"]), b["sections"]
+assert b["lead"], b
+from datetime import datetime, timezone
+age = (datetime.now(timezone.utc) - datetime.fromisoformat(b["as_of"].replace("Z", "+00:00"))).total_seconds()
+# Rebuilt every 2 minutes (a fresh deploy builds its first one on the first request).
+assert age < 600, f"brief is {age:.0f}s old"
 import time, urllib.request, os
 req = urllib.request.Request(os.environ["BASE_URL"] + "/api/v1/brief", headers={"Authorization": "Bearer " + os.environ.get("GM_ACCESS_TOKEN", "")})
 t0 = time.time(); urllib.request.urlopen(req, timeout=30).read(); took = time.time() - t0
 # Served from the cache (and the data volume after a restart): never a rebuild on the request.
 assert took < 2.0, f"brief took {took:.1f}s"
-print(f"  brief: served in {took:.2f}s; written by {b['writer']}{' (' + b['note'] + ')' if b.get('note') else ''}; do now: {b['sections'][0]['bullets'][0][:80]}")
+print(f"  brief: served in {took:.2f}s, {age:.0f}s old; lead by {b['writer']}{' (' + b['note'] + ')' if b.get('note') else ''}: {b['lead'][:100]}")
 PY
 
   # Whole exchange and funds: they fill in the background after a deploy, so only shape is required.
