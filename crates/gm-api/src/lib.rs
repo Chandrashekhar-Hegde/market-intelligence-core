@@ -3019,6 +3019,18 @@ async fn desk_read(state: &AppState) -> DeskRead {
     }
 }
 
+/// How much a headline matters, for the News screen's "Important" filter (0.23): high for news
+/// the reader rates material to a company (3 of 3) or that moves three or more markets at once
+/// (a rate decision, a war, a budget); medium for any company reading of 2 or any market move;
+/// low otherwise. Uncalibrated, like the readings it sorts.
+fn importance(materiality: Option<u8>, n_markets: usize) -> &'static str {
+    match (materiality.unwrap_or(0), n_markets) {
+        (3.., _) | (_, 3..) => "high",
+        (2, _) | (_, 1..) => "medium",
+        _ => "low",
+    }
+}
+
 async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
     let DeskRead {
         sources,
@@ -3028,10 +3040,58 @@ async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
         built,
         n_model,
     } = desk_read(&state).await;
+    // Which NIFTY 50 companies each headline names, and how it reads for each (0.23), with the
+    // company's lean today from the Today list. The company reader never waits on the model.
+    let named: Vec<Vec<&str>> = stories
+        .iter()
+        .map(|s| gm_integrations::universe::companies_named(&s.title))
+        .collect();
+    let about: Vec<gm_integrations::news::Story> = stories
+        .iter()
+        .zip(&named)
+        .filter(|(_, n)| !n.is_empty())
+        .map(|(s, _)| s.clone())
+        .collect();
+    let mut company_reads = read_stories(&state, &about).await.into_iter();
+    let today_lean = |symbol: &str| {
+        state
+            .today
+            .lock()
+            .expect("today lock")
+            .get(symbol)
+            .map(|(_, v)| {
+                serde_json::json!({
+                    "action": v["lean"]["action"],
+                    "proven": v["lean"]["proven"],
+                    "exit": v["lean"]["exit"],
+                })
+            })
+    };
     let items: Vec<_> = stories
         .iter()
         .zip(&readings)
-        .map(|(story, (reading, _))| {
+        .zip(&named)
+        .map(|((story, (reading, _)), symbols)| {
+            let read = (!symbols.is_empty()).then(|| company_reads.next()).flatten();
+            let companies: Vec<_> = symbols
+                .iter()
+                .map(|symbol| {
+                    let name = gm_integrations::universe::NIFTY50
+                        .iter()
+                        .find(|(s, _)| s == symbol)
+                        .and_then(|(_, n)| n.split('|').next());
+                    serde_json::json!({
+                        "symbol": symbol,
+                        "name": name,
+                        "direction": read.as_ref().map(|r| r.direction),
+                        "materiality": read.as_ref().map(|r| r.materiality),
+                        "kind": read.as_ref().map(|r| r.kind.as_str()),
+                        "reason": read.as_ref().map(|r| r.reason.as_str()),
+                        "reader": read.as_ref().map(|r| r.reader.as_str()),
+                        "lean": today_lean(symbol),
+                    })
+                })
+                .collect();
             serde_json::json!({
                 "title": story.title,
                 "url": story.url,
@@ -3040,6 +3100,8 @@ async fn desk(State(state): State<AppState>) -> Json<serde_json::Value> {
                 "seen_at": story.seen_at,
                 "theme": reading.theme,
                 "impacts": reading.impacts,
+                "companies": companies,
+                "importance": importance(read.as_ref().map(|r| r.materiality), reading.impacts.len()),
             })
         })
         .collect();
@@ -5369,6 +5431,31 @@ mod tests {
                 .all(|l| l["symbol"].is_string() && l["score"].is_number())
         );
         assert_eq!(body["reader"], "built-in");
+        // Every headline says how much it matters, and any NIFTY 50 company it names is read
+        // for that company: good or bad, how material, and why (0.23).
+        assert!(
+            stories
+                .iter()
+                .all(|s| s["importance"].is_string() && s["companies"].is_array())
+        );
+        let named: Vec<_> = stories
+            .iter()
+            .flat_map(|s| s["companies"].as_array().unwrap())
+            .collect();
+        assert!(!named.is_empty(), "the fixture names companies");
+        for c in &named {
+            assert!(c["symbol"].as_str().unwrap().ends_with(".NS"), "{c}");
+            assert!(c["direction"].is_number() && c["reason"].is_string(), "{c}");
+        }
+    }
+
+    #[test]
+    fn importance_ranks_material_and_broad_news_first() {
+        assert_eq!(importance(Some(3), 0), "high");
+        assert_eq!(importance(None, 4), "high");
+        assert_eq!(importance(Some(2), 0), "medium");
+        assert_eq!(importance(None, 1), "medium");
+        assert_eq!(importance(Some(1), 0), "low");
     }
 
     #[tokio::test]

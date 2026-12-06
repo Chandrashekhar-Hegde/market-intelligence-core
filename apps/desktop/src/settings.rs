@@ -39,8 +39,8 @@ impl ThemePref {
 }
 
 /// Layouts saved by an older build are dropped rather than misread.
-/// 3: the Markets screen (0.22). 4: only Today in the middle, at most four tabs (0.23, #249).
-pub const LAYOUT_VERSION: usize = 4;
+/// 3: the Markets screen (0.22). 4: only Today in the middle, at most four tabs (0.23, #249). 5: News in the middle, live headlines on the right (0.23).
+pub const LAYOUT_VERSION: usize = 5;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]

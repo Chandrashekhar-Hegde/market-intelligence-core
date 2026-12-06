@@ -127,6 +127,10 @@ Fields:
     old story into its results isn't a slow feed. It is null until the source has new stories.
 - `stories`: `{title, url, publisher, source, seen_at, theme, impacts: [{asset, direction, reason}]}`.
   A story carried by several sources keeps its earliest time.
+- Each story (0.23) also carries `companies` and `importance`:
+  - `companies` lists the NIFTY 50 companies its title names (whole-name matches), each as `{symbol, name, direction, materiality, kind, reason, reader, lean}`. The reading is the company reader's (Gemini when it has read the headline, the built-in reader until then). `lean` is the company's lean today from the Today list, `{action, proven, exit}`.
+  - `importance` is `high` (a company reading of 3, or three or more markets moved), `medium` (a reading of 2, or any market moved) or `low`. It is uncalibrated, like the readings.
+  - Each of `impacts` keeps its `reason`.
 - `leans`: one per asset, `{asset, label, symbol, score, lean, drivers}`.
 
 The leans are uncalibrated and never feed the advice.
