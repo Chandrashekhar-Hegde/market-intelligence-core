@@ -62,6 +62,8 @@ pub struct Prefs {
     pub layout: Option<DockAreaState>,
     /// The price chart's style: candles, line, area, bars or heikin (owner, 30 Nov 2026).
     pub chart_style: String,
+    /// What Compare had on screen last (empty: its starting three).
+    pub compare: Vec<String>,
 }
 
 impl Default for Prefs {
@@ -78,6 +80,7 @@ impl Default for Prefs {
             status_bar: true,
             layout: None,
             chart_style: "candles".into(),
+            compare: Vec::new(),
         }
     }
 }

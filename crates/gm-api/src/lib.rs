@@ -1059,15 +1059,27 @@ async fn compare_instruments(
     }
     let charts =
         futures_util::future::join_all(symbols.iter().map(|s| state.yahoo.chart(s, range))).await;
+    // One that can't be loaded is left out and named, not allowed to sink the rest (0.22).
     let mut loaded = Vec::new();
+    let mut kept = Vec::new();
+    let mut skipped = Vec::new();
     for (symbol, chart) in symbols.iter().zip(charts) {
-        let chart = chart.map_err(|e| {
-            let mut err = ApiError::provider(e);
-            err.message = format!("{symbol}: {}", err.message);
-            err
-        })?;
-        loaded.push(chart);
+        match chart {
+            Ok(c) if c.bars.len() > 1 => {
+                loaded.push(c);
+                kept.push(symbol.clone());
+            }
+            Ok(_) => skipped.push(format!("{symbol}: no prices")),
+            Err(e) => skipped.push(format!("{symbol}: {}", ApiError::provider(e).message)),
+        }
     }
+    if kept.len() < MIN {
+        return Err(ApiError::bad_request(format!(
+            "Need at least {MIN} instruments with prices to compare. Left out: {}.",
+            skipped.join("; ")
+        )));
+    }
+    let symbols = kept;
     // Name each series by the symbol requested (validated, distinct), not Yahoo's echo of it.
     let series = symbols
         .iter()
@@ -1102,6 +1114,9 @@ async fn compare_instruments(
             currencies.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
+    if !skipped.is_empty() {
+        notes.push(format!("Left out, no prices: {}.", skipped.join("; ")));
+    }
     if zones.len() > 1 {
         notes.push("These markets close at different times of day. Daily correlations are biased down; use the weekly figures.".to_string());
     }
@@ -1118,6 +1133,7 @@ async fn compare_instruments(
         })).collect::<Vec<_>>(),
         "range": range,
         "notes": notes,
+        "skipped": skipped,
     })))
 }
 
@@ -6812,10 +6828,23 @@ mod tests {
             let (status, body) = get_json(app.clone(), &uri).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
         }
-        let (status, body) = get_json(app, "/api/v1/compare?symbols=RELIANCE.NS,NOPE.NS").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
+        // An unknown one is left out and named; with too few left, it says which (0.22).
+        let (status, body) =
+            get_json(app.clone(), "/api/v1/compare?symbols=RELIANCE.NS,NOPE.NS").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(
-            body["error"].as_str().unwrap().starts_with("NOPE.NS:"),
+            body["error"].as_str().unwrap().contains("NOPE.NS"),
+            "{body}"
+        );
+        let (status, body) = get_json(
+            app,
+            "/api/v1/compare?symbols=RELIANCE.NS,%5ENSEI,NOPE.NS&range=1y",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["comparison"]["symbols"].as_array().unwrap().len(), 2);
+        assert!(
+            body["skipped"][0].as_str().unwrap().starts_with("NOPE.NS"),
             "{body}"
         );
     }

@@ -132,7 +132,7 @@ async fn send(path: &str, json: Option<&Value>) -> Result<(Value, Option<String>
         return Err("Not signed in: set GM_ACCESS_TOKEN (desktop) or sign in again (web).".into());
     }
     if !status.is_success() {
-        return Err(format!("{status}: {}", String::from_utf8_lossy(&bytes)));
+        return Err(error_text(status, &bytes));
     }
     let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     // Kept on disk so the next launch shows it at once (market data only, no secrets; never
@@ -318,22 +318,50 @@ impl Instrument {
     }
 }
 
+/// What a failed call says on screen: the server's own sentence (`{"error": "…"}`), never a
+/// status line and raw JSON.
+pub fn error_text(status: http::StatusCode, body: &[u8]) -> String {
+    let said = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| v["error"].as_str().map(str::to_string));
+    match said {
+        Some(e) => e,
+        None if status.is_server_error() => {
+            "The server couldn't answer just now; it is tried again shortly.".into()
+        }
+        None => format!("The server said no ({}).", status.as_u16()),
+    }
+}
+
 /// A typed name ("reliance") or a symbol ("RELIANCE.NS", "^NSEI") to a symbol.
 pub async fn resolve(text: &str) -> Result<String, String> {
     let t = text.trim();
     if t.is_empty() {
         return Err("Type a name or symbol.".into());
     }
-    if t.contains(['.', '^', '=', '-'])
-        || (t.len() <= 5 && t.chars().all(|c| c.is_ascii_uppercase()))
-    {
-        return Ok(t.to_string());
+    // A full symbol (exchange suffix, index, currency, future, coin) is used as typed.
+    if t.contains(['.', '^', '=', '-']) {
+        return Ok(t.to_uppercase());
     }
     let hits = get(&format!("/api/v1/instruments/search?q={}", enc(t))).await?;
-    hits["results"][0]["symbol"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| format!("Nothing found for “{t}”."))
+    let found: Vec<&str> = hits["results"]
+        .as_array()
+        .map(|r| r.iter().filter_map(|h| h["symbol"].as_str()).collect())
+        .unwrap_or_default();
+    pick(t, &found).ok_or_else(|| format!("Nothing found for “{t}”."))
+}
+
+/// A bare ticker means its NSE listing when there is one (SBIN is SBIN.NS, not a US symbol),
+/// then the exact symbol (AAPL), then the best match for a name.
+pub fn pick(typed: &str, found: &[&str]) -> Option<String> {
+    let t = typed.trim().to_uppercase();
+    let nse = format!("{t}.NS");
+    found
+        .iter()
+        .find(|s| **s == nse)
+        .or_else(|| found.iter().find(|s| **s == t))
+        .or(found.first())
+        .map(|s| s.to_string())
 }
 
 /// The last month of adjusted closes, for a sparkline.
@@ -900,6 +928,24 @@ pub async fn compare(symbols: &[String], range: &str) -> Result<Compared, String
 }
 
 /// One instrument's call for a comparison table: its plain headline action.
+/// What Compare shows for each instrument: its name, its lean (with today's news) and a month's
+/// sparkline, from the same answer as the Instrument screen.
+#[derive(Clone)]
+pub struct Summary {
+    pub name: String,
+    pub lean: Option<LeanAnswer>,
+    pub spark: Vec<f64>,
+}
+
+pub async fn summary(symbol: &str) -> Result<Summary, String> {
+    let a = get(&format!("/api/v1/analyze?symbol={}&range=10y", enc(symbol))).await?;
+    Ok(Summary {
+        name: a["data"]["name"].as_str().unwrap_or(symbol).to_string(),
+        lean: serde_json::from_value(a["lean"].clone()).ok(),
+        spark: serde_json::from_value(a["spark"].clone()).unwrap_or_default(),
+    })
+}
+
 pub async fn action(symbol: &str) -> Result<Action, String> {
     let a = get(&format!("/api/v1/analyze?symbol={}&range=10y", enc(symbol))).await?;
     let plain: Plain =
@@ -1002,6 +1048,31 @@ mod tests {
             Some("01:30")
         );
         assert_eq!(super::ist("garbage"), None);
+    }
+    #[test]
+    fn a_bare_ticker_means_its_nse_listing_and_errors_read_plainly() {
+        let p = |t, f: &[&str]| super::pick(t, f);
+        assert_eq!(
+            p("sbin", &["SBIN", "SBIN.NS", "SBIN.BO"]).as_deref(),
+            Some("SBIN.NS")
+        );
+        assert_eq!(p("AAPL", &["AAPL", "AAPL.MX"]).as_deref(), Some("AAPL"));
+        assert_eq!(
+            p("reliance", &["RELIANCE.NS"]).as_deref(),
+            Some("RELIANCE.NS")
+        );
+        assert_eq!(p("zzz", &[]), None);
+        let e = |code: u16, body: &str| {
+            super::error_text(
+                super::http::StatusCode::from_u16(code).unwrap(),
+                body.as_bytes(),
+            )
+        };
+        assert_eq!(
+            e(400, r#"{"error":"only 40 trading days in common"}"#),
+            "only 40 trading days in common"
+        );
+        assert!(!e(502, "<html>").contains("<html>"));
     }
 }
 

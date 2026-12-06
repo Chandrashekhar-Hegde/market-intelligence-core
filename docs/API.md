@@ -303,7 +303,9 @@ Formulas, sources and verification: [METHODOLOGY.md](METHODOLOGY.md).
 ## Compare Endpoint
 
 `GET /api/v1/compare?symbols=A,B,C&range=5y` compares 2–10 distinct symbols (any exchange) on
-their common trading days. The response has three parts:
+their common trading days. A symbol that can't be loaded is left out and listed in `skipped`
+(and in `notes`), rather than failing the rest (0.22); fewer than two left is a 400 naming them.
+The response has three parts:
 - `comparison`:
   - correlations: `correlation_daily`, `spearman_daily`, `correlation_weekly`;
   - `covariance_shrinkage` and `covariance_annual` (Ledoit–Wolf);
