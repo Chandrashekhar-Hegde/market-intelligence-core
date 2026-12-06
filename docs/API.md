@@ -284,6 +284,7 @@ an identical request within 60 s is answered from memory, since the prices under
   - `matched` says which past days count: "trend, momentum, swings and big fall" when that mix
     happened on at least ten months' worth of days, otherwise "trend and momentum".
   - `todo` is set for every lean: `{buy_near, stop, capital, shares, amount, loss_at_stop, impact, record}`, sized for ₹10 lakh at 0.6% risk.
+  - `exit` (0.23) says when to sell: `{stop, sell_by}`. Sell at a close below `stop` (the same as `todo.stop`), otherwise on `sell_by`, 21 weekdays after the last close (the month the lean was measured over). Every lean carries one: on `/analyze`, `/today`, `/compare`, the `leans` of `/universe` and the holdings of `/plan`.
     `record` (null without history) replays the trade on the matching past days:
     `{matched, trades, hold, with_stop, stop_share}`, where `hold` and `with_stop` are
     `{profit_share, low, high, avg_win, avg_loss, expected, best, worst, any_expected, any_profit_share}`

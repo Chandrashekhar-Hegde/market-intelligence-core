@@ -546,6 +546,19 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                         .map(|a| crate::action_chip(a, cx)),
                 ),
         )
+        .children(item.lean.as_ref().and_then(|l| {
+            let e = l.exit.as_ref()?;
+            Some(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(crate::ui::exit_line(
+                        l.action,
+                        e,
+                        item.currency.as_deref().unwrap_or("INR"),
+                    )),
+            )
+        }))
         .child(div().text_sm().text_color(muted).child(line))
         .children(record.map(|r| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(r)))
 }

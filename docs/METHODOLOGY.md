@@ -1664,3 +1664,10 @@ dropped.
     today** (only months finished by then) made Buy-now days worse: +1.92% held a month instead
     of +2.27%. One instrument's own record is too small a sample to choose with, so it is shown
     for the size of wins and losses, and the lean comes from the shared rule.
+
+- **When to sell (0.23).** Every lean names its exit, on every screen: "Buy now → sell by 6 Jan,
+  or sooner if it closes below ₹2,444". The stop is `lean::stop_for` (the 200-day average, or 4%
+  under the price, whichever is closer). The date is 21 weekdays after the last close, the month
+  every lean figure is measured over (`lean::HORIZON`; NSE holidays are not counted, so the date
+  can fall a day or two early). Holders of a Wait are told to keep it and sell below the stop;
+  holders of an Avoid to sell or trim.

@@ -812,6 +812,12 @@ impl CompareView {
                                 .child(
                                     h_flex().child(crate::ui::lean_badge(l.action, l.proven, cx)),
                                 )
+                                .children(l.exit.as_ref().map(|e| {
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(crate::ui::exit_line(l.action, e, &sm.currency))
+                                }))
                                 .child(div().text_sm().child(l.headline.clone()))
                                 .children(l.driver.as_ref().map(|d| {
                                     crate::ui::news_reason(("cmp-news", i), d, l.news_driven, cx)

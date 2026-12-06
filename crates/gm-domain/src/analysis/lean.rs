@@ -159,7 +159,7 @@ pub struct TradeRecord {
 
 /// The setup's stop for a buy at `entry`: the 200-day average when it is below the price and
 /// within `setup::MAX_STOP`, else `MAX_STOP` under the price.
-fn stop_for(entry: f64, avg200: f64) -> f64 {
+pub fn stop_for(entry: f64, avg200: f64) -> f64 {
     let floor = entry * (1.0 - setup::MAX_STOP);
     if avg200 < entry {
         avg200.max(floor)

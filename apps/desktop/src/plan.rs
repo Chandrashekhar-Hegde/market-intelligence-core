@@ -469,6 +469,12 @@ fn leans_view(o: &Outcome, a: &api::PlanAnswer, cx: &App) -> impl IntoElement {
                         )
                         .child(crate::ui::sparkline(&l.spark, false, cx)),
                 )
+                .children(l.exit.as_ref().map(|e| {
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(crate::ui::exit_line(action, e, "INR"))
+                }))
                 .children(
                     l.headline
                         .clone()

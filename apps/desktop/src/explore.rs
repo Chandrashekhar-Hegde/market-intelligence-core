@@ -626,6 +626,13 @@ impl Render for ExploreView {
                                 .pl_4()
                                 .child("What to do"),
                         )
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_NUM_L)
+                                .text_right()
+                                .child("Sell below"),
+                        )
+                        .child(div().w(crate::tokens::COL_NUM).pl_2().child("Sell by"))
                         .child(div().w(crate::tokens::SPARK_W).child("Past 6 weeks"))
                         .child(sort_head(
                             "sort-1d",
@@ -734,6 +741,12 @@ impl Render for ExploreView {
                                 let text = if row_lean.news_driven { format!("{} · news", label.split(" · ").next().unwrap_or(label)) } else { label.to_string() };
                                 div().text_color(crate::tokens::ink(crate::tokens::lean_color(a, cx), cx)).child(text)
                             })))
+                            // When to sell (0.23): at a close below the stop, else on the date.
+                            .child(div().w(crate::tokens::COL_NUM_L).text_right().child(row_lean.exit.as_ref().map_or("–".to_string(), |e| fmt::price(e.stop))))
+                            .child(div().w(crate::tokens::COL_NUM).pl_2().text_color(muted).child(match (row_lean.action, row_lean.exit.as_ref().and_then(|e| e.sell_by)) {
+                                (Some(LeanAction::BuyNow), Some(d)) => d.format("%-d %b").to_string(),
+                                _ => "–".to_string(),
+                            }))
                             .child(div().w(crate::tokens::SPARK_W).text_color(muted).map(|d| if row_lean.spark.len() < 2 { d.child("–") } else { d.child(crate::ui::sparkline(&row_lean.spark, false, cx)) }))
                             .child(signed(today))
                             .child(signed(to_now(l.return_3d)))

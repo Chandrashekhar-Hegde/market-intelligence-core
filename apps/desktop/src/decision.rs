@@ -109,7 +109,19 @@ pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
                 .as_ref()
                 .map(|d| ui::news_reason("news-reason", d, l.news_driven, cx)),
         )
-        .children(ties_line(i).map(|t| div().text_sm().text_color(muted).child(t)));
+        .children(ties_line(i).map(|t| div().text_sm().text_color(muted).child(t)))
+        // When to sell (0.23): a lean never says "buy" without its exit.
+        .children(
+            serde_json::from_value::<crate::api::Exit>(i.analysis["lean"]["exit"].clone())
+                .ok()
+                .map(|e| {
+                    div().font_weight(FontWeight::SEMIBOLD).child(ui::exit_line(
+                        l.action,
+                        &e,
+                        &i.currency,
+                    ))
+                }),
+        );
     if l.proven {
         card = card.child(div().text_sm().child(l.headline.clone()));
     } else if let Some(r) = &l.record {

@@ -411,6 +411,17 @@ pub struct LeanAnswer {
     pub lean: gm_domain::analysis::lean::Lean,
     #[serde(default)]
     pub todo: Option<gm_domain::analysis::lean::Todo>,
+    #[serde(default)]
+    pub exit: Option<Exit>,
+}
+
+/// When to sell (0.23): at a close below `stop`, otherwise on `sell_by`, the end of the month
+/// the lean was measured over.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Exit {
+    pub stop: f64,
+    #[serde(default)]
+    pub sell_by: Option<chrono::NaiveDate>,
 }
 
 impl std::ops::Deref for LeanAnswer {
@@ -648,6 +659,8 @@ pub struct RowLean {
     #[serde(default)]
     pub spark: Vec<f64>,
     pub impact_10l: Option<f64>,
+    #[serde(default)]
+    pub exit: Option<Exit>,
 }
 
 /// One exchange on offer in Explore.
@@ -791,6 +804,8 @@ pub struct PlanLean {
     pub headline: Option<String>,
     #[serde(default)]
     pub spark: Vec<f64>,
+    #[serde(default)]
+    pub exit: Option<Exit>,
 }
 
 pub async fn plan(
