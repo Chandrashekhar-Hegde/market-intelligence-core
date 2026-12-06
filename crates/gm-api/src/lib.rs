@@ -2939,14 +2939,17 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
     );
     let brief = state.brief.lock().expect("brief lock").clone();
     row(
-        "Morning brief",
+        "Brief",
         brief.as_ref().map(|(t, _)| when(*t)),
         match brief.as_ref().map(|(_, b)| b) {
             Some(b) if b["writer"] == "template" => format!(
-                "Written from the app's own wording ({}).",
+                "Rebuilt every 2 minutes; lead in the app's own words ({}).",
                 b["note"].as_str().unwrap_or("no model configured")
             ),
-            Some(b) => format!("Worded by {}.", b["writer"].as_str().unwrap_or("the model")),
+            Some(b) => format!(
+                "Rebuilt every 2 minutes; lead worded by {}.",
+                b["writer"].as_str().unwrap_or("the model")
+            ),
             None => "Not written yet.".into(),
         },
     );
@@ -3747,7 +3750,7 @@ async fn openapi() -> Json<serde_json::Value> {
             },
             "/api/v1/brief": {
                 "get": {
-                    "summary": "Morning brief: do now, invest in, flagged / going bad, get out or in now, and the 1-day / 3-day / day-trading picture",
+                    "summary": "The live brief, rebuilt every 2 minutes: sell or trim, buy now, watch, what is moving now (with links), invest in, and the 1-day / 3-day / day-trading picture; a model-written lead at most every 15 minutes",
                     "description": "Facts from the Today scan and the news desk; written by a template, or worded by the configured model when every number it uses is in the facts. Cached 30 minutes.",
                     "responses": { "200": { "description": "as_of, writer (\"template\" or the model), note, sections [{title, bullets}], facts" } }
                 }
@@ -5792,7 +5795,8 @@ mod tests {
             "as_of": chrono::Utc::now(),
             "writer": "template",
             "note": null,
-            "sections": [{ "title": "Do now", "bullets": ["Saved before the restart."] }],
+            "lead": "Saved lead.",
+            "sections": [{ "title": "Buy now", "bullets": ["Saved before the restart."] }],
             "facts_key": 1,
         });
         std::fs::write(dir.join("brief.json"), saved.to_string()).unwrap();

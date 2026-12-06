@@ -214,6 +214,20 @@ const MORE_DOWN: &[&str] = &[
 const RATE_CONTEXT: &[&str] = &["rate", "rates", "repo", "bps", "basis", "policy", "fomc"];
 /// Rate talk that is hedged or receding ("eases pressure on RBI to use rate hikes") has no
 /// direction we can read from keywords.
+/// Words that make "dollar" some other country's ("Australian Dollar Extends Slump" is not the
+/// US dollar: 6 Dec 2026, it moved the rupee lean).
+const OTHER_DOLLARS: &[&str] = &[
+    "australian",
+    "aussie",
+    "canadian",
+    "loonie",
+    "zealand",
+    "kiwi",
+    "kong",
+    "singapore",
+    "taiwan",
+];
+
 const RATE_DOUBT: &[&str] = &[
     "eases pressure",
     "unlikely",
@@ -351,7 +365,12 @@ pub fn read_macro(title: &str) -> MacroReading {
     for rule in RULES {
         let found = rule.subject.iter().find_map(|seq| {
             (0..ws.len().saturating_sub(seq.len() - 1))
-                .find(|&i| seq.iter().zip(&ws[i..]).all(|(a, b)| *a == b))
+                .find(|&i| {
+                    seq.iter().zip(&ws[i..]).all(|(a, b)| *a == b)
+                        && !(seq[0] == "dollar"
+                            && i > 0
+                            && OTHER_DOLLARS.contains(&ws[i - 1].as_str()))
+                })
                 .map(|i| (i, seq.len()))
         });
         let Some((at, len)) = found else { continue };
@@ -583,6 +602,13 @@ mod tests {
     #[test]
     fn leans_need_a_story_and_one_event_counts_once() {
         let crude_up = read_macro("Crude oil prices rise for a third day");
+        // Another country's dollar says nothing about the rupee or gold.
+        assert!(
+            read_macro("Australian Dollar Extends Slump as RBA Rate Hikes Look Dead and Buried")
+                .impacts
+                .iter()
+                .all(|i| i.asset != "usdinr" && i.asset != "gold")
+        );
         let gold_down = read_macro("Gold falls as dollar strengthens");
         let leans = asset_leans(&[
             (crude_up.clone(), 1.0),

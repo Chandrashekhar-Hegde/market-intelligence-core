@@ -506,6 +506,51 @@ pub struct Brief {
     pub writer: String,
     pub note: Option<String>,
     pub sections: Vec<BriefSection>,
+    /// When the server built it (every 2 minutes), and the lead's own time.
+    #[serde(default)]
+    pub as_of: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    pub lead: Option<String>,
+    #[serde(default)]
+    pub lead_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    pub events: Vec<BriefEvent>,
+    #[serde(default)]
+    pub facts: BriefFacts,
+}
+
+/// The lists behind the brief's first sections, each line with its symbol and story link.
+#[derive(Clone, Default, Deserialize)]
+pub struct BriefFacts {
+    #[serde(default)]
+    pub sell: Vec<BriefLine>,
+    #[serde(default)]
+    pub buy: Vec<BriefLine>,
+    #[serde(default)]
+    pub watch: Vec<BriefLine>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct BriefLine {
+    pub name: String,
+    #[serde(default)]
+    pub symbol: String,
+    pub line: String,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct BriefEvent {
+    pub title: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub publisher: String,
+    #[serde(default)]
+    pub seen_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    pub moves: String,
 }
 
 /// One source on the "Is it working?" page: when it last delivered, and what it says.
@@ -559,7 +604,7 @@ pub async fn explain(section: &str, facts: &Value) -> Result<Option<(String, Str
     }))
 }
 
-/// The morning brief: facts from the app, worded by Gemini when every number checks out.
+/// The live brief (rebuilt by the server every 2 minutes): sell, buy, watch, what's moving.
 pub async fn brief() -> Result<Brief, String> {
     let brief: Brief =
         serde_json::from_value(get("/api/v1/brief").await?).map_err(|e| format!("brief: {e}"))?;

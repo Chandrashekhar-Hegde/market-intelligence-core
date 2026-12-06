@@ -453,6 +453,7 @@ pub fn load_snapshot(state: &AppState) {
 /// Keeps the universe warm: one pass at start-up, then one per cache period.
 pub fn spawn_warmer(state: AppState) {
     tokio::spawn(async move {
+        let mut brief_started = false;
         loop {
             let started = Instant::now();
             let items = scan(&state, universe(), TTL).await;
@@ -464,8 +465,11 @@ pub fn spawn_warmer(state: AppState) {
                 secs = started.elapsed().as_secs(),
                 "today list refreshed"
             );
-            // The morning brief is built from this scan: refresh it now so nobody waits for it.
-            crate::brief::refresh(&state).await;
+            // The brief is built from this scan: start its own loop once the list is warm.
+            if !brief_started {
+                brief_started = true;
+                crate::brief::spawn(state.clone());
+            }
             tokio::time::sleep(TTL.saturating_sub(Duration::from_secs(60))).await;
         }
     });

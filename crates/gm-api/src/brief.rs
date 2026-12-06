@@ -1,8 +1,10 @@
-//! The morning brief (`/api/v1/brief`): what to do today, in a few lines, answering the owner's
-//! list (28 Nov 2026): do now, invest in, flagged / going bad, get out or get in now, and the
-//! 1-day / 3-day / day-trading picture. The facts are computed by the app (the Today scan and
-//! the news desk). A plain template always writes the brief; Gemini may rewrite it in better
-//! prose, but only if every number it uses is in the facts, so it can't invent a forecast.
+//! The brief (`/api/v1/brief`): what to sell, buy and watch right now, and what is moving
+//! markets, rebuilt every `EVERY` from the Today scan, today's leans with the latest news applied
+//! (`news_move::nse_overlay`) and the news desk (owner, 6 Dec 2026: "not a morning brief ...
+//! recent, immediate news ... if any stock has to be sold, bought, monitored").
+//! Every list is written by rule from the facts, so it is never stale and every line is
+//! traceable. A model may write a short lead on top, but only when the facts changed, at most
+//! every `LEAD_EVERY`, and only if every number it uses is in the facts.
 
 use std::time::Duration;
 
@@ -12,14 +14,18 @@ use serde_json::Value;
 
 use crate::AppState;
 
-/// The brief is rebuilt at most this often (the Today scan refreshes on the same clock).
-pub const TTL: Duration = Duration::from_secs(30 * 60);
+/// The brief is rebuilt this often around the clock (the lists are cheap: cached scans).
+pub const EVERY: Duration = Duration::from_secs(120);
+/// The model rewrites the lead at most this often: about 96 calls a day of the keys' 1,500.
+pub const LEAD_EVERY: Duration = Duration::from_secs(15 * 60);
 /// A day's fall is "going bad" beyond this many of its usual daily swings.
 const BAD_DAY_SDS: f64 = 2.0;
 /// "Jumpy": today's volatility this many times its usual level (the trim rule's own measure).
 const JUMPY: f64 = 1.3;
 /// Lines per section, so the brief stays a brief.
 const MAX_LINES: usize = 6;
+/// Market-moving stories listed.
+const EVENTS: usize = 5;
 
 pub type Cache = std::sync::Arc<std::sync::Mutex<Option<(std::time::SystemTime, Value)>>>;
 
@@ -41,45 +47,207 @@ fn name(v: &Value) -> String {
         .to_string()
 }
 
+/// Today's news applied to the Today list's leans (they are scanned every 30 minutes; the news
+/// overlay every minute). A proven call is left alone: it outranks the news.
+pub fn apply_news(
+    items: &mut [Value],
+    news: &std::collections::HashMap<String, crate::news_move::NewsLean>,
+) {
+    for i in items.iter_mut() {
+        let Some(bare) = i["symbol"].as_str().and_then(|s| s.strip_suffix(".NS")) else {
+            continue;
+        };
+        let Some(n) = news.get(bare) else { continue };
+        if i["lean"].is_object() && i["lean"]["proven"] != true {
+            i["lean"]["action"] = serde_json::json!(n.action);
+            i["lean"]["news_driven"] = serde_json::json!(true);
+            i["lean"]["driver"] = serde_json::json!(n.driver);
+        }
+    }
+}
+
+/// One line for a share in a list: its name, why (the news first) and the story's link.
+fn entry(i: &Value, line: String) -> Value {
+    let l = &i["lean"];
+    serde_json::json!({
+        "name": name(i),
+        "symbol": s(i, "symbol"),
+        "line": line,
+        "news": l["news_driven"] == true,
+        "url": l["driver"]["url"],
+    })
+}
+
+fn lean_line(i: &Value) -> String {
+    let l = &i["lean"];
+    match l["driver"]["words"].as_str() {
+        Some(w) if l["news_driven"] == true => format!("today's news: {w}"),
+        _ => s(l, "headline"),
+    }
+}
+
+/// News-driven first, then the rest, at most `MAX_LINES`.
+fn news_first(mut v: Vec<Value>) -> Vec<Value> {
+    v.sort_by_key(|e| e["news"] != true);
+    v.truncate(MAX_LINES);
+    v
+}
+
 /// Facts for the brief, every number already written as it should be read.
-pub fn facts(items: &[Value], desk: &Value) -> Value {
+pub fn facts(
+    items: &[Value],
+    desk: &Value,
+    news: &std::collections::HashMap<String, crate::news_move::NewsLean>,
+) -> Value {
+    use gm_domain::analysis::lean::Action;
     let ok: Vec<&Value> = items.iter().filter(|i| i["error"].is_null()).collect();
     let action = |i: &Value| s(i, "action");
+    let lean = |i: &Value| s(&i["lean"], "action");
     let ratio = |i: &Value| i["vol_ratio"].as_f64().unwrap_or(0.0);
+    let proven = |i: &Value, stance: &str| {
+        i["advice"]["basis"] == "proven" && i["advice"]["stance"] == stance
+    };
 
-    let mut act: Vec<&Value> = ok
-        .iter()
-        .copied()
-        .filter(|i| matches!(action(i).as_str(), "trim" | "buy" | "sell"))
-        .collect();
-    act.sort_by(|a, b| ratio(b).total_cmp(&ratio(a)));
-    let do_now: Vec<Value> = act
-        .iter()
-        .take(MAX_LINES)
-        .map(|i| {
-            // The holder's answer, not the whole headline: "do now" is about what you own.
-            let own = &i["answers"][1];
-            let line = if action(i) == "trim" {
-                {
-                    let why = s(own, "why");
-                    let first = why
+    // Sell or trim, if you own it: a proven sell, a lean of Avoid, or the trim rule.
+    let sell = news_first(
+        ok.iter()
+            .filter_map(|i| {
+                if proven(i, "sell") {
+                    Some(entry(
+                        i,
+                        format!("tested sell call: {}", s(&i["advice"], "headline")),
+                    ))
+                } else if lean(i) == "avoid" {
+                    Some(entry(i, lean_line(i)))
+                } else if action(i) == "trim" && lean(i) != "buy_now" {
+                    let own = &i["answers"][1];
+                    let first = s(own, "why")
                         .split(". ")
                         .next()
                         .unwrap_or_default()
                         .trim_end_matches('.')
-                        .to_string();
-                    format!(
-                        "if you own it, {}: {}",
-                        s(own, "verdict").to_lowercase(),
-                        first.to_lowercase()
-                    )
+                        .to_lowercase();
+                    Some(entry(
+                        i,
+                        format!("{}: {first}", s(own, "verdict").to_lowercase()),
+                    ))
+                } else {
+                    None
                 }
-            } else {
-                s(i, "headline")
-            };
-            serde_json::json!({ "name": name(i), "action": action(i), "line": line })
+            })
+            .collect(),
+    );
+    let buy = news_first(
+        ok.iter()
+            .filter_map(|i| {
+                if proven(i, "buy") {
+                    Some(entry(
+                        i,
+                        format!("tested buy call: {}", s(&i["advice"], "headline")),
+                    ))
+                } else {
+                    // One list per share: a jumpy one leaning Buy now is bought smaller, not sold.
+                    (lean(i) == "buy_now").then(|| {
+                        let jumpy = if action(i) == "trim" {
+                            format!(
+                                "; it is swinging {:.1} times its usual amount, so buy less of it",
+                                ratio(i)
+                            )
+                        } else {
+                            String::new()
+                        };
+                        entry(i, format!("{}{jumpy}", lean_line(i).trim_end_matches('.')))
+                    })
+                }
+            })
+            .collect(),
+    );
+    let listed: Vec<String> = sell.iter().chain(&buy).map(|e| s(e, "name")).collect();
+
+    // Watch: news made it Wait, a bad day, or swinging more than usual.
+    let mut watch: Vec<(f64, Value)> = Vec::new();
+    for i in &ok {
+        if listed.contains(&name(i)) {
+            continue;
+        }
+        let change = i["change_pct"].as_f64().map(|c| c / 100.0);
+        let daily = i["vol_annual"].as_f64().map(|v| v / 252f64.sqrt());
+        let sds = change.zip(daily).map(|(c, d)| c / d.max(1e-9));
+        if lean(i) == "wait" && i["lean"]["news_driven"] == true {
+            watch.push((-100.0, entry(i, lean_line(i))));
+        } else if let (Some(c), Some(z)) = (change, sds)
+            && z <= -BAD_DAY_SDS
+        {
+            watch.push((
+                z,
+                entry(
+                    i,
+                    format!(
+                        "fell {:.1}% today, {:.1} times its usual daily swing",
+                        -c * 100.0,
+                        -z
+                    ),
+                ),
+            ));
+        } else if ratio(i) >= JUMPY {
+            watch.push((
+                -ratio(i),
+                entry(
+                    i,
+                    format!(
+                        "is swinging {:.1} times its usual amount, so hold less of it",
+                        ratio(i)
+                    ),
+                ),
+            ));
+        }
+    }
+    watch.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let watch: Vec<Value> = watch.into_iter().take(MAX_LINES).map(|(_, v)| v).collect();
+
+    // What's moving now: the desk's stories that move a market, newest first, with links.
+    let events: Vec<Value> = desk["stories"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|st| st["impacts"].as_array().is_some_and(|a| !a.is_empty()))
+        .take(EVENTS)
+        .map(|st| {
+            let moves: Vec<String> = st["impacts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|m| {
+                    format!(
+                        "{} {}",
+                        s(m, "asset"),
+                        if m["direction"].as_i64().unwrap_or(0) > 0 {
+                            "up"
+                        } else {
+                            "down"
+                        }
+                    )
+                })
+                .collect();
+            serde_json::json!({
+                "title": s(st, "title"),
+                "url": st["url"],
+                "publisher": s(st, "publisher"),
+                "seen_at": st["seen_at"],
+                "moves": moves.join(", "),
+            })
         })
         .collect();
+    // Across every NSE share: how many today's news turned, and which.
+    let mut turned: Vec<(&String, Action)> = news.iter().map(|(k, n)| (k, n.action)).collect();
+    turned.sort_by(|a, b| a.0.cmp(b.0));
+    let names =
+        |a: Action| -> Vec<&String> { turned.iter().filter(|t| t.1 == a).map(|t| t.0).collect() };
+    let (to_buy, to_avoid, to_wait) = (
+        names(Action::BuyNow),
+        names(Action::Avoid),
+        names(Action::Wait),
+    );
 
     let invest_in: Vec<Value> = ok
         .iter()
@@ -92,56 +260,6 @@ pub fn facts(items: &[Value], desk: &Value) -> Value {
         .take(MAX_LINES)
         .collect();
     let index_instead = ok.iter().filter(|i| action(i) == "index_instead").count();
-
-    let mut bad: Vec<(f64, Value)> = ok
-        .iter()
-        .filter_map(|i| {
-            let change = i["change_pct"].as_f64()? / 100.0;
-            let daily = i["vol_annual"].as_f64()? / 252f64.sqrt();
-            let sds = change / daily.max(1e-9);
-            (sds <= -BAD_DAY_SDS).then(|| {
-                (
-                    sds,
-                    serde_json::json!({
-                        "name": name(i),
-                        "line": format!(
-                            "fell {:.1}% today, {:.1} times its usual daily swing",
-                            -change * 100.0,
-                            -sds
-                        ),
-                    }),
-                )
-            })
-        })
-        .collect();
-    bad.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let going_bad: Vec<Value> = bad.into_iter().take(MAX_LINES).map(|(_, v)| v).collect();
-
-    // Jumpy holdings not already in "do now" (those are already being trimmed there).
-    let in_do_now: Vec<String> = act.iter().take(MAX_LINES).map(|i| name(i)).collect();
-    let mut jumpy: Vec<&Value> = ok
-        .iter()
-        .copied()
-        .filter(|i| ratio(i) >= JUMPY && !in_do_now.contains(&name(i)))
-        .collect();
-    jumpy.sort_by(|a, b| ratio(b).total_cmp(&ratio(a)));
-    let flagged: Vec<Value> = jumpy
-        .iter()
-        .take(MAX_LINES)
-        .map(|i| {
-            serde_json::json!({
-                "name": name(i),
-                "line": format!("is swinging {:.1} times its usual amount, so hold less of it", ratio(i)),
-            })
-        })
-        .collect();
-
-    let calls: Vec<Value> = ok
-        .iter()
-        .filter(|i| matches!(i["advice"]["stance"].as_str(), Some("buy" | "sell")) && i["advice"]["basis"] == "proven")
-        .map(|i| serde_json::json!({ "name": name(i), "call": s(&i["advice"], "stance"), "line": s(&i["advice"], "headline") }))
-        .collect();
-
     let leans: Vec<String> = desk["leans"]
         .as_array()
         .into_iter()
@@ -159,38 +277,60 @@ pub fn facts(items: &[Value], desk: &Value) -> Value {
             )
         })
         .collect();
-    let headlines: Vec<String> = desk["stories"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|st| st["impacts"].as_array().is_some_and(|a| !a.is_empty()))
-        .take(5)
-        .map(|st| s(st, "title"))
-        .collect();
 
     serde_json::json!({
-        "do_now": do_now,
+        "sell": sell,
+        "buy": buy,
+        "watch": watch,
+        "events": events,
+        "news_turned": {
+            "buy_now": to_buy.len(), "avoid": to_avoid.len(), "wait": to_wait.len(),
+            "buy_now_examples": to_buy.iter().take(MAX_LINES).collect::<Vec<_>>(),
+            "avoid_examples": to_avoid.iter().take(MAX_LINES).collect::<Vec<_>>(),
+        },
         "invest_in": invest_in,
         "index_instead_count": index_instead,
-        "going_bad": going_bad,
-        "flagged": flagged,
-        "tested_calls": calls,
         "short_term": gm_domain::analysis::plain::SHORT_TERM_EVIDENCE,
         "news_leans": leans,
-        "news_headlines": headlines,
         "news_reader": desk["reader"],
     })
 }
 
-/// The brief written from the facts by rule: always available, every line traceable.
+/// The lists written from the facts by rule: always fresh, every line traceable.
 pub fn template(f: &Value) -> Vec<Section> {
     let list = |k: &str| f[k].as_array().cloned().unwrap_or_default();
-    let mut do_now: Vec<String> = list("do_now")
+    let lines = |k: &str, none: &str| -> Vec<String> {
+        let v: Vec<String> = list(k)
+            .iter()
+            .map(|d| format!("{}: {}", s(d, "name"), s(d, "line")))
+            .collect();
+        if v.is_empty() {
+            vec![none.to_string()]
+        } else {
+            v
+        }
+    };
+    let mut moving: Vec<String> = list("events")
         .iter()
-        .map(|d| format!("{}: {}", s(d, "name"), s(d, "line")))
+        .map(|e| {
+            format!(
+                "{} ({}): {}",
+                s(e, "title"),
+                s(e, "publisher"),
+                s(e, "moves")
+            )
+        })
         .collect();
-    if do_now.is_empty() {
-        do_now.push("Nothing to change today: no holding is swinging above its usual level and no tested call is active.".into());
+    let t = &f["news_turned"];
+    let (b, a) = (
+        t["buy_now"].as_u64().unwrap_or(0),
+        t["avoid"].as_u64().unwrap_or(0),
+    );
+    if b + a > 0 {
+        moving.push(format!("Across NSE, today's news turned {b} shares to Buy now and {a} to Avoid (no track record yet)."));
+    }
+    if moving.is_empty() {
+        moving.push("No story is moving a market right now.".into());
     }
     let mut invest: Vec<String> = list("invest_in")
         .iter()
@@ -200,48 +340,29 @@ pub fn template(f: &Value) -> Vec<Section> {
     if n > 0 {
         invest.push(format!("{n} single stocks: a NIFTY 50 or S&P 500 index fund has the same expected growth with less risk."));
     }
-    let mut flagged: Vec<String> = list("going_bad")
-        .iter()
-        .map(|d| format!("{} {}.", s(d, "name"), s(d, "line")))
-        .collect();
-    flagged.extend(
-        list("flagged")
-            .iter()
-            .map(|d| format!("{} {}.", s(d, "name"), s(d, "line"))),
-    );
-    flagged.extend(
-        list("news_leans")
-            .iter()
-            .map(|l| format!("Today's news leans: {}.", l.as_str().unwrap_or_default())),
-    );
-    if flagged.is_empty() {
-        flagged.push("Nothing unusual today.".into());
-    }
-    let calls: Vec<String> = list("tested_calls")
-        .iter()
-        .map(|d| format!("{} {}: {}", s(d, "call"), s(d, "name"), s(d, "line")))
-        .collect();
-    let now = if calls.is_empty() {
-        vec!["Nothing qualifies: no rule that has proven itself on that stock's own past is active today. Trims above are the risk actions.".into()]
-    } else {
-        calls
-    };
     vec![
         Section {
-            title: "Do now".into(),
-            bullets: do_now,
+            title: "Sell or trim (if you own it)".into(),
+            bullets: lines(
+                "sell",
+                "Nothing to sell: no holding leans Avoid and none is swinging above its usual level.",
+            ),
+        },
+        Section {
+            title: "Buy now".into(),
+            bullets: lines("buy", "Nothing leans Buy now on the list right now."),
+        },
+        Section {
+            title: "Watch".into(),
+            bullets: lines("watch", "Nothing unusual right now."),
+        },
+        Section {
+            title: "What's moving now".into(),
+            bullets: moving,
         },
         Section {
             title: "Invest in (3+ years)".into(),
             bullets: invest,
-        },
-        Section {
-            title: "Flagged / going bad".into(),
-            bullets: flagged,
-        },
-        Section {
-            title: "Get out now / get in now".into(),
-            bullets: now,
         },
         Section {
             title: "1 day · 3 days · day trading".into(),
@@ -250,16 +371,27 @@ pub fn template(f: &Value) -> Vec<Section> {
     ]
 }
 
-const PROMPT: &str = "You write the morning brief for a small internal investment team in India. \
-Use ONLY the facts in the JSON you are given. Write five sections with exactly these titles: \
-\"Do now\", \"Invest in (3+ years)\", \"Flagged / going bad\", \"Get out now / get in now\", \
-\"1 day · 3 days · day trading\". Each section has at most 6 short bullets in plain English. \
-Each fact carries a ready-written \"line\": keep its meaning, never merge two items' advice, \
-and never show a field name. If tested_calls is empty, say that no tested signal says get out \
-or get in today and that the trims are the risk actions. Copy numbers exactly as written in the \
-facts; never add a number, a price target or a forecast \
-that is not in the facts. If a list is empty, say so in one bullet. Reply with JSON only: \
-{\"sections\":[{\"title\":\"...\",\"bullets\":[\"...\"]}]}";
+/// The lead written by rule, when no model has written one.
+pub fn template_lead(f: &Value) -> String {
+    let count = |k: &str| f[k].as_array().map_or(0, Vec::len);
+    let top = f["events"][0]["title"]
+        .as_str()
+        .map(|t| format!(" Top story: {t}."))
+        .unwrap_or_default();
+    format!(
+        "{} to sell or trim if you own them, {} leaning Buy now, {} to watch.{top}",
+        count("sell"),
+        count("buy"),
+        count("watch"),
+    )
+}
+
+const PROMPT: &str = "You write the lead of a live market brief for a small internal investment team \
+in India, like a terminal's top story but in plain English. Use ONLY the facts in the JSON you are \
+given. In 2 or 3 sentences say what is moving markets right now and what it means for the sell, \
+buy and watch lists, naming the shares. Say that news-driven leans have no track record yet when \
+you mention one. Copy numbers exactly as written in the facts; never add a number, a price target \
+or a forecast that is not in the facts. Never show a field name. Reply with the sentences only.";
 
 /// Every number in the model's bullets must appear in the facts (or the fixed section titles).
 pub fn numbers_traceable(sections: &[Section], facts_text: &str) -> bool {
@@ -294,96 +426,126 @@ pub(crate) fn numbers(text: &str) -> Vec<String> {
     out
 }
 
-fn parse_sections(reply: &str) -> Option<Vec<Section>> {
-    let start = reply.find('{')?;
-    let end = reply.rfind('}')?;
-    #[derive(Deserialize)]
-    struct Reply {
-        sections: Vec<Section>,
-    }
-    let parsed: Reply = serde_json::from_str(&reply[start..=end]).ok()?;
-    (parsed.sections.len() == 5 && parsed.sections.iter().all(|s| !s.bullets.is_empty()))
-        .then_some(parsed.sections)
-}
-
 const SNAPSHOT: &str = "brief.json";
 
-/// What decides whether the wording must change: the facts without the passing headlines.
+/// What decides whether the lead must change: every fact, headlines included.
 fn facts_key(f: &Value) -> u64 {
     use std::hash::{Hash, Hasher};
-    let mut f = f.clone();
-    if let Some(o) = f.as_object_mut() {
-        o.remove("news_headlines");
-    }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     f.to_string().hash(&mut h);
     h.finish()
 }
 
-/// Builds the brief from the latest facts. The model is asked only when the facts changed
-/// since the last brief; otherwise the last wording is kept and only its time moves on.
+/// Builds the brief from the latest facts. The lists are always rebuilt; the model is asked
+/// for a new lead only when the facts changed and its last try is `LEAD_EVERY` old.
 pub async fn refresh(state: &AppState) {
-    let items = crate::today::scan(state, crate::today::universe(), crate::today::STALE_OK).await;
+    let mut items =
+        crate::today::scan(state, crate::today::universe(), crate::today::STALE_OK).await;
+    let news = crate::news_move::nse_overlay(state).await;
+    apply_news(&mut items, &news);
     let Json(desk) = crate::desk(State(state.clone())).await;
-    let f = facts(&items, &desk);
+    let f = facts(&items, &desk, &news);
     let key = facts_key(&f);
-    let previous = state.brief.lock().expect("brief lock").clone();
-    if let Some((_, old)) = &previous
-        && reuse(old, key, state.llm.is_some())
-    {
-        let mut body = old.clone();
-        body["as_of"] = serde_json::json!(chrono::Utc::now());
-        body["facts"] = f;
-        store(state, body);
-        return;
-    }
-    let facts_text = f.to_string();
+    let now = chrono::Utc::now();
+    let previous = state
+        .brief
+        .lock()
+        .expect("brief lock")
+        .clone()
+        .map(|(_, b)| b);
+    let old = previous.as_ref();
+    let mut lead = template_lead(&f);
     let mut writer = "template".to_string();
+    let mut lead_at = now;
     let mut note = None;
-    let mut sections = template(&f);
-    if let Some(llm) = &state.llm {
+    // The last model lead stands until the model is asked again.
+    if let Some(o) = old
+        && o["writer"] != "template"
+        && let Some(l) = o["lead"].as_str()
+    {
+        lead = l.to_string();
+        writer = s(o, "writer");
+        lead_at = o["lead_at"]
+            .as_str()
+            .and_then(|t| t.parse().ok())
+            .unwrap_or(now);
+    }
+    let tried = old
+        .and_then(|o| o["lead_tried_at"].as_str())
+        .and_then(|t| t.parse::<chrono::DateTime<chrono::Utc>>().ok());
+    let mut lead_tried_at = tried;
+    if let Some(llm) = &state.llm
+        && ask_model(old.and_then(|o| o["facts_key"].as_u64()), key, tried, now)
+    {
+        lead_tried_at = Some(now);
+        let facts_text = f.to_string();
         match llm.complete(PROMPT, &facts_text).await {
             Ok(reply) => {
-                match parse_sections(&reply) {
-                    Some(s) if numbers_traceable(&s, &facts_text) => {
-                        sections = s;
-                        writer = llm.model().to_string();
-                    }
-                    Some(_) => note = Some(
-                        "the model used a number that isn't in the facts, so the template wrote it"
-                            .to_string(),
-                    ),
-                    None => {
-                        note = Some(
-                            "the model's reply wasn't usable, so the template wrote it".to_string(),
-                        )
-                    }
+                let reply = reply.trim().to_string();
+                let check = [Section {
+                    title: String::new(),
+                    bullets: vec![reply.clone()],
+                }];
+                if reply.is_empty() || reply.contains('{') {
+                    note = Some(
+                        "the model's reply wasn't usable, so the lead is the app's own".to_string(),
+                    );
+                } else if numbers_traceable(&check, &facts_text) {
+                    lead = reply;
+                    writer = llm.model().to_string();
+                    lead_at = now;
+                } else {
+                    note = Some("the model used a number that isn't in the facts, so the lead is the app's own".to_string());
                 }
             }
             Err(e) => {
-                tracing::warn!(error = %e, "brief: model unavailable; template used");
-                note = Some("the model was unavailable, so the template wrote it".to_string());
+                tracing::warn!(error = %e, "brief: model unavailable; template lead used");
+                note = Some("the model was unavailable, so the lead is the app's own".to_string());
             }
+        }
+        if note.is_some() {
+            lead = template_lead(&f);
+            writer = "template".into();
+            lead_at = now;
         }
     }
     store(
         state,
         serde_json::json!({
-            "as_of": chrono::Utc::now(),
+            "as_of": now,
             "writer": writer,
             "note": note,
-            "sections": sections,
+            "lead": lead,
+            "lead_at": lead_at,
+            "lead_tried_at": lead_tried_at,
+            "sections": template(&f),
+            "events": f["events"],
             "facts": f,
             "facts_key": key,
         }),
     );
 }
 
-/// The last brief is kept while the facts are unchanged, unless the template wrote it only
-/// because the model failed: then the model is asked again. Otherwise one timeout right after
-/// a restart (3 Dec) left "the model was unavailable" on the brief until the facts moved.
-fn reuse(old: &Value, key: u64, has_model: bool) -> bool {
-    old["facts_key"].as_u64() == Some(key) && (!has_model || old["writer"] != "template")
+/// The model is asked when the facts changed (or there is no brief yet) and its last try is at
+/// least `LEAD_EVERY` old; a failure waits the same before the next try.
+fn ask_model(
+    old_key: Option<u64>,
+    key: u64,
+    tried: Option<chrono::DateTime<chrono::Utc>>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    let due = tried.is_none_or(|t| (now - t).to_std().unwrap_or_default() >= LEAD_EVERY);
+    old_key != Some(key) && due
+}
+
+/// Rebuilds the brief every `EVERY`, so it is ready before anyone opens the app.
+pub fn spawn(state: AppState) {
+    tokio::spawn(async move {
+        loop {
+            refresh(&state).await;
+            tokio::time::sleep(EVERY).await;
+        }
+    });
 }
 
 fn store(state: &AppState, body: Value) {
@@ -401,9 +563,13 @@ pub fn load_snapshot(state: &AppState) {
     let Ok(text) = std::fs::read_to_string(dir.join(SNAPSHOT)) else {
         return;
     };
+    // A brief saved before 0.22 (no lead, the old sections) is rebuilt rather than served.
     let Ok(body) = serde_json::from_str::<Value>(&text) else {
         return;
     };
+    if body["lead"].is_null() {
+        return;
+    }
     let at = body["as_of"]
         .as_str()
         .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
@@ -413,36 +579,18 @@ pub fn load_snapshot(state: &AppState) {
     *state.brief.lock().expect("brief lock") = Some((at, body));
 }
 
-/// Always answers at once when a brief exists (refreshing it in the background when it is
-/// older than `TTL`); builds one only the very first time.
+/// The latest brief (the server rebuilds it every `EVERY`); built here only the first time.
 pub async fn brief(State(state): State<AppState>) -> Json<Value> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static REFRESHING: AtomicBool = AtomicBool::new(false);
-    let current = state.brief.lock().expect("brief lock").clone();
-    match current {
-        Some((at, body)) => {
-            if at.elapsed().unwrap_or(Duration::MAX) > TTL
-                && !REFRESHING.swap(true, Ordering::SeqCst)
-            {
-                let state = state.clone();
-                tokio::spawn(async move {
-                    refresh(&state).await;
-                    REFRESHING.store(false, Ordering::SeqCst);
-                });
-            }
-            Json(body)
-        }
-        None => {
-            refresh(&state).await;
-            let body = state
-                .brief
-                .lock()
-                .expect("brief lock")
-                .clone()
-                .map(|(_, b)| b);
-            Json(body.unwrap_or(Value::Null))
-        }
+    if state.brief.lock().expect("brief lock").is_none() {
+        refresh(&state).await;
     }
+    let body = state
+        .brief
+        .lock()
+        .expect("brief lock")
+        .clone()
+        .map(|(_, b)| b);
+    Json(body.unwrap_or(Value::Null))
 }
 
 #[cfg(test)]
@@ -458,48 +606,108 @@ mod tests {
         })
     }
 
+    fn with_lean(mut i: Value, action: &str) -> Value {
+        i["lean"] = serde_json::json!({"action": action, "headline": format!("{action} because"), "proven": false, "news_driven": false});
+        i
+    }
+
     #[test]
-    fn facts_pick_the_actions_and_the_bad_days() {
-        let items = vec![
-            item("A", "trim", -0.5, 1.6),
-            item("B", "index_instead", -3.0, 1.0), // −3% on a 1% daily swing: going bad
-            item("C", "sip", 0.2, 0.9),
+    fn the_brief_says_what_to_sell_buy_and_watch_with_todays_news_first() {
+        use crate::news_move::NewsLean;
+        use gm_domain::analysis::lean::{Action, Driver};
+        let mut items = vec![
+            item("A.NS", "trim", -0.5, 1.6),
+            with_lean(item("B", "index_instead", -3.0, 1.0), "wait"), // −3% on a 1% swing
+            with_lean(item("C", "sip", 0.2, 0.9), "buy_now"),
+            with_lean(item("D.NS", "hold", 0.1, 1.0), "buy_now"),
+            with_lean(item("E", "hold", 0.1, 1.0), "avoid"),
+            with_lean(item("F", "trim", 0.1, 1.5), "buy_now"),
         ];
-        let desk = serde_json::json!({ "leans": [{ "label": "Gold", "lean": 1 }], "stories": [], "reader": "built-in" });
-        let f = facts(&items, &desk);
-        assert_eq!(f["do_now"][0]["name"], "A");
-        assert_eq!(f["going_bad"][0]["name"], "B");
-        // A is already in "do now": flagged doesn't repeat it.
-        assert!(f["flagged"].as_array().unwrap().is_empty());
-        assert_eq!(f["invest_in"][0]["name"], "C");
-        assert_eq!(f["index_instead_count"], 1);
+        items[0]["lean"] = serde_json::json!({"action": "wait", "proven": false});
+        // Today's news turns D to Avoid: it moves from Buy now to the top of Sell, with its link.
+        let news = std::collections::HashMap::from([(
+            "D".to_string(),
+            NewsLean {
+                action: Action::Avoid,
+                news_driven: true,
+                driver: Some(Driver {
+                    words: "\"D cuts outlook\" (Mint)".into(),
+                    url: Some("https://x/d".into()),
+                }),
+            },
+        )]);
+        apply_news(&mut items, &news);
+        let desk = serde_json::json!({
+            "leans": [{ "label": "Gold", "lean": 1 }],
+            "stories": [
+                { "title": "RBI holds", "url": "https://x/r", "publisher": "Mint", "seen_at": "2026-12-06T03:00:00Z",
+                  "impacts": [{ "asset": "banks", "direction": 1 }] },
+                { "title": "Cricket score", "impacts": [] },
+            ],
+            "reader": "built-in",
+        });
+        let f = facts(&items, &desk, &news);
+        let names = |k: &str| {
+            f[k].as_array()
+                .unwrap()
+                .iter()
+                .map(|e| s(e, "name"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names("sell"),
+            ["D.NS", "A.NS", "E"],
+            "news first, then the trim, then the plain Avoid"
+        );
+        assert_eq!(f["sell"][0]["url"], "https://x/d");
+        assert_eq!(
+            names("buy"),
+            ["C", "F"],
+            "a jumpy share leaning Buy now is in Buy only"
+        );
+        assert!(
+            s(&f["buy"][1], "line")
+                .ends_with("swinging 1.5 times its usual amount, so buy less of it")
+        );
+        assert_eq!(names("watch"), ["B"], "a bad day");
+        assert_eq!(
+            f["events"].as_array().unwrap().len(),
+            1,
+            "only stories that move a market"
+        );
+        assert_eq!(f["events"][0]["moves"], "banks up");
+        assert_eq!(f["news_turned"]["avoid"], 1);
         let t = template(&f);
-        assert_eq!(t.len(), 5);
-        assert!(t[3].bullets[0].starts_with("Nothing qualifies"));
+        assert_eq!(t[0].title, "Sell or trim (if you own it)");
+        assert!(
+            t[0].bullets[0].contains("today's news: \"D cuts outlook\""),
+            "{:?}",
+            t[0]
+        );
+        assert!(t[3].bullets[0].starts_with("RBI holds (Mint): banks up"));
+        assert!(template_lead(&f).starts_with("3 to sell or trim if you own them, 2 leaning Buy now, 1 to watch. Top story: RBI holds."));
         assert!(
             numbers_traceable(&t, &f.to_string()),
-            "the template only uses the facts' numbers"
+            "the lists only use the facts' numbers"
         );
     }
 
     #[test]
-    fn a_template_brief_is_rewritten_once_the_model_answers_again() {
-        let old = |writer: &str| serde_json::json!({"facts_key": 7, "writer": writer});
+    fn the_model_writes_a_new_lead_only_when_the_facts_change_and_not_too_often() {
+        let now = chrono::Utc::now();
+        let ago = |m: i64| Some(now - chrono::Duration::minutes(m));
+        assert!(ask_model(None, 1, None, now), "first brief");
         assert!(
-            reuse(&old("gemini-3.1-flash-lite"), 7, true),
-            "same facts: keep"
+            !ask_model(Some(1), 1, ago(60), now),
+            "same facts: keep the lead"
         );
         assert!(
-            !reuse(&old("gemini-3.1-flash-lite"), 8, true),
-            "new facts: rewrite"
+            ask_model(Some(1), 2, ago(16), now),
+            "new facts, last try 16 min ago"
         );
         assert!(
-            !reuse(&old("template"), 7, true),
-            "the model failed last time: ask again"
-        );
-        assert!(
-            reuse(&old("template"), 7, false),
-            "no model configured: the template stands"
+            !ask_model(Some(1), 2, ago(5), now),
+            "new facts, but asked 5 min ago"
         );
     }
 
@@ -516,6 +724,5 @@ mod tests {
         }];
         assert!(numbers_traceable(&ok, facts));
         assert!(!numbers_traceable(&bad, facts));
-        assert!(parse_sections("```json\n{\"sections\":[]}\n```").is_none());
     }
 }
