@@ -3,7 +3,7 @@
 //! them all in equal amounts would do to the swing. The full maths is one click away.
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
-use gm_domain::analysis::plain::Action;
+use gm_domain::analysis::lean::Action as LeanAction;
 use gpui_kit::component::{
     ActiveTheme as _, Selectable as _,
     button::{Button, ButtonVariants as _},
@@ -28,6 +28,10 @@ const MAX: usize = 10;
 const PAIRS_IN_WORDS: usize = 6;
 /// Mixing "cuts the swing" only when it cuts it by more than this share.
 const MEANINGFUL_CUT: f64 = 0.02;
+/// Matches offered under the add box while typing.
+const HITS: usize = 6;
+/// Typing pause before asking for matches.
+const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(300);
 /// Room above and below the drawn lines, as a share of their range.
 const Y_PAD: f64 = 0.05;
 
@@ -43,7 +47,11 @@ pub struct CompareView {
     range: &'static str,
     add: Entity<InputState>,
     data: Option<Result<api::Compared, String>>,
-    actions: HashMap<String, Result<Action, String>>,
+    /// Each one's lean, news and sparkline (the Instrument screen's answer), as they arrive.
+    cards: HashMap<String, Result<api::Summary, String>>,
+    /// Matches for what is being typed in the add box.
+    hits: Vec<api::Hit>,
+    _hits_task: Option<Task<()>>,
     matrix: Matrix,
     show_maths: bool,
     hover: Option<f32>,
@@ -105,6 +113,10 @@ impl CompareView {
             &add,
             window,
             |this, state, event: &InputEvent, window, cx| {
+                if let InputEvent::Change = event {
+                    let text = state.read(cx).value().trim().to_string();
+                    this.suggest(text, cx);
+                }
                 if let InputEvent::PressEnter { .. } = event {
                     // The browser can deliver one Enter twice; the second finds the box already
                     // cleared, and must not replace (and so cancel) the first's lookup.
@@ -119,13 +131,19 @@ impl CompareView {
         )
         .detach();
         let mut v = Self {
-            symbols: ["RELIANCE.NS", "TCS.NS", "^NSEI"]
-                .map(String::from)
-                .to_vec(),
+            symbols: Some(crate::settings::get(cx).compare.clone())
+                .filter(|s| s.len() >= 2)
+                .unwrap_or_else(|| {
+                    ["RELIANCE.NS", "TCS.NS", "^NSEI"]
+                        .map(String::from)
+                        .to_vec()
+                }),
             range: "5y",
             add,
             data: None,
-            actions: HashMap::new(),
+            cards: HashMap::new(),
+            hits: Vec::new(),
+            _hits_task: None,
             matrix: Matrix::Daily,
             show_maths: false,
             hover: None,
@@ -141,7 +159,34 @@ impl CompareView {
         v
     }
 
+    fn save_picks(&self, cx: &mut Context<Self>) {
+        let picks = self.symbols.clone();
+        crate::settings::update(cx, |p| p.compare = picks);
+    }
+
+    /// Matches for the text being typed, after a short pause.
+    fn suggest(&mut self, text: String, cx: &mut Context<Self>) {
+        if text.chars().count() < 2 {
+            self.hits.clear();
+            self._hits_task = None;
+            return cx.notify();
+        }
+        self._hits_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TYPING_PAUSE).await;
+            let found = api::search(&text, None).await;
+            this.update(cx, |v, cx| {
+                v.hits = found
+                    .map(|f| f.results.into_iter().take(HITS).collect())
+                    .unwrap_or_default();
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     fn add(&mut self, text: String, cx: &mut Context<Self>) {
+        self.hits.clear();
+        self._hits_task = None;
         if self.symbols.len() >= MAX {
             self.note = Some((format!("Up to {MAX} instruments: remove one first."), true));
             return cx.notify();
@@ -149,12 +194,22 @@ impl CompareView {
         self.note = Some((format!("Looking up “{text}”…"), false));
         cx.notify();
         self._add_task = Some(cx.spawn(async move |this, cx| {
-            let found = api::resolve(&text).await;
+            // A symbol joins only once its prices load: a wrong one never becomes a chip that
+            // fails every comparison after it.
+            let found = match api::resolve(&text).await {
+                Ok(s) => match api::spark(&s).await {
+                    Ok(p) if p.len() > 1 => Ok(s),
+                    Ok(_) => Err(format!("{s} has no recent prices.")),
+                    Err(e) => Err(format!("Couldn't open {s}: {e}")),
+                },
+                Err(e) => Err(e),
+            };
             this.update(cx, |v, cx| {
                 match found {
                     Ok(s) if !v.symbols.contains(&s) => {
                         v.note = None;
                         v.symbols.push(s);
+                        v.save_picks(cx);
                         v.load(cx);
                     }
                     Ok(s) => v.note = Some((format!("{s} is already compared."), false)),
@@ -196,13 +251,26 @@ impl CompareView {
                 cx.notify();
             })
             .ok();
-            // Each one's own call, filled in as they arrive (cached on the server).
+            // Each one's lean, news and sparkline, all asked at once and shown as they arrive
+            // (cached on the server).
             if ok {
-                for s in symbols {
-                    let a = api::action(&s).await;
+                use futures::StreamExt as _;
+                let mut pending: futures::stream::FuturesUnordered<_> = symbols
+                    .into_iter()
+                    .filter(|s| {
+                        !this
+                            .read_with(cx, |v, _| v.cards.contains_key(s))
+                            .unwrap_or(true)
+                    })
+                    .map(|s| async move {
+                        let got = api::summary(&s).await;
+                        (s, got)
+                    })
+                    .collect();
+                while let Some((s, got)) = pending.next().await {
                     if this
                         .update(cx, |v, cx| {
-                            v.actions.insert(s, a);
+                            v.cards.insert(s, got);
                             cx.notify();
                         })
                         .is_err()
@@ -269,6 +337,7 @@ impl Render for CompareView {
                             .compact()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.symbols.retain(|x| *x != gone);
+                                this.save_picks(cx);
                                 this.load(cx);
                             })),
                     )
@@ -296,6 +365,40 @@ impl Render for CompareView {
             ))
             .child(chips)
             .child(controls)
+            .children((!self.hits.is_empty()).then(|| {
+                let hover = cx.theme().list_hover;
+                crate::ui::card(cx)
+                    .w(tokens::INPUT_L)
+                    .gap_0()
+                    .p_1()
+                    .children(self.hits.iter().enumerate().map(|(i, h)| {
+                        let sym = h.symbol.clone();
+                        h_flex()
+                            .id(("hit", i))
+                            .test_support()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(move |st| st.bg(hover))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.add
+                                    .update(cx, |s, cx| s.set_value("", window, cx));
+                                this.add(sym.clone(), cx);
+                            }))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(h.symbol.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(muted)
+                                    .child(format!("{} · {}", h.name, h.exchange)),
+                            )
+                    }))
+            }))
             .child(
                 div()
                     .id("compare-status")
@@ -338,7 +441,7 @@ impl Render for CompareView {
             Some(Ok(c)) => c.clone(),
         };
         // Screenshots wait for every row's call too.
-        if self.actions.len() == self.symbols.len() {
+        if self.cards.len() >= self.symbols.len() {
             crate::ready(window, cx, "compare");
         }
         let cmp = &c.comparison;
@@ -366,7 +469,7 @@ impl Render for CompareView {
             .child(col(tokens::COL_NUM_L, "Grew a year".into()))
             .child(col(tokens::COL_LABEL, "How bumpy".into()))
             .child(col(tokens::COL_NUM, "Worst fall".into()))
-            .child(col(tokens::COL_NUM_L, "Today's call".into()));
+            .child(col(tokens::COL_NUM_L, "What to do".into()));
         let rows = cmp.performance.iter().map(|p| {
             let tag = if Some(&p.symbol) == calmest.as_ref() {
                 " · calmest"
@@ -375,9 +478,13 @@ impl Render for CompareView {
             } else {
                 ""
             };
-            let call = match self.actions.get(&p.symbol) {
-                Some(Ok(a)) => crate::action_chip(*a, cx),
-                Some(Err(_)) => div().child("—"),
+            let call = match self.cards.get(&p.symbol) {
+                Some(Ok(api::Summary { lean: Some(l), .. })) => div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tokens::ink(tokens::lean_color(l.action, cx), cx))
+                    .child(crate::ui::lean_label(l.action, l.proven)),
+                Some(_) => div().child("—"),
                 None => div().text_color(muted).child("…"),
             };
             h_flex()
@@ -646,11 +753,13 @@ impl Render for CompareView {
                 if years == 1.0 { "" } else { "s" },
                 cmp.n_common_days
             )))
+            .children(self.pick(&c))
+            .child(self.company_cards(&c, cx))
             .child(div().font_weight(FontWeight::BOLD).child("Side by side"))
             .child(side)
             .child(v_flex().gap_1().children(words.into_iter().map(|w| div().child(format!("• {w}")))))
             .child(div().text_sm().text_color(muted).child(
-                "Past growth is not a forecast. The call column is each one's own answer on the Instrument screen.",
+                "Past growth is not a forecast. \"What to do\" is each one's own answer on the Instrument screen, today's news included.",
             ))
             .child(chart)
             .child(
@@ -670,6 +779,129 @@ impl Render for CompareView {
 }
 
 impl CompareView {
+    /// One card per instrument: what to do today and why (news included), its month, and its
+    /// record over the comparison.
+    fn company_cards(&self, c: &api::Compared, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let muted = cx.theme().muted_foreground;
+        h_flex().flex_wrap().items_start().gap_3().children(
+            c.comparison.performance.iter().enumerate().map(|(i, p)| {
+                let card = crate::ui::card(cx).w(tokens::CARD_W).child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .size(tokens::SWATCH)
+                                .rounded_full()
+                                .bg(tokens::series(i, cx)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::BOLD)
+                                .child(self.name(c, &p.symbol).to_string()),
+                        ),
+                );
+                let card = match self.cards.get(&p.symbol) {
+                    Some(Ok(sm)) => card
+                        .children(sm.lean.as_ref().map(|l| {
+                            v_flex()
+                                .gap_1()
+                                .child(
+                                    h_flex().child(crate::ui::lean_badge(l.action, l.proven, cx)),
+                                )
+                                .child(div().text_sm().child(l.headline.clone()))
+                                .children(l.driver.as_ref().map(|d| {
+                                    crate::ui::news_reason(("cmp-news", i), d, l.news_driven, cx)
+                                }))
+                        }))
+                        .child(crate::ui::sparkline(&sm.spark, false, cx)),
+                    Some(Err(e)) => card.child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(SharedString::from(e.clone())),
+                    ),
+                    None => card.child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child("Reading today's answer…"),
+                    ),
+                };
+                card.child(div().text_sm().text_color(muted).child(format!(
+                    "{} a year · swings {:.0}% a year · worst fall −{:.0}%",
+                    fmt::pct(p.annual_return),
+                    p.annual_vol * 100.0,
+                    p.max_drawdown * 100.0
+                )))
+            }),
+        )
+    }
+
+    /// Which one to pick today: the best lean, then the shallower worst fall. Says plainly when
+    /// none is a proven call.
+    fn pick(&self, c: &api::Compared) -> Option<gpui_kit::Div> {
+        let rank = |a: LeanAction| match a {
+            LeanAction::BuyNow => 0,
+            LeanAction::Wait => 1,
+            LeanAction::Avoid => 2,
+        };
+        let mut scored: Vec<_> = c
+            .comparison
+            .performance
+            .iter()
+            .filter_map(|p| match self.cards.get(&p.symbol) {
+                Some(Ok(api::Summary { lean: Some(l), .. })) => Some((p, l)),
+                _ => None,
+            })
+            .collect();
+        if scored.len() < 2 {
+            return None;
+        }
+        scored.sort_by(|a, b| {
+            rank(a.1.action)
+                .cmp(&rank(b.1.action))
+                .then(a.0.max_drawdown.total_cmp(&b.0.max_drawdown))
+        });
+        let (p, l) = scored[0];
+        let name = self.name(c, &p.symbol);
+        let text = match l.action {
+            LeanAction::Avoid => {
+                "None of these is worth buying today: every one leans Avoid.".to_string()
+            }
+            LeanAction::Wait if scored.iter().all(|s| s.1.action != LeanAction::BuyNow) => format!(
+                "None leans Buy now today. If you must pick one, {name}: it waits like the rest but fell least at its worst (−{:.0}%).",
+                p.max_drawdown * 100.0
+            ),
+            _ => {
+                let buys = scored
+                    .iter()
+                    .filter(|s| s.1.action == LeanAction::BuyNow)
+                    .count();
+                format!(
+                    "Today's pick: {name}. {}{}",
+                    if buys == 1 {
+                        "It is the only one that leans Buy now.".to_string()
+                    } else {
+                        format!(
+                            "Of the {buys} that lean Buy now, it fell least at its worst (−{:.0}%).",
+                            p.max_drawdown * 100.0
+                        )
+                    },
+                    if l.proven {
+                        ""
+                    } else {
+                        " Not a proven edge: a lean, with its record on the Instrument screen."
+                    }
+                )
+            }
+        };
+        Some(div().font_weight(FontWeight::SEMIBOLD).child(text))
+    }
+
     fn maths(&self, c: &api::Compared, cx: &mut Context<Self>) -> gpui_kit::Div {
         let cmp = &c.comparison;
         let muted = cx.theme().muted_foreground;
@@ -915,12 +1147,16 @@ mod tests {
     /// The browser delivered one Enter twice: the second, finding the box cleared, cancelled the
     /// first's lookup and put "Type a name or symbol." in place of the whole comparison (30 Nov).
     #[gpui_kit::test]
-    async fn a_doubled_enter_still_adds_and_never_wipes_the_comparison(
+    async fn an_add_that_cannot_load_leaves_the_chips_and_the_comparison(
         cx: &mut gpui_kit::TestAppContext,
     ) {
         use gpui_kit::component::input::InputEvent;
         use gpui_kit::{AppContext as _, Bounds, Point, WindowBounds, WindowOptions, px, size};
-        cx.update(gpui_kit::init);
+        crate::settings::forget();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::settings::init(cx);
+        });
         let (window, view) = cx.update(|cx| {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
@@ -956,12 +1192,13 @@ mod tests {
         cx.run_until_parked();
         cx.update(|cx| {
             let v = view.read(cx);
+            // No server here, so INFY.NS can't be checked: it is not added (a symbol joins
+            // only once its prices load), and the line says why.
             assert_eq!(
                 v.symbols,
-                ["A.NS", "B.NS", "INFY.NS"],
-                "the first Enter's add went through"
+                ["A.NS", "B.NS"],
+                "a symbol that didn't load isn't added"
             );
-            // The reload fails here (no server): the comparison stays and the line says why.
             assert!(
                 matches!(v.data, Some(Ok(_))),
                 "the comparison on screen is kept"
