@@ -770,7 +770,7 @@ impl Render for ExploreView {
                             .child(div().w(crate::tokens::COL_LABEL).font_weight(FontWeight::SEMIBOLD).child(format!("{}{}", l.symbol, if l.etf { " · ETF" } else { "" })))
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::price(price)))
                             .child(div().w(crate::tokens::COL_ACTION).pl_4().text_sm().font_weight(FontWeight::SEMIBOLD).truncate().children(row_lean.action.map(|a| {
-                                // One line per row: "Buy now · news" rather than wrapping "… hold 1 month · news".
+                                // One line per row: "Buy now · news".
                                 let label = crate::ui::lean_label(a, false);
                                 let text = if row_lean.news_driven { format!("{} · news", label.split(" · ").next().unwrap_or(label)) } else { label.to_string() };
                                 div().text_color(crate::tokens::ink(crate::tokens::lean_color(a, cx), cx)).child(text)

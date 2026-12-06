@@ -86,7 +86,8 @@ pub fn lean_label(action: LeanAction, proven: bool) -> &'static str {
     match (action, proven) {
         (LeanAction::BuyNow, true) => "Buy: proven here",
         (LeanAction::Avoid, true) => "Sell: proven here",
-        (LeanAction::BuyNow, false) => "Buy now · hold 1 month",
+        // When to sell is said beside it, never "hold 1 month" alone (0.23): `exit_line`.
+        (LeanAction::BuyNow, false) => "Buy now",
         (LeanAction::Wait, _) => "Wait",
         (LeanAction::Avoid, false) => "Don't buy now",
     }
@@ -101,10 +102,10 @@ pub fn exit_line(action: LeanAction, exit: &crate::api::Exit, currency: &str) ->
     match action {
         LeanAction::BuyNow => match exit.sell_by {
             Some(d) => format!(
-                "Buy now → sell by {}, or sooner if it closes below {below}",
+                "Sell by {}, or sooner if it closes below {below}",
                 d.format("%-d %b")
             ),
-            None => format!("Buy now → sell in a month, or sooner if it closes below {below}"),
+            None => format!("Sell within a month, or sooner if it closes below {below}"),
         },
         LeanAction::Wait => format!("If you own it: keep it; sell if it closes below {below}"),
         LeanAction::Avoid => "If you own it: sell or trim. Don't add to it now".to_string(),
@@ -275,7 +276,7 @@ mod tests {
         };
         assert_eq!(
             exit_line(LeanAction::BuyNow, &exit, "INR"),
-            "Buy now → sell by 6 Jan, or sooner if it closes below ₹2,444.10"
+            "Sell by 6 Jan, or sooner if it closes below ₹2,444.10"
         );
         assert!(
             exit_line(LeanAction::Wait, &exit, "INR").contains("sell if it closes below ₹2,444.10")
@@ -333,10 +334,7 @@ mod tests {
 
     #[test]
     fn a_lean_never_reads_as_proven() {
-        assert_eq!(
-            lean_label(LeanAction::BuyNow, false),
-            "Buy now · hold 1 month"
-        );
+        assert_eq!(lean_label(LeanAction::BuyNow, false), "Buy now");
         assert_eq!(lean_label(LeanAction::BuyNow, true), "Buy: proven here");
         assert_ne!(
             lean_label(LeanAction::Avoid, false),
