@@ -744,8 +744,8 @@ pub async fn universe(
             },
             "source": if crate::boards::is_curated(code) { "Yahoo Finance daily bars; list chosen from NSE's currency derivatives and RBI's rules" } else { "Yahoo Finance daily bars; members from Wikipedia" },
             "names": names,
-            // Each row's lean (no sparkline: a board keeps only its screened rows).
-            "leans": items.iter().map(|s| (&s.symbol, serde_json::json!({"action": s.lean}))).collect::<HashMap<_, _>>(),
+            // Each row's lean and its last month of closes.
+            "leans": items.iter().map(|s| (&s.symbol, serde_json::json!({"action": s.lean, "spark": b.sparks.get(&s.symbol)}))).collect::<HashMap<_, _>>(),
             "items": items,
         }));
     }
@@ -817,6 +817,8 @@ pub async fn universe(
             "suffix": suffix,
             "currency": "INR",
             "names": names_of(&store.names, &m),
+            // Sparklines, the action and the cost of ₹10 lakh, as on every other view.
+            "leans": leans_of(&store.series, &m, &overlay),
             "items": m,
         }));
     }
@@ -845,6 +847,8 @@ pub async fn universe(
             "suffix": suffix,
             "currency": "INR",
             "names": names_of(&store.names, &m),
+            // Sparklines, the action and the cost of ₹10 lakh, as on every other view.
+            "leans": leans_of(&store.series, &m, &overlay),
             "items": m,
         }));
     }

@@ -336,6 +336,19 @@ pub async fn resolve(text: &str) -> Result<String, String> {
         .ok_or_else(|| format!("Nothing found for “{t}”."))
 }
 
+/// The last month of adjusted closes, for a sparkline.
+pub async fn spark(symbol: &str) -> Result<Vec<f64>, String> {
+    let b = get(&format!("/api/v1/bars?symbol={}&range=1mo", enc(symbol))).await?;
+    Ok(b["chart"]["bars"]
+        .as_array()
+        .map(|bars| {
+            bars.iter()
+                .filter_map(|b| b["adj_close"].as_f64().or(b["close"].as_f64()))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
 pub async fn instrument(symbol: &str, range: &str, fd: f64) -> Result<Instrument, String> {
     let s = enc(symbol);
     let a = get(&format!("/api/v1/analyze?symbol={s}&range=10y&fd={fd}")).await?;

@@ -710,7 +710,7 @@ impl Render for ExploreView {
                             .child(div().w(crate::tokens::COL_ACTION).pl_4().text_sm().font_weight(FontWeight::SEMIBOLD).children(row_lean.action.map(|a| {
                                 div().text_color(crate::tokens::ink(crate::tokens::lean_color(a, cx), cx)).child(format!("{}{}", crate::ui::lean_label(a, false), if row_lean.news_driven { " · news" } else { "" }))
                             })))
-                            .child(div().w(crate::tokens::SPARK_W).child(crate::ui::sparkline(&row_lean.spark, false, cx)))
+                            .child(div().w(crate::tokens::SPARK_W).text_color(muted).map(|d| if row_lean.spark.len() < 2 { d.child("–") } else { d.child(crate::ui::sparkline(&row_lean.spark, false, cx)) }))
                             .child(signed(today))
                             .child(signed(l.return_3d))
                             .child(signed(l.return_1w))
@@ -776,13 +776,7 @@ fn what_to_do_key(india: bool, cx: &App) -> Div {
             )))
     };
     let (p, m) = study(None);
-    v_flex()
-        .mt_2()
-        .p_3()
-        .gap_1()
-        .rounded_md()
-        .bg(cx.theme().muted)
-        .text_sm()
+    crate::ui::card(cx).mt_2().gap_1().text_sm()
         .child(row(
             LeanAction::BuyNow,
             "Up over the past year and above its 200-day average, swings calm, no big fall this month.",

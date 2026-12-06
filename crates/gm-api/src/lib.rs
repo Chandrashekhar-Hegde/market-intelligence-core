@@ -5503,6 +5503,7 @@ mod tests {
             "inr_rate": 0.56, "names": { "7203.T": "Toyota Motor Corp", "9999.T": "Thin Co" },
             "failed": ["1111.T"],
             "items": [listing("7203.T", "consider"), listing("9999.T", "avoid")],
+            "sparks": { "7203.T": [2900.0, 2950.0, 3000.0] },
         }});
         std::fs::write(dir.join("markets.json"), boards.to_string()).unwrap();
         let app = build_app(ApiConfig {
@@ -5524,6 +5525,12 @@ mod tests {
         );
         assert_eq!(jp["items"][0]["symbol"], "7203.T");
         assert_eq!(jp["names"]["7203.T"], "Toyota Motor Corp");
+        // World boards carry sparklines too (0.22), from the bars they were screened on.
+        assert_eq!(
+            jp["leans"]["7203.T"]["spark"].as_array().unwrap().len(),
+            3,
+            "{jp}"
+        );
         assert!(
             jp["note"].as_str().unwrap().contains("1 not answered"),
             "{jp}"
@@ -5542,6 +5549,7 @@ mod tests {
         let (_, bse) = get_json(app.clone(), "/api/v1/universe?market=bse&view=all").await;
         assert_eq!(bse["suffix"], ".BO");
         assert_eq!(bse["items"][0]["symbol"], "RELIANCE");
+        let app_for_views = app.clone();
         let (_, nse) = get_json(app, "/api/v1/universe?view=all").await;
         assert_eq!(
             (nse["market"].as_str(), nse["suffix"].as_str()),
@@ -5551,6 +5559,15 @@ mod tests {
         // Each listed row has its sparkline (0.20); a lean needs a year of days, so none here.
         let row = &nse["leans"]["RELIANCE"];
         assert!(row["spark"].is_array() && row["action"].is_null(), "{row}");
+        // So do the 5-Star watch and the top movers (0.22): every view answers `leans`.
+        for view in ["five_star", "momentum"] {
+            let (_, v) = get_json(
+                app_for_views.clone(),
+                &format!("/api/v1/universe?view={view}"),
+            )
+            .await;
+            assert!(v["leans"].is_object(), "{view}: {v}");
+        }
     }
 
     #[tokio::test]

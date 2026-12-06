@@ -759,12 +759,9 @@ fn warning_banner(w: &api::Warned, study: &[StudyRow], cx: &App) -> gpui_kit::Di
         Risk::Manipulation => ("Manipulation risk today: don't chase this", t.danger),
         Risk::Unusual => ("Unusual activity today", t.warning),
     };
-    v_flex()
+    crate::ui::card(cx)
         .mt_3()
-        .p_3()
         .gap_1()
-        .rounded_md()
-        .border_1()
         .border_color(color)
         .child(div().font_weight(FontWeight::SEMIBOLD).text_color(color).child(title))
         .children(w.flags.iter().map(|f| {
@@ -831,14 +828,10 @@ impl InstrumentView {
         }
         let t = cx.theme();
         let got = self.company.as_ref().filter(|(s, _)| s == symbol);
-        let card = v_flex()
+        let card = crate::ui::card(cx)
             .mt_6()
-            .p_3()
             .gap_1()
             .min_h(crate::tokens::COMPANY_MIN_H)
-            .rounded_md()
-            .border_1()
-            .border_color(t.border)
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
@@ -906,14 +899,10 @@ impl InstrumentView {
             Some((_, Ok(v))) => setup_lines(v),
         };
         Some(
-            v_flex()
+            crate::ui::card(cx)
                 .mt_6()
-                .p_3()
                 .gap_1()
                 .min_h(crate::tokens::SETUP_MIN_H)
-                .rounded_md()
-                .border_1()
-                .border_color(t.border)
                 .child(
                     div()
                         .font_weight(FontWeight::BOLD)
