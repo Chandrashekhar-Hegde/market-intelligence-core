@@ -2483,9 +2483,18 @@ async fn desk_build(
     if let Some((_, _, before)) = &desk.built {
         let known: std::collections::HashSet<String> =
             before.iter().map(|s| dedupe_key(&s.title)).collect();
+        // Only stories published after the source's newest one last time: a search that
+        // re-ranks an hours-old story into its results is not a feed being slow.
+        let mut newest: std::collections::HashMap<&str, chrono::DateTime<chrono::Utc>> =
+            std::collections::HashMap::new();
+        for s in before {
+            let n = newest.entry(s.source.as_str()).or_insert(s.seen_at);
+            *n = (*n).max(s.seen_at);
+        }
         let new: Vec<(String, f64)> = stories
             .iter()
             .filter(|s| !known.contains(&dedupe_key(&s.title)))
+            .filter(|s| newest.get(s.source.as_str()).is_none_or(|n| s.seen_at > *n))
             .map(|s| {
                 (
                     s.source.clone(),

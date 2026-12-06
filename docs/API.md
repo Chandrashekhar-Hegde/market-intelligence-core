@@ -119,8 +119,9 @@ Fields:
 - `sources`: each feed and search with `ok`, `count`, `error` and `lag_minutes`.
   - A failing source keeps its last good stories (`kept: true`) instead of vanishing.
   - `lag_minutes` is the median, over the source's last 50 new stories, of the time from the
-    publisher's timestamp to this server first seeing the story. It is null until the source
-    has new stories.
+    publisher's timestamp to this server first seeing the story. A story counts only if it is
+    newer than the source's newest one at the previous build, because a search that re-ranks an
+    old story into its results isn't a slow feed. It is null until the source has new stories.
 - `stories`: `{title, url, publisher, source, seen_at, theme, impacts: [{asset, direction, reason}]}`.
   A story carried by several sources keeps its earliest time.
 - `leans`: one per asset, `{asset, label, symbol, score, lean, drivers}`.
