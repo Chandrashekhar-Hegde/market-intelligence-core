@@ -16,7 +16,7 @@ use gpui_kit::{
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
     PathBuilder, PinchEvent, Pixels, Render, ScrollEvent, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window, canvas, div,
-    point, prelude::FluentBuilder as _,
+    fill, point, prelude::FluentBuilder as _,
 };
 
 use crate::{api, fmt, tokens};
@@ -583,22 +583,23 @@ impl Render for CompareView {
         let hover_ix = self
             .hover
             .map(|f| ((f * (n - 1) as f32).round() as usize).min(n - 1));
+        // The day under the pointer, snapped to a trading day: each one's ₹100 and its change.
         let readout = hover_ix
             .and_then(|i| shown.get(i))
             .map(|p| {
                 format!(
                     "{}: {}",
-                    p.date,
+                    p.date.format("%-d %b %Y"),
                     cmp.symbols
                         .iter()
                         .zip(&p.values)
-                        .map(|(s, v)| format!("{s} {v:.0}"))
+                        .map(|(s, v)| format!("{} ₹{v:.0} ({})", self.name(&c, s), fmt::pct(v / 100.0 - 1.0)))
                         .collect::<Vec<_>>()
                         .join(" · ")
                 )
             })
             .unwrap_or_else(|| "Hover over the chart to read any day · Ctrl/⌘ + scroll or pinch to zoom · drag to move.".into());
-        let (bounds, hover, track) = (Rc::clone(&self.bounds), self.hover, cx.theme().border);
+        let (bounds, track) = (Rc::clone(&self.bounds), cx.theme().border);
         let lines = canvas(
             move |b, _, _| bounds.set(b),
             move |b, _, window, _| {
@@ -627,13 +628,28 @@ impl Render for CompareView {
                             window.paint_path(p, *color);
                         }
                     }
-                    if let Some(f) = hover {
-                        let x = b.origin.x + b.size.width * f;
+                    // Snapped to the nearest trading day, with a dot on each line.
+                    if let Some(i) = hover_ix {
+                        let x = at(i, hi).x;
                         let mut cursor = PathBuilder::stroke(tokens::LINE_THIN);
                         cursor.move_to(point(x, b.origin.y));
                         cursor.line_to(point(x, b.origin.y + b.size.height));
                         if let Ok(p) = cursor.build() {
                             window.paint_path(p, track);
+                        }
+                        let r = tokens::DOT / 2.0;
+                        for (s, color) in series.iter().zip(&colors) {
+                            let c = at(i, s[i]);
+                            window.paint_quad(
+                                fill(
+                                    Bounds::from_corners(
+                                        point(c.x - r, c.y - r),
+                                        point(c.x + r, c.y + r),
+                                    ),
+                                    *color,
+                                )
+                                .corner_radii(tokens::DOT),
+                            );
                         }
                     }
                 });
@@ -748,6 +764,11 @@ impl Render for CompareView {
             .w_full()
             .gap_4()
             .when(self.loading, |d| d.opacity(tokens::STALE_OPACITY))
+            // What is being compared, in one line (0.23).
+            .child(div().text_lg().font_weight(FontWeight::BOLD).child(format!(
+                "₹100 put in each on {}: which grew more, which fell less, and do they move together?",
+                cmp.first_date.format("%-d %b %Y")
+            )))
             .child(div().text_sm().text_color(muted).child(format!(
                 "Over the last {years:.0} year{} ({} trading days all of them traded).",
                 if years == 1.0 { "" } else { "s" },
@@ -762,9 +783,10 @@ impl Render for CompareView {
                 "Past growth is not a forecast. \"What to do\" is each one's own answer on the Instrument screen, today's news included.",
             ))
             .child(chart)
+            .children(self.together(&c, cx))
             .child(
                 Button::new("compare-maths")
-                    .label(if self.show_maths { "Hide the maths" } else { "Show all the maths" })
+                    .label(if self.show_maths { "Hide how this is worked out" } else { "How this is worked out" })
                     .outline()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_maths = !this.show_maths;
@@ -779,6 +801,43 @@ impl Render for CompareView {
 }
 
 impl CompareView {
+    /// "Do they still move together?": each pair's correlation over the trailing quarter, week
+    /// by week, so a pair that used to move together and stopped shows it (0.23).
+    fn together(&self, c: &api::Compared, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+        let muted = cx.theme().muted_foreground;
+        let pairs = &c.comparison.rolling_correlation;
+        if pairs.is_empty() {
+            return None;
+        }
+        Some(
+            v_flex()
+                .gap_1()
+                .child(div().font_weight(FontWeight::BOLD).child("Do they still move together?"))
+                .child(div().text_sm().text_color(muted).child(
+                    "How alike each pair's daily moves were over the past 3 months, week by week: near 1 they rise and fall together, near 0 they are unrelated. A pair that stops moving together protects you less when you hold both.",
+                ))
+                .children(pairs.iter().take(6).map(|p| {
+                    let rho: Vec<f64> = p.points.iter().map(|(_, r)| *r).collect();
+                    let (lo, hi) = rho
+                        .iter()
+                        .fold((f64::MAX, f64::MIN), |(l, h), r| (l.min(*r), h.max(*r)));
+                    let now = rho.last().copied().unwrap_or(0.0);
+                    h_flex()
+                        .gap_3()
+                        .items_center()
+                        .child(div().w(tokens::SPARK_W).children(
+                            (rho.len() >= 2).then(|| crate::ui::sparkline(&rho, false, cx)),
+                        ))
+                        .child(div().flex_1().min_w_0().text_sm().child(format!(
+                            "{} and {}: {} now ({now:.2}); between {lo:.2} and {hi:.2} over the period.",
+                            self.name(c, &p.a),
+                            self.name(c, &p.b),
+                            correlation_words(now)
+                        )))
+                })),
+        )
+    }
+
     /// One card per instrument: what to do today and why (news included), its month, and its
     /// record over the comparison.
     fn company_cards(&self, c: &api::Compared, cx: &mut Context<Self>) -> gpui_kit::Div {

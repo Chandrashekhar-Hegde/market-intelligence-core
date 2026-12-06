@@ -112,7 +112,7 @@ pub const COL_NUM: Pixels = px(90.);
 pub const COL_NUM_L: Pixels = px(110.);
 pub const COL_MONEY: Pixels = px(130.);
 pub const COL_LABEL: Pixels = px(160.);
-/// The "What to do" column: wide enough for "Buy now · hold 1 month".
+/// The "What to do" column: wide enough for "Don't buy now · news".
 pub const COL_ACTION: Pixels = px(210.);
 pub const COL_NAME: Pixels = px(200.);
 pub const COL_WIDE: Pixels = px(300.);

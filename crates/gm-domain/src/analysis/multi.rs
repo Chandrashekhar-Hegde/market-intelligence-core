@@ -493,17 +493,19 @@ fn rolling(dates: &[NaiveDate], x: &[f64], y: &[f64]) -> Vec<(NaiveDate, f64)> {
         .collect()
 }
 
+/// The comparison in plain words (principle 8, #243): no statistic names; the figures behind
+/// each sentence are in the tables under "How this is worked out".
 fn findings(c: &Comparison) -> Vec<String> {
     let mut out = Vec::new();
     let pc1 = c.pca.explained.first().copied().unwrap_or(0.0);
     out.push(format!(
-        "{} trading days in common ({} → {}). One shared factor explains {:.0}% of the daily variance of these {} instruments{}.",
+        "{} trading days in common ({} to {}). The market as a whole accounts for {:.0}% of how these {} move day to day{}.",
         c.n_common_days,
         c.first_date,
         c.last_date,
         pc1 * 100.0,
         c.symbols.len(),
-        if pc1 > 0.6 { ": they mostly move together, so holding them together diversifies little" } else { "" }
+        if pc1 > 0.6 { ": they mostly rise and fall together, so holding them all spreads your risk only a little" } else { "" }
     ));
     if let Some(p) = c
         .pairs
@@ -511,8 +513,8 @@ fn findings(c: &Comparison) -> Vec<String> {
         .max_by(|a, b| a.correlation_weekly.total_cmp(&b.correlation_weekly))
     {
         out.push(format!(
-            "Most correlated: {} and {} (weekly {:.2}, daily {:.2}).",
-            p.a, p.b, p.correlation_weekly, p.correlation_daily
+            "Move most alike, week by week: {} and {}.",
+            p.a, p.b
         ));
     }
     if let Some(p) = c
@@ -522,64 +524,71 @@ fn findings(c: &Comparison) -> Vec<String> {
         && c.pairs.len() > 1
     {
         out.push(format!(
-            "Least correlated: {} and {} (weekly {:.2}): the better diversifier of the set.",
-            p.a, p.b, p.correlation_weekly
+            "Move least alike: {} and {}, the better pair to hold together.",
+            p.a, p.b
         ));
     }
     let gap = c
         .pairs
         .iter()
         .filter(|p| p.correlation_weekly - p.correlation_daily > 0.15)
-        .map(|p| format!("{}/{}", p.a, p.b))
+        .map(|p| format!("{} and {}", p.a, p.b))
         .collect::<Vec<_>>();
     if !gap.is_empty() {
         out.push(format!(
-            "Weekly correlation is well above daily for {}: these trade in different time zones, so trust the weekly figure.",
-            gap.join(", ")
+            "{} trade in different time zones, so their days don't line up: compare them week by week.",
+            gap.join("; ")
         ));
     }
-    let coint = c
+    let tied = c
         .pairs
         .iter()
         .filter(|p| p.cointegration.cointegrated_5pct)
         .collect::<Vec<_>>();
-    out.push(if coint.is_empty() {
-        "No pair is cointegrated at 5%: none shows a stable long-run price relationship to trade around.".into()
+    out.push(if tied.is_empty() {
+        "No two of these have kept a steady gap between their prices over the years, so none is a pair to trade against the other.".into()
     } else {
-        coint
-            .iter()
+        tied.iter()
             .map(|p| {
                 let ci = &p.cointegration;
+                let z = ci.spread_z_now;
                 format!(
-                    "{} and {} are cointegrated (EG {:.2} < {:.2}){}; the spread is {:.1} SD from its mean today.",
+                    "{} and {} have kept a steady gap between their prices{}; today the gap is {}.",
                     ci.dependent,
                     ci.regressor,
-                    ci.statistic,
-                    ci.critical_values[1],
-                    ci.half_life_days.map_or(String::new(), |h| format!(", spread half-life {h:.0} days")),
-                    ci.spread_z_now
+                    ci.half_life_days.map_or(String::new(), |h| format!(
+                        " (a stretched gap has closed by half in about {h:.0} trading days)"
+                    )),
+                    if z.abs() < 1.0 {
+                        "about usual".to_string()
+                    } else {
+                        format!(
+                            "{} than usual ({:.1} times its usual swing)",
+                            if z > 0.0 { "wider" } else { "narrower" },
+                            z.abs()
+                        )
+                    }
                 )
             })
             .collect::<Vec<_>>()
             .join(" ")
     });
-    // Multiple testing: each pair is a separate 5% test, so some hits are expected by chance.
+    // Many pairs checked: some look tied by chance alone.
     let tested = c.pairs.len();
-    if !coint.is_empty() && tested >= 3 {
+    if !tied.is_empty() && tested >= 3 {
         out.push(format!(
-            "{tested} pairs were tested, so about {:.1} would look cointegrated at 5% by chance alone. Trust a hit only if there's an economic reason the two should move together (same business, index and its member, dual listing).",
+            "{tested} pairs were checked, so about {:.1} would look tied by chance alone. Trust it only if there is a business reason the two should move together (same business, an index and its member, the same company listed twice).",
             tested as f64 * 0.05
         ));
     }
-    let best = c
+    if let Some(b) = c
         .performance
         .iter()
-        .max_by(|a, b| a.sharpe.total_cmp(&b.sharpe));
-    if let Some(b) = best {
+        .max_by(|a, b| a.sharpe.total_cmp(&b.sharpe))
+    {
         out.push(format!(
-            "Best risk-adjusted performer over the period: {} (Sharpe {:.2}, {:.1}% a year, worst drawdown {:.1}%). Past performance, not a forecast.",
+            "Most return for its ups and downs: {} ({:.1}% a year, worst fall {:.1}%). Past results, not a forecast.",
             b.symbol,
-            b.sharpe,
             b.annual_return * 100.0,
             b.max_drawdown * 100.0
         ));
@@ -762,13 +771,36 @@ mod tests {
             !xw.cointegration.cointegrated_5pct,
             "independent walks are not cointegrated"
         );
-        assert!(r.findings.iter().any(|f| f.contains("cointegrated")));
+        assert!(r.findings.iter().any(|f| f.contains("kept a steady gap")));
         // Three pairs were tested and one hit: the chance-hit caveat is stated.
         assert!(
-            r.findings.iter().any(|f| f.contains("3 pairs were tested")),
+            r.findings
+                .iter()
+                .any(|f| f.contains("3 pairs were checked")),
             "{:?}",
             r.findings
         );
+    }
+
+    /// The findings reach the screen as sentences: no statistic names (#243).
+    #[test]
+    fn findings_are_plain_words() {
+        let r = compare(&fixtures()).unwrap();
+        let banned = [
+            "Sharpe",
+            "SD",
+            "EG ",
+            "variance",
+            "cointegrat",
+            "correlat",
+            "factor",
+            "half-life",
+        ];
+        for f in &r.findings {
+            for w in banned {
+                assert!(!f.contains(w), "{w:?} in {f:?}");
+            }
+        }
     }
 
     #[test]

@@ -358,7 +358,8 @@ The response has three parts:
   - `pairs`, each with correlation and Engle–Granger cointegration (hedge ratio, half-life, spread
     z-score);
   - `rolling_correlation`, `performance`, `rebased` (normalised to 100, sampled to at most about
-    400 points) and `findings`.
+    400 points) and `findings`. Since 0.23 (#243) `findings` are plain sentences with no statistic
+    names; the statistics are in the other fields.
 - `instruments`: provenance and currency for each symbol.
 - `notes`: currency and time-zone caveats.
 
