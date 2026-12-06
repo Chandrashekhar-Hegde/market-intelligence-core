@@ -464,6 +464,48 @@ pub async fn today() -> Result<Vec<TodayItem>, String> {
 pub struct Impact {
     pub asset: String,
     pub direction: i32,
+    /// Why the headline moves it, in a sentence.
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// A company a headline names, read for that company (0.23).
+#[derive(Clone, Deserialize)]
+pub struct Named {
+    pub symbol: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// +1 good for the company, −1 bad, 0 unclear.
+    #[serde(default)]
+    pub direction: Option<i32>,
+    /// 1 low, 2 medium, 3 high.
+    #[serde(default)]
+    pub materiality: Option<u8>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// The company's lean today, with its exit.
+    #[serde(default)]
+    pub lean: Option<NamedLean>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct NamedLean {
+    pub action: Option<gm_domain::analysis::lean::Action>,
+    #[serde(default)]
+    pub exit: Option<Exit>,
+}
+
+/// One news source's health: how many stories it gave and how late they reach us.
+#[derive(Clone, Deserialize)]
+pub struct DeskSource {
+    pub name: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub count: usize,
+    #[serde(default)]
+    pub lag_minutes: Option<f64>,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -479,12 +521,23 @@ pub struct Story {
     pub theme: String,
     #[serde(default)]
     pub impacts: Vec<Impact>,
+    #[serde(default)]
+    pub companies: Vec<Named>,
+    /// "high", "medium" or "low".
+    #[serde(default)]
+    pub importance: String,
 }
 
 #[derive(Clone, Deserialize)]
 pub struct Lean {
+    /// The key a story's impacts use ("nifty", "crude").
+    #[serde(default)]
+    pub asset: String,
     pub label: String,
     pub lean: i32,
+    /// The stories behind it (indexes into `stories`), strongest first.
+    #[serde(default)]
+    pub drivers: Vec<usize>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -495,6 +548,8 @@ pub struct Desk {
     pub reader: String,
     pub stories: Vec<Story>,
     pub leans: Vec<Lean>,
+    #[serde(default)]
+    pub sources: Vec<DeskSource>,
 }
 
 pub async fn desk() -> Result<Desk, String> {

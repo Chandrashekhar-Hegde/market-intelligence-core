@@ -39,10 +39,13 @@ pub enum Screen {
     News,
     Guide,
     Settings,
+    /// The right dock's short list of live headlines; not in the sidebar (its button is in the
+    /// title bar and Settings).
+    Headlines,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 10] = [
+    pub const ALL: [Screen; 11] = [
         Screen::Today,
         Screen::Markets,
         Screen::Instrument,
@@ -53,6 +56,7 @@ impl Screen {
         Screen::News,
         Screen::Guide,
         Screen::Settings,
+        Screen::Headlines,
     ];
 
     /// The panel's name in saved layouts: never rename one.
@@ -68,6 +72,7 @@ impl Screen {
             Screen::News => "news",
             Screen::Guide => "guide",
             Screen::Settings => "settings",
+            Screen::Headlines => "headlines",
         }
     }
 
@@ -80,9 +85,10 @@ impl Screen {
             Screen::Plan => "Plan",
             Screen::Mix => "Your mix",
             Screen::Compare => "Compare",
-            Screen::News => "News desk",
+            Screen::News => "News",
             Screen::Guide => "How it works",
             Screen::Settings => "Settings",
+            Screen::Headlines => "Live headlines",
         }
     }
 
@@ -96,7 +102,7 @@ impl Screen {
             Screen::Plan => IconName::Calendar.into(),
             Screen::Mix => IconName::ChartPie.into(),
             Screen::Compare => IconName::Network.into(),
-            Screen::News => IconName::Inbox.into(),
+            Screen::News | Screen::Headlines => IconName::Inbox.into(),
             Screen::Guide => IconName::BookOpen.into(),
             Screen::Settings => IconName::Settings.into(),
         }
@@ -234,6 +240,14 @@ impl Shell {
         let plan = cx.new(|cx| plan::PlanView::new(window, cx));
         let mix = cx.new(|cx| mix::MixView::new(window, cx));
         let news = cx.new(news::NewsView::new);
+        let headlines = cx.new(news::NewsView::compact);
+        // A company named in a headline opens like any other.
+        for v in [&news, &headlines] {
+            cx.subscribe_in(v, window, |this, _, open: &today::Open, window, cx| {
+                this.show_instrument(open.0.clone(), window, cx)
+            })
+            .detach();
+        }
         let compare = cx.new(|cx| crate::compare::CompareView::new(window, cx));
         let guide = cx.new(|_| crate::guide::GuideView);
         let shell = cx.weak_entity();
@@ -270,7 +284,7 @@ impl Shell {
         )
         .detach();
 
-        let views: [AnyView; 10] = [
+        let views: [AnyView; 11] = [
             today.into(),
             markets.into(),
             instrument.clone().into(),
@@ -281,6 +295,7 @@ impl Shell {
             news.into(),
             guide.into(),
             prefs.into(),
+            headlines.into(),
         ];
         let panels: Vec<Entity<ScreenPanel>> = Screen::ALL
             .into_iter()
@@ -393,7 +408,7 @@ impl Shell {
             DockLayout::tabs().panel_view(panel_handle(self.panel(Screen::Today).clone()), cx);
         self.recent = vec![Screen::Today];
         let right =
-            DockLayout::tabs().panel_view(panel_handle(self.panel(Screen::News).clone()), cx);
+            DockLayout::tabs().panel_view(panel_handle(self.panel(Screen::Headlines).clone()), cx);
         self.area.update(cx, |a, cx| {
             a.set_center(center, window, cx);
             a.set_dock(DockPlacement::Right, right, window, cx);
@@ -510,8 +525,8 @@ impl Shell {
             }
         });
         if !self.area.read(cx).has_dock(DockPlacement::Right) {
-            // The news desk was dragged out of its dock: open it wherever it is now.
-            self.open(Screen::News, window, cx);
+            // The headlines were dragged out of their dock: open them wherever they are now.
+            self.open(Screen::Headlines, window, cx);
         }
     }
 
@@ -660,7 +675,11 @@ impl Shell {
                 .active(self.current == s)
                 .on_click(cx.listener(move |this, _, window, cx| this.open(s, window, cx)))
         };
-        let screens: Vec<_> = Screen::ALL.iter().map(|s| item(*s, cx)).collect();
+        let screens: Vec<_> = Screen::ALL
+            .iter()
+            .filter(|s| **s != Screen::Headlines)
+            .map(|s| item(*s, cx))
+            .collect();
         Sidebar::new("sidebar")
             .collapsed(collapsed)
             .child(SidebarMenu::new().children(screens))
@@ -805,7 +824,7 @@ impl Render for SettingsView {
                     .title("Panels")
                     .item(
                         SettingItem::new(
-                            "News desk on the right",
+                            "Live headlines on the right",
                             SettingField::switch(
                                 move |cx| {
                                     shell
@@ -1025,8 +1044,12 @@ mod tests {
         cx.update_window(window, |_, window, cx| {
             shell.update(cx, |s, cx| {
                 s.open(Screen::Explore, window, cx);
-                s.open(Screen::News, window, cx);
-                assert_eq!(s.current, Screen::Explore, "the news desk is a side dock");
+                s.open(Screen::Headlines, window, cx);
+                assert_eq!(
+                    s.current,
+                    Screen::Explore,
+                    "the live headlines are a side dock"
+                );
                 s.show_instrument("TCS.NS".into(), window, cx);
                 assert_eq!(s.current, Screen::Instrument);
                 assert_eq!(s.previous, Screen::Explore);
@@ -1092,6 +1115,20 @@ mod tests {
                 // A closed screen comes back from the sidebar.
                 s.open(Screen::Today, window, cx);
                 assert_eq!(s.current, Screen::Today);
+                // The sidebar's News is a screen in the middle, beside the right dock's
+                // headlines, so the click always shows something (0.23).
+                s.open(Screen::News, window, cx);
+                assert_eq!(s.current, Screen::News);
+                let a = s.area.read(cx);
+                let id = |sc: Screen| PanelId::from(s.panel(sc).entity_id());
+                assert!(
+                    a.layout(DockPlacement::Center)
+                        .is_some_and(|t| t.contains_panel(id(Screen::News)))
+                );
+                assert!(
+                    a.layout(DockPlacement::Right)
+                        .is_some_and(|t| t.contains_panel(id(Screen::Headlines)))
+                );
             });
             window.render_frame(cx);
         })
