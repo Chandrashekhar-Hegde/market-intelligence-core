@@ -30,7 +30,22 @@
     import init, { run } from "./gm_desktop.js";
     const loading = document.getElementById("loading");
     try {
-      await init();
+      // Fetched here so the screen can say how far along it is (#242): about 30 MB unpacked,
+      // sent compressed. The bytes counted are unpacked, so the share is of the unpacked size.
+      const wasm = await fetch("./gm_desktop_bg.wasm");
+      if (!wasm.ok) throw new Error(`failed to fetch Wasm: ${wasm.status} fetching '${wasm.url}'`);
+      const reader = wasm.body.getReader();
+      const parts = [];
+      let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        got += value.length;
+        loading.textContent = `Loading Market Intelligence… ${(got / 1e6).toFixed(0)} of about 30 MB`;
+      }
+      loading.textContent = "Starting…";
+      await init({ module_or_path: new Response(new Blob(parts), { headers: { "Content-Type": "application/wasm" } }) });
       // Icons are fetched from <this folder>/assets, wherever the app is served.
       run(new URL(".", location.href).href.replace(/\/$/, ""));
       loading.remove();

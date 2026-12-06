@@ -133,6 +133,38 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// The browser console, without the icon loader's retry note: it returns an error on every
+/// frame until an icon arrives, which printed about 120 "Wasm assets loading" errors a start
+/// (#242). Real errors still show.
+#[cfg(target_family = "wasm")]
+struct QuietLogger;
+
+#[cfg(target_family = "wasm")]
+impl log::Log for QuietLogger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Info
+    }
+
+    fn log(&self, record: &log::Record) {
+        let text = record.args().to_string();
+        if !self.enabled(record.metadata()) || text.contains("Wasm assets loading") {
+            return;
+        }
+        let line = wasm_bindgen::JsValue::from_str(&format!(
+            "[{}] {}: {text}",
+            record.level(),
+            record.target()
+        ));
+        match record.level() {
+            log::Level::Error => web_sys::console::error_1(&line),
+            log::Level::Warn => web_sys::console::warn_1(&line),
+            _ => web_sys::console::info_1(&line),
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 /// The web app: the same window painted on a canvas, HTTP over the browser's fetch (same
 /// origin, so the sign-in cookie goes with it). Fonts are bundled: a browser has none to lend.
 /// `base` is the full address the page was served from (e.g. "https://host/app"), for icons:
@@ -145,6 +177,9 @@ pub fn run(base: String) -> Result<(), wasm_bindgen::JsValue> {
     use std::rc::Rc;
     use std::sync::Arc;
     console_error_panic_hook::set_once();
+    // Installed first, so GPUI's own console logger (set later, first one wins) stays out.
+    log::set_logger(&QuietLogger).ok();
+    log::set_max_level(log::LevelFilter::Info);
     gpui_kit::platform::web_init();
     let platform = Rc::new(WebPlatform::new_with_backend_and_font_fallback(
         false,

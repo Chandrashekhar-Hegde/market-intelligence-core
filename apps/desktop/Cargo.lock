@@ -2212,6 +2212,7 @@ dependencies = [
  "gm-domain",
  "gpui-kit",
  "image",
+ "log",
  "serde",
  "serde_json",
  "ureq",
