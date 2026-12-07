@@ -240,6 +240,16 @@ round trip is buy plus sell; GST is 18% on brokerage, exchange and SEBI fees.
 | `STOP_MAX` | 50% | Convention | The widest stop tried: half the price; wider is no stop |
 | `STOP_STEPS` | 8 | Numerical | Halvings of the 0.3–50% range: the stop to 0.2 points, each step on all 10,000 futures |
 
+## Day trade (`day_trade.rs`, 0.24)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `GAP` | 2% | Estimated | `bin/day_trade`: of the opening-gap sizes tried (1%, 2%), the buy kept a profit at 09:20 on Yahoo's 5-minute bars only from 2% (METHODOLOGY, "Day trades") |
+| `STOP` | 1% | Estimated | `bin/day_trade`: of no stop, 1% and 2%, the 1% stop had the highest t at 09:20 (0.9 against 0.5 and 0.8) |
+| `OPEN_MINUTE` | 09:15 | Market fact | NSE's continuous session opens at 09:15 IST |
+| `ENTRY_MINUTE` | 09:20 | Estimated | The earliest entry tested at a price you could get (5-minute bars); the official open is the skewed pre-open auction price |
+| `EXIT_MINUTE` | 15:20 | Market fact | Brokers square off intraday (MIS) positions from about 15:20 IST |
+| `UNIVERSE` | 150 | Display | The most traded NSE shares scanned at 09:21: one Yahoo request each, paced 4 at a time |
+
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

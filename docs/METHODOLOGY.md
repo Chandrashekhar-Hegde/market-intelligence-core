@@ -445,6 +445,54 @@ The app's standing advice to a holder is "hold less when it moves more than usua
     each trading day's 1-minute bars for the NIFTY 50 and NIFTY (`intraday/<date>.jsonl` on the
     volume) to test the gap-down pattern on enough days.
 
+## Day trades (0.24: `bin/day_trade`, `analysis/day_trade.rs`, `/api/v1/daytrade`)
+
+**The study.**
+- **Data:** NSE's daily files, 2015 to 2 Dec 2026: every listing that traded ₹10 crore or more on
+  a typical day of the previous 20, at ₹50 or more, with no ETFs.
+- **Rules:** thirteen, each known at 09:15 (gaps, yesterday's move and range, NIFTY's gap).
+- **The trade:** in at the open, out at the close. A stop (none, 1%, 2%) is hit when the day's
+  low (or high, for a short) reaches it. Costs are `EQUITY_INTRADAY` (0.126%).
+- **The pass bar:** t ≥ 3 with days clustered, and a positive average in 2015–20, 2021–26 and
+  2025–26.
+- **Results at NSE's official open:**
+  - buying shares that opened 2% or more lower: +0.5% to +0.8% a trade (t 4.7–9.4);
+  - shorting shares that opened 1–2% higher: +0.2% to +0.4%;
+  - every other rule lost. Buying at the open every day lost 0.28% (t −13).
+
+**At a price you could get.** The official open is the pre-open auction price. The same rules
+were run on Yahoo's bars for the 300 most traded shares (`day_trade intraday [1h]`), keeping only
+days whose last bar is within 1% of the official close (Yahoo adjusts past bars for splits):
+
+| Opened 2% or more lower, buy | Trades | Average | t, by day |
+|---|---|---|---|
+| Official open (2 years, hourly bars) | 2,795 | +0.96% | −0.2 |
+| 09:15 first trade (2 years) | 2,795 | +0.67% | −1.5 |
+| 10:15 (2 years) | 2,795 | +0.14% | −5.0 |
+| 09:20, 1% stop (55 sessions, 5-minute bars) | 270 | +0.17% | 0.9 |
+
+- **Market-wide gap-downs.** The pooled average is positive, but the day-clustered t isn't: the
+  buy wins on days when many shares gap down together, and a share falling alone on its own news
+  keeps falling.
+- **Shorts.** Shorting gap-ups lost at every gettable entry (e.g. −0.21% at the first trade).
+- **The skew of the open.** Over the same 57 sessions, buying every share at the official open
+  lost 0.33% a day, against 0.14% at the first trade: the open is about 0.2% skewed for shares
+  too, not only for ETFs.
+- **Conclusion:** no day trade is proven. The gap-down buy at 09:20 with a 1% stop is the
+  best-supported one. It is offered as a lean, recorded and scored.
+
+**What the app does.**
+- **The scan.** At 09:21 IST the 150 most traded NSE shares that pass the safety checks are read
+  on Yahoo's 1-minute bars. Yesterday's close is Yahoo's previous close, which allows for a split
+  or bonus that day.
+- **A pick** is a share whose first trade is 2% or more below that close. It is bought at 09:20's
+  price (the 09:19 minute's close), with a stop 1% under, and sold at the 15:19 minute's close.
+  It is sized so the stop loses `sizing::RISK_NORMAL` of ₹10 lakh.
+- **During the day** each pick is followed on the same bars. It is stopped the first minute a low
+  reaches the stop.
+- **After 15:31** each pick's final result is appended to `day_trades.jsonl`. The card quotes that
+  record beside the study's.
+
 ## Today's close range (`analysis/close_range.rs`, `/quote` → `close_range`)
 
 - **Formula:** price × exp(± b(t) · σ<sub>oc</sub> · √V(t)).

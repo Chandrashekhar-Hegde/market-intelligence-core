@@ -98,6 +98,7 @@ impl Default for ApiConfig {
 
 mod boards;
 mod brief;
+mod day_trade;
 mod exchange;
 mod explain;
 mod funds;
@@ -151,6 +152,8 @@ struct AppState {
     funds: funds::Shared,
     /// The data volume (GM_DATA_DIR): snapshots of the Today list and the brief live here.
     data_dir: Option<PathBuf>,
+    /// Today's day-trade picks (`day_trade`, 0.24).
+    day_trades: day_trade::Shared,
     access_token: Option<Arc<str>>,
 }
 
@@ -410,6 +413,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         warnings: Arc::default(),
         funds: Arc::default(),
         data_dir: config.data_dir.clone(),
+        day_trades: Arc::default(),
         registry: Arc::new(RuleRegistry::builtin()),
         store,
         payment_provider: Arc::new(MockPaymentProvider::test_mode(
@@ -491,6 +495,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         exchange::spawn(state.clone());
         boards::spawn(state.clone());
         funds::spawn(state.clone());
+        day_trade::spawn(state.clone());
     }
     if let Some(rec) = state.recorder.clone() {
         let state = state.clone();
@@ -623,6 +628,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/warnings", get(exchange::warnings))
         .route("/api/v1/funds", get(funds::funds))
         .route("/api/v1/plan", get(plan::plan_route))
+        .route("/api/v1/daytrade", get(day_trade::route))
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))
@@ -4068,6 +4074,12 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/daytrade": {
+                "get": {
+                    "summary": "Day trade today (0.24): shares that opened 2% or more lower, bought at 09:20 with a 1% stop and sold by 15:20; their live results, the study behind the rule and the record kept since",
+                    "responses": { "200": { "description": "status, picks (order and progress), rule, study.at_0920, record" } }
+                }
+            },
             "/api/v1/plan": {
                 "get": {
                     "summary": "Time-bound planner: how to hold an amount for a number of days within a loss limit, simulated with real costs",
@@ -6192,6 +6204,74 @@ mod tests {
     }
 
     /// After a restart the last brief is served from the data volume at once, without a rescan.
+    /// The day trade's route (0.24) says its rule and the study behind it, and before a scan
+    /// (or with no record kept) has no picks.
+    #[tokio::test]
+    async fn the_day_trade_route_says_its_rule_and_its_record() {
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, body) = get_json(app, "/api/v1/daytrade").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "before");
+        assert_eq!(body["picks"], serde_json::json!([]));
+        assert_eq!(body["rule"]["gap"], 0.02);
+        assert_eq!(body["rule"]["entry"], "09:20");
+        // The study's own result at 09:20 with the 1% stop: the numbers the card quotes.
+        let s = &body["study"]["at_0920"];
+        assert_eq!(s["stop"], 0.01, "{body}");
+        assert!(
+            s["trades"].as_u64().unwrap() > 100 && s["t"].as_f64().unwrap() < 2.0,
+            "{s}"
+        );
+        assert_eq!(body["record"]["picks"], 0);
+        // With a kept record: the last session's picks and the counts.
+        let dir = std::env::temp_dir().join(format!("gm-daytrade-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = |date: &str, sym: &str, result: f64| {
+            serde_json::json!({
+                "date": date, "symbol": sym, "name": sym,
+                "order": {"prev_close": 100.0, "first_trade": 97.5, "gap": -0.025, "entry": 98.0,
+                          "stop": 97.02, "shares": 10, "amount": 980.0, "loss_at_stop": 11.0},
+                "progress": {"price": 99.0, "low_since": 97.5, "result": result, "state": "closed"},
+            })
+            .to_string()
+        };
+        std::fs::write(
+            dir.join("day_trades.jsonl"),
+            [
+                line("2026-12-07", "AAA", 0.01),
+                line("2026-12-08", "BBB", -0.011),
+                line("2026-12-08", "CCC", 0.004),
+            ]
+            .join("\n")
+                + "\n",
+        )
+        .unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (_, body) = get_json(app, "/api/v1/daytrade").await;
+        assert_eq!(body["record"]["picks"], 3);
+        assert_eq!(body["record"]["since"], "2026-12-07");
+        let picks: Vec<&str> = body["picks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["symbol"].as_str().unwrap())
+            .collect();
+        assert_eq!(picks, ["BBB", "CCC"], "{body}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn the_planner_parks_short_money_and_buys_whole_units() {
         let dir = std::env::temp_dir().join(format!("gm-plan-{}", std::process::id()));

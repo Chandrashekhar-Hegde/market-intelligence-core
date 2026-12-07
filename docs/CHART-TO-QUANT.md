@@ -328,6 +328,28 @@ with numbers.
    record over its last sessions, after the 0.126% costs. Its "chance it made money" is a count
    of past days, not a forecast, and no intraday rule has passed a test, so there is no call.
 
+## 14. "Tell me what to day-trade today": the opening gap
+
+1. **Original idea.** The owner's, 7 Dec 2026: "Intraday trading is not at all there. How do
+   you actually suggest?"
+2. **What we did.** We tested 13 rules known at 09:15 on ten years of NSE files (`bin/day_trade`).
+   The two that passed at the official open were checked on Yahoo's 5-minute and hourly bars.
+   The one that survived is offered each session: buy a share that opened 2% or more lower at
+   09:20, stop 1% under, sell by 15:20 (`analysis/day_trade.rs`).
+3. **The maths.** For each pick the result is exit / entry − 1 − 0.126%, where the exit is the
+   stop if a later minute's low reaches it, else the 15:19 close. The study clusters by day: t is
+   the mean of daily average results over its standard error.
+4. **Who.**
+   - Stocks that open lower recover by the close: Lou, Polk & Skouras (2019) on the split of
+     returns between night and day.
+   - The app's own 28 Nov study found the same pattern on the NIFTY 50 (t −15.6 for the gap),
+     faded since 2022.
+5. **References.** Lou, Polk & Skouras 2019 is quoted in METHODOLOGY; it goes into
+   REFERENCES.md once its DOI is checked.
+6. **Result on NSE.** At a price you could get: +0.17% a trade at 09:20 with the stop over 55
+   sessions, t 0.9. Not a proven edge: a lean, labelled so, and every pick is scored after the
+   close.
+
 ---
 
 ## Not covered yet

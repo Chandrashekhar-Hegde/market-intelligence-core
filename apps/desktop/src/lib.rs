@@ -4,6 +4,7 @@
 pub mod api;
 mod chart;
 mod compare;
+mod day_trade;
 mod decision;
 mod explore;
 mod fmt;

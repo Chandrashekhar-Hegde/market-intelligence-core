@@ -78,6 +78,8 @@ pub struct PlanView {
     picks: Entity<InputState>,
     /// "Adjust": the pick's shares with your %, re-run as your picks at your weights (0.23).
     adjust: Entity<InputState>,
+    /// Today's day trades, shown on the Intraday tab (0.24).
+    day: Entity<crate::day_trade::DayTradeView>,
     /// The pools chosen; None until the user picks (the server's default).
     pools: Option<Vec<&'static str>>,
     days: usize,
@@ -126,6 +128,7 @@ impl PlanView {
             goal,
             picks,
             adjust,
+            day: cx.new(crate::day_trade::DayTradeView::new),
             pools: None,
             days,
             result: None,
@@ -590,6 +593,8 @@ impl Render for PlanView {
             .w_full()
             .child(header)
             .child(periods)
+            // A day trade starts with today's picks; the plan below tests the past.
+            .when(self.days == 0, |d| d.child(self.day.clone()))
             .child(pools)
             .child(controls)
             .child(adjust)

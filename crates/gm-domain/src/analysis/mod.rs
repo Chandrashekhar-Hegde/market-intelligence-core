@@ -5,6 +5,7 @@
 pub mod aftershock;
 pub mod close_range;
 pub mod company;
+pub mod day_trade;
 pub mod diffusion;
 pub mod distribution;
 pub mod exposure;

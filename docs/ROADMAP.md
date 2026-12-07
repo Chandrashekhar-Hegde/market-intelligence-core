@@ -77,6 +77,9 @@ Item states (GitHub labels):
 | 22b | — | 0.22 bug hunt ([plan](plans/phase-0.22.md)): routing, charts everywhere, Compare, Your mix, Plan with today's leans, a live brief, news without the wait | done (#292–#298) | — |
 | 22c | — | Next: a news tie counts only when the share moves *with* the asset (today a −1.2× bank beta turns IT shares to Buy now on bad bank news: sector rotation, not a channel); check flip counts on production after | `agent-ready` | — |
 | 22d | — | 0.23 housekeeping and the owner's 15 points ([plan](plans/phase-0.23.md)): every open bug and P1, News as a screen, Explore and Compare in plain words, Holdings with a hedge, chart tools, a Plan you can steer (intraday, pools, weights, a fan) | done (#301–#311, #312) | — |
+| 22e | [#313](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/313) | 0.24 day trade today: live picks with orders and a scored record ([plan](plans/phase-0.24.md)) | this PR | — |
+| 22f | [#314](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/314) | 0.24 Sell now: live alert when a price breaks its stop | `agent-ready` | — |
+| 22g | [#315](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/315) | 0.24 chart tools: 5–200 averages, Bollinger, VWAP, RSI, MACD, levels, consolidation | `agent-ready` | — |
 | 23 | [#238](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/238) | 0.17 delayed feeds (BSE, CME) labelled as delayed, not live | done (#260, #302) | — |
 | 24 | [#239](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/239) | 0.17 production speed in market hours (smoke test fails on warm analyze) | #304 shipped; open until a passing smoke in NSE hours | — |
 | 25 | [#240](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/240) | 0.17 Gemini news reader: keep partial replies, smaller batches on timeout, health records success | done (#301) | — |
