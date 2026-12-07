@@ -270,6 +270,19 @@ It also returns:
 - `pools`: the pools used.
 - `intraday`.
 
+`GET /api/v1/daytrade` (0.24) is "Day trade today". It returns:
+- `status`: `open`, `closed`, `before` (no scan yet today; the last kept session is shown) or
+  `no_session` (NSE closed).
+- `date`, `scanned` (shares read at 09:21) and `picks[]`. Each pick has `symbol`, `name`,
+  `order` and `progress`:
+  - `order`: `prev_close`, `first_trade`, `gap`, `entry` (09:20), `stop`, `shares`, `amount`,
+    `loss_at_stop`;
+  - `progress`: `price`, `low_since`, `result` (after costs, as a share of the buy) and
+    `state` (`open`, `stopped` or `closed`).
+- `rule`: `gap`, `stop`, `universe`, `entry`, `exit`, `capital`, `risk`, `cost`.
+- `study.at_0920`: the rule at 09:20 on Yahoo's 5-minute bars (trades, days, win, mean, t).
+- `record`: `since`, `picks`, `won`, `mean`, read from `day_trades.jsonl` on the volume.
+
 `GET /api/v1/brief` is the live brief (0.22; it replaced 0.11's morning brief). The server
 rebuilds it every 2 minutes, around the clock, starting once the Today list is warm, so nobody
 waits for it. Fields:

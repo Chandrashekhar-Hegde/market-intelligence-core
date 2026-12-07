@@ -1,4 +1,5 @@
 //! Today: every instrument in the list with one action and one line.
+use gpui_kit::AppContext as _;
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::{
     Context, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -22,6 +23,8 @@ pub struct TodayView {
     _reload: Option<Task<()>>,
     _brief_reload: Option<Task<()>>,
     _poll: Task<()>,
+    /// "Day trade today" (0.24).
+    day: gpui_kit::Entity<crate::day_trade::DayTradeView>,
 }
 
 /// The rows' prices are refreshed from the live stream this often (as on Explore).
@@ -53,6 +56,7 @@ impl TodayView {
             _tasks: [task, brief],
             _reload: None,
             _brief_reload: None,
+            day: cx.new(crate::day_trade::DayTradeView::new),
             _poll: cx.spawn(async move |this, cx| {
                 let mut polls = 0usize;
                 loop {
@@ -420,7 +424,11 @@ impl Render for TodayView {
             "Don't buy now: going down",
             "Too little history for a lean",
         ];
-        let mut list = v_flex().child(header).child(self.brief_card(cx));
+        let mut list = v_flex()
+            .child(header)
+            // Today's day trades first: they are what to act on in the session (0.24).
+            .child(self.day.clone())
+            .child(self.brief_card(cx));
         for (k, title) in titles.iter().enumerate() {
             // Not sorted by each share's own record: on NSE, ranking by it did worse than chance.
             let rows: Vec<&api::TodayItem> =

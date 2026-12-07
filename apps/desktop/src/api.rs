@@ -1271,3 +1271,62 @@ mod ago_tests {
         assert_eq!(super::ago(now, None), "no record yet");
     }
 }
+
+/// "Day trade today" (0.24): today's picks with their live results, or the last session's.
+#[derive(Clone, Debug, Deserialize)]
+pub struct DayTrade {
+    /// "open", "closed", "before" (no scan yet today) or "no_session".
+    pub status: String,
+    #[serde(default)]
+    pub date: Option<String>,
+    #[serde(default)]
+    pub scanned: usize,
+    pub picks: Vec<DayPick>,
+    pub rule: DayRule,
+    pub study: DayStudy,
+    pub record: DayRecord,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct DayPick {
+    pub symbol: String,
+    pub name: String,
+    pub order: gm_domain::analysis::day_trade::Order,
+    #[serde(default)]
+    pub progress: Option<gm_domain::analysis::day_trade::Progress>,
+    /// Set when the pick is from an earlier session.
+    #[serde(default)]
+    pub date: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct DayRule {
+    pub gap: f64,
+    pub stop: f64,
+    pub universe: usize,
+    pub entry: String,
+    pub exit: String,
+    pub capital: f64,
+    pub risk: f64,
+    pub cost: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct DayStudy {
+    /// The rule at 09:20 on Yahoo's 5-minute bars: trades, days, win, mean, t.
+    #[serde(default)]
+    pub at_0920: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct DayRecord {
+    #[serde(default)]
+    pub since: Option<String>,
+    pub picks: usize,
+    pub won: f64,
+    pub mean: f64,
+}
+
+pub async fn day_trade() -> Result<DayTrade, String> {
+    serde_json::from_value(get("/api/v1/daytrade").await?).map_err(|e| format!("day trade: {e}"))
+}
