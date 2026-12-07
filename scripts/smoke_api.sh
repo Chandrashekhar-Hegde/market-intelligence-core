@@ -251,7 +251,7 @@ PY
 import json, sys
 b = json.load(open(sys.argv[1]))
 titles = [s["title"] for s in b["sections"]]
-assert titles == ["Sell or trim (if you own it)", "Buy now", "Watch", "What's moving now", "Invest in (3+ years)", "1 day · 3 days · day trading"], titles
+assert titles == ["Sell now (if you own it)", "Sell or trim (if you own it)", "Buy now", "Watch", "What's moving now", "Invest in (3+ years)", "1 day · 3 days · day trading"], titles
 assert all(s["bullets"] for s in b["sections"]), b["sections"]
 assert b["lead"], b
 from datetime import datetime, timezone
