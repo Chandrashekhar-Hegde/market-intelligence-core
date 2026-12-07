@@ -6204,6 +6204,83 @@ mod tests {
     }
 
     /// After a restart the last brief is served from the data volume at once, without a rescan.
+    /// The penny view (0.25): tradeable shares under ₹20 only, the safer list first, each with
+    /// why it is or isn't on it, the small-cap cycle from the stored index closes, the study.
+    #[tokio::test]
+    async fn the_penny_view_lists_the_safer_list_first_with_the_cycle() {
+        let dir = std::env::temp_dir().join(format!("gm-penny-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let day0 = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let days: Vec<chrono::NaiveDate> = (0..300).map(|i| day0 + chrono::Days::new(i)).collect();
+        let moves = [-0.01, 0.0, 0.01];
+        let series = |price: f64, value: f64| -> Vec<serde_json::Value> {
+            (0..300)
+                .map(|i| serde_json::json!([i, price, moves[i % 3], value]))
+                .collect()
+        };
+        // Small caps fell from 100 to 60 over the last 100 days: the window is open.
+        let indices: serde_json::Map<String, serde_json::Value> = days
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let sc = if i < 200 {
+                    100.0
+                } else {
+                    100.0 - 0.4 * (i - 199) as f64
+                };
+                (d.to_string(), serde_json::json!([20000.0, sc]))
+            })
+            .collect();
+        let store = serde_json::json!({
+            "days": days, "holidays": [], "indices": indices,
+            "series": {
+                "SAFE": series(12.0, 5e6),       // a penny share on the safer list
+                "CHEAP": series(3.0, 5e7),       // under ₹5.20: not safer, but traded more
+                "THIN": series(10.0, 1e5),       // under ₹10 lakh a day: not listed
+                "BIG": series(500.0, 1e9),       // not a penny share
+            },
+        });
+        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, body) = get_json(app, "/api/v1/universe?market=nse&view=penny").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let syms: Vec<&str> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["symbol"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            syms,
+            ["SAFE", "CHEAP"],
+            "safer first, then by traded value: {body}"
+        );
+        let p = &body["penny"];
+        assert_eq!(p["checks"]["SAFE"]["safer"], true);
+        assert!(
+            p["checks"]["CHEAP"]["why_not"]
+                .as_str()
+                .unwrap()
+                .starts_with("under ₹5.20")
+        );
+        assert_eq!(p["safer"], 1);
+        assert_eq!(p["cycle"]["window_open"], true, "{p}");
+        assert!(
+            p["study"]["baskets_of_20"]["2020_23_rule_after_fall"]["median"]
+                .as_f64()
+                .unwrap()
+                > 1.0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The day trade's route (0.24) says its rule and the study behind it, and before a scan
     /// (or with no record kept) has no picks.
     #[tokio::test]

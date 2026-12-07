@@ -350,6 +350,31 @@ with numbers.
    sessions, t 0.9. Not a proven edge: a lean, labelled so, and every pick is scored after the
    close.
 
+## 15. "Find penny shares that go up 10 or 20 times"
+
+1. **Original idea.** The owner's, 8 Dec 2026: cheap shares that can explode 10 or 20 times,
+   found from what came before past multibaggers, recommended in a way people understand.
+2. **What we did.** We followed every tradeable NSE listing from every month since 2016 for 3
+   years (`bin/multibagger`), measured nine features known at the start, and fixed rules on
+   2016–19 to judge on 2020–23 (`analysis/penny.rs`).
+3. **The maths.**
+   - Each outcome is the chained price multiple (close over previous close) at the peak and at 3
+     years.
+   - Quintile 10× rates are measured per feature.
+   - A rank-sum score is fixed in sample.
+   - Baskets of 20 are drawn at random within each month, 200 times.
+4. **Who.**
+   - Lottery-like stocks underperform on average: Bali, Cakici & Whitelaw (2011) on maximum
+     daily returns.
+   - Small caps recover after crashes: the small-cap premium is cyclical.
+   - Both are named here only, until their sources are checked.
+5. **References.** None added to REFERENCES.md yet, for the reason above.
+6. **Result on NSE.**
+   - Picking the next 10× failed out of sample.
+   - The safer list cut wipe-outs from 22.4% to 13.8% in 2020–23 without lowering the median.
+   - Buying after a 30% small-cap fall did best in both halves of the decade, but on few cycles,
+     so it is a lean.
+
 ---
 
 ## Not covered yet

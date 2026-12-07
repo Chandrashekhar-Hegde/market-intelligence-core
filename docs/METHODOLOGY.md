@@ -445,6 +445,59 @@ The app's standing advice to a holder is "hold less when it moves more than usua
     each trading day's 1-minute bars for the NIFTY 50 and NIFTY (`intraday/<date>.jsonl` on the
     volume) to test the gap-down pattern on enough days.
 
+## Penny shares and multibaggers (0.25: `bin/multibagger`, `analysis/penny.rs`)
+**The study.**
+- **Data:** NSE's daily files from 2015, every EQ listing including the delisted (no
+  survivorship bias). Prices are chained from each day's close over its previous close, so splits
+  and bonuses aren't moves (dividends are left out).
+- **Starts:** each listing on the first session of each month, 2016 to 3 years before the data
+  ends, if it traded ₹10 lakh on a typical day of the previous 20 and has a year of history
+  (107,252 starts).
+- **Outcomes:**
+  - the best multiple within 1 and 3 years (a peak nobody sells at exactly);
+  - the multiple after 3 years, or at the last trade if it stopped trading;
+  - lost 80% or more, or stopped trading.
+- **Features known at the start:**
+  - price;
+  - the year's return to a month ago, and the last month's;
+  - swings (annualised standard deviation of daily log returns);
+  - fall from the 2-year high, and nearness to the 52-week high;
+  - traded-value surge (20-day average over the year's median);
+  - 6-month tightness (range over swings);
+  - liquidity.
+- **Separation:** every link was measured on 2016–19 starts, and rules fixed there were judged on
+  2020–23 starts.
+
+**Results.**
+- **How often:**
+  - under ₹10: 4.0% touched 10× within 3 years, 1.7% ended 10×, 37.3% were wiped out;
+  - ₹10–20: 1.7%, 1.0% and 21.3%;
+  - ₹100 and more: 0.7%, 0.2% and 10.0%.
+- **A multibagger score** (the sum of each feature's quintile, in its 2016–19 direction) failed
+  in 2020–23. Its top 20 a month:
+  - touched 10× 2.2% of the time, against 3.8% for every penny share;
+  - were wiped out 38.7%, against 22.4%;
+  - ended at a median 1.34×, against 1.80×.
+- **The safer list** (fixed on 2016–19; constants in `penny.rs`): price ≥ ₹5.20, swings under
+  62% a year, not 78% or more under the 2-year high. In 2020–23: wiped out 13.8% (against 22.4%),
+  median 2.01× (against 1.80×), touched 10× 3.4% (against 3.8%).
+- **The small-cap window:**
+  - **Measure:** NIFTY Smallcap 100 at least 30% under its 2-year high, from NSE's daily index
+    file.
+  - **Penny shares bought then:** median 1.43× in 2016–19 (against 0.47× within 10% of the
+    high) and 2.51× in 2020–23 (against 1.79×).
+  - **Baskets of 20 safer shares bought the same month** (200 random baskets a month): median
+    1.80× and 4.14×, with 0.1% and 0% of baskets losing money. At other times in 2016–19, 55% of
+    baskets lost money.
+  - **Caveat:** the window months come from few crashes (2018–19 and 2020), so this is a lean.
+
+**What the app does.**
+- Explore's "Penny shares" view lists every tradeable penny share, the safer list first.
+- Each row says whether it is on the safer list and why not; a pump warning today keeps a share
+  off it.
+- The card shows today's small-cap window and the numbers above.
+- It recommends a basket of 20, never one share, and never names "the next 10×".
+
 ## Chart tools (0.24, `indicators.rs`)
 These are drawing tools on the Instrument chart. None drives a call: none has a CHART-TO-QUANT
 entry that earned one. Parameters are in CONSTANTS.

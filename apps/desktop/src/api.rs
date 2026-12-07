@@ -765,6 +765,9 @@ pub struct Universe {
     /// By symbol, for the rows sent (NSE and BSE only).
     #[serde(default)]
     pub leans: std::collections::HashMap<String, RowLean>,
+    /// The penny view's checks, small-cap cycle, rule and study (0.25).
+    #[serde(default)]
+    pub penny: Option<serde_json::Value>,
 }
 
 /// One symbol's latest streamed trade.

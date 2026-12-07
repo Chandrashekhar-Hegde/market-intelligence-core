@@ -21,6 +21,7 @@ pub mod multi;
 pub mod news;
 pub mod news_reader;
 pub mod numeric;
+pub mod penny;
 pub mod plain;
 pub mod planner;
 pub mod portfolio;

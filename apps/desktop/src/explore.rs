@@ -65,10 +65,10 @@ impl ExploreView {
             Ok("fund-active") => "fund-active",
             _ => "all",
         };
-        let view = if std::env::var("GM_DESKTOP_EXPLORE").as_deref() == Ok("momentum") {
-            "momentum"
-        } else {
-            "consider"
+        let view = match std::env::var("GM_DESKTOP_EXPLORE").as_deref() {
+            Ok("momentum") => "momentum",
+            Ok("penny") => "penny",
+            _ => "consider",
         };
         let mut v = Self {
             market: std::env::var("GM_DESKTOP_MARKET").unwrap_or_else(|_| "nse".into()),
@@ -220,7 +220,7 @@ impl ExploreView {
         if !self.india() {
             // Funds, ETFs and the momentum lean are India's (the lean was tested on NSE only).
             self.kind = "all";
-            if matches!(self.view, "momentum" | "five_star" | "buy_now") {
+            if matches!(self.view, "momentum" | "five_star" | "buy_now" | "penny") {
                 self.view = "consider";
             }
         }
@@ -313,6 +313,7 @@ impl Render for ExploreView {
                         r.child(self.tab("v-buy-now", "Buy now", Some("buy_now"), None, cx))
                             .child(self.tab("v-momentum", "Rose most in a year", Some("momentum"), None, cx))
                             .child(self.tab("v-five-star", "5-Star watch", Some("five_star"), None, cx))
+                            .child(self.tab("v-penny", "Penny shares", Some("penny"), None, cx))
                             .child(div().w(crate::tokens::GAP))
                             .child(self.tab("k-all", "All", None, Some("all"), cx))
                             .child(self.tab("k-stock", "Stocks", None, Some("stock"), cx))
@@ -324,7 +325,10 @@ impl Render for ExploreView {
                     })
                     .child(div().w(crate::tokens::INPUT_L).child(Input::new(&self.search)))
             })
-            .when(!self.kind.starts_with("fund-"), |h| h.child(what_to_do_key(self.india(), cx)))
+            // The penny view has its own card in place of the key (0.25).
+            .when(!self.kind.starts_with("fund-") && self.view != "penny", |h| {
+                h.child(what_to_do_key(self.india(), cx))
+            })
             .child(
                 div()
                     .id("explore-status")
@@ -597,6 +601,13 @@ impl Render for ExploreView {
                             .clone()
                             .map(|n| div().w_full().mb_2().text_sm().child(n)),
                     )
+                    .children(u.penny.as_ref().filter(|_| self.view == "penny").map(|p| {
+                        crate::ui::card(cx)
+                            .mb_2()
+                            .children(penny_lines(p).into_iter().enumerate().map(|(k, l)| {
+                                div().text_sm().when(k < 2, |d| d.font_weight(FontWeight::BOLD)).child(l)
+                            }))
+                    }))
                     .children((self.view == "consider").then(|| {
                         div().w_full().mb_1().text_sm().child(safety_line())
                     }))
@@ -794,6 +805,7 @@ impl Render for ExploreView {
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(row_lean.impact_10l.map_or("–".to_string(), |m| format!("{:.2}%", m * 100.0))))
                             .child(div().flex_1().min_w_0().pl_4().text_sm().text_color(muted).truncate().child(match (self.view, l.momentum_12_1) {
                                 ("momentum", Some(m)) => format!("Rose {} over the past year (skipping the last month). {}", fmt::pct(m), l.reasons.join(" ")),
+                                ("penny", _) => penny_row(u.penny.as_ref(), &l.symbol),
                                 _ => [row_lean.driver.as_ref().map(|d| format!("Changed by today's news: {}", d.words)).unwrap_or_default(), name.clone().unwrap_or_default(), l.reasons.join(" ")]
                                     .into_iter()
                                     .filter(|s| !s.is_empty())
@@ -904,8 +916,135 @@ fn traded(v: f64) -> String {
     }
 }
 
+/// What the penny card says (0.25): today's small-cap cycle and what it meant, how to hold
+/// penny shares, how often they went 10× or were wiped out, and why the list is ordered so.
+pub fn penny_lines(p: &serde_json::Value) -> Vec<String> {
+    let f = |v: &serde_json::Value| v.as_f64().unwrap_or(f64::NAN);
+    let pc = |v: &serde_json::Value| format!("{:.0}%", f(v) * 100.0);
+    let x = |v: &serde_json::Value| format!("{:.2}×", f(v));
+    let s = &p["study"];
+    let b = &s["baskets_of_20"];
+    let mut out = Vec::new();
+    out.push(match p["cycle"].as_object() {
+        Some(c) if c["window_open"] == true => format!(
+            "The window is open: small caps (NIFTY Smallcap 100) are {:.0}% under their 2-year high. Baskets of 20 safer penny shares bought at such times ended at a median {} (2016–19) and {} (2020–23) after 3 years.",
+            -f(&c["fall_from_high"]) * 100.0,
+            x(&b["2016_19_rule_after_fall"]["median"]),
+            x(&b["2020_23_rule_after_fall"]["median"]),
+        ),
+        Some(c) => format!(
+            "Wait: small caps (NIFTY Smallcap 100) are only {:.0}% under their 2-year high. Penny baskets did best bought after a fall of 30% or more; bought at other times in 2016–19, half the baskets of 20 lost money (median {}).",
+            -f(&c["fall_from_high"]) * 100.0,
+            x(&b["2016_19_rule"]["median"]),
+        ),
+        None => format!(
+            "The small-cap cycle is still loading ({} of about 500 days of NSE's index file read).",
+            p["cycle_days"].as_u64().unwrap_or(0)
+        ),
+    });
+    out.push(format!(
+        "How to hold them: if at all, a basket of {} from the safer list, equal money each, held about {} years, with only money you could see halve. One penny share is a lottery ticket.",
+        p["rule"]["basket"].as_u64().unwrap_or(20),
+        p["rule"]["hold_years"].as_u64().unwrap_or(3),
+    ));
+    let under10 = s["bands"]
+        .as_array()
+        .and_then(|v| v.first())
+        .map(|v| &v["all"]);
+    if let Some(u) = under10 {
+        out.push(format!(
+            "How often: of shares under ₹10 bought on NSE since 2016, {} touched 10 times the price within 3 years and {} ended there; {} lost 80% or more or stopped trading.",
+            pc(&u["peak_10x_3y"]),
+            pc(&u["end_10x_3y"]),
+            pc(&u["lost_80pc_or_stopped"]),
+        ));
+    }
+    let r = &s["safer_rule"];
+    out.push(format!(
+        "The safer list ({} of these): price ₹5.20 or more, swings under 62% a year, not 78% or more under its 2-year high, and no warning today. Fixed on 2016–19, then checked on 2020–23: {} wiped out instead of {} for every penny share, median {} instead of {}.",
+        p["safer"].as_u64().unwrap_or(0),
+        pc(&r["2020_23"]["lost_80pc_or_stopped"]),
+        pc(&s["score_test"]["all_penny"]["lost_80pc_or_stopped"]),
+        x(&r["2020_23"]["end_median"]),
+        x(&s["score_test"]["all_penny"]["end_median"]),
+    ));
+    out.push(format!(
+        "Not tried here: picking the next 10× share. A score built from what the 2016–19 multibaggers looked like (cheapest, most fallen, least traded) picked worse in 2020–23: {} touched 10× against {} for every penny share, and {} were wiped out. Industry isn't in NSE's daily files, so it isn't used.",
+        pc(&s["score_test"]["top_20_by_score"]["peak_10x_3y"]),
+        pc(&s["score_test"]["all_penny"]["peak_10x_3y"]),
+        pc(&s["score_test"]["top_20_by_score"]["lost_80pc_or_stopped"]),
+    ));
+    out
+}
+
+/// A penny row's line: on the safer list, or why not.
+pub fn penny_row(p: Option<&serde_json::Value>, symbol: &str) -> String {
+    let c = p.map(|p| &p["checks"][symbol]);
+    match c {
+        Some(c) if c["safer"] == true => format!(
+            "Safer list · {:.0}% under its 2-year high",
+            -c["fall_from_high"].as_f64().unwrap_or(0.0) * 100.0
+        ),
+        Some(c) => format!(
+            "Not on the safer list: {}",
+            c["why_not"].as_str().unwrap_or("")
+        ),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_penny_card_says_when_how_and_how_often() {
+        let p = serde_json::json!({
+            "safer": 58, "cycle_days": 500,
+            "cycle": {"level": 15000.0, "fall_from_high": -0.34, "over_average": 0.9, "window_open": true},
+            "rule": {"basket": 20, "hold_years": 3},
+            "checks": {"ABC": {"safer": true, "fall_from_high": -0.33, "why_not": null},
+                       "XYZ": {"safer": false, "fall_from_high": -0.9, "why_not": "78% or more under its 2-year high"}},
+            "study": {
+                "bands": [{"all": {"peak_10x_3y": 0.04, "end_10x_3y": 0.017, "lost_80pc_or_stopped": 0.373}}],
+                "safer_rule": {"2020_23": {"lost_80pc_or_stopped": 0.138, "end_median": 2.01}},
+                "baskets_of_20": {"2016_19_rule_after_fall": {"median": 1.80}, "2020_23_rule_after_fall": {"median": 4.14}, "2016_19_rule": {"median": 0.86}},
+                "score_test": {"all_penny": {"lost_80pc_or_stopped": 0.224, "end_median": 1.80, "peak_10x_3y": 0.038},
+                               "top_20_by_score": {"peak_10x_3y": 0.022, "lost_80pc_or_stopped": 0.387}},
+            },
+        });
+        let l = penny_lines(&p);
+        assert!(
+            l[0].starts_with("The window is open: small caps (NIFTY Smallcap 100) are 34% under"),
+            "{}",
+            l[0]
+        );
+        assert!(
+            l[0].contains("median 1.80× (2016–19) and 4.14× (2020–23)"),
+            "{}",
+            l[0]
+        );
+        assert!(l[1].starts_with("How to hold them: if at all, a basket of 20"));
+        assert!(
+            l[2].contains("4% touched 10 times the price") && l[2].contains("37% lost 80%"),
+            "{}",
+            l[2]
+        );
+        assert!(l[3].contains("14% wiped out instead of 22%"), "{}", l[3]);
+        assert!(l[4].contains("2% touched 10× against 4%"), "{}", l[4]);
+        assert!(penny_row(Some(&p), "ABC").starts_with("Safer list · 33% under"));
+        assert_eq!(
+            penny_row(Some(&p), "XYZ"),
+            "Not on the safer list: 78% or more under its 2-year high"
+        );
+        // Shut window.
+        let mut shut = p.clone();
+        shut["cycle"]["window_open"] = serde_json::json!(false);
+        shut["cycle"]["fall_from_high"] = serde_json::json!(-0.08);
+        assert!(
+            penny_lines(&shut)[0].starts_with("Wait: small caps (NIFTY Smallcap 100) are only 8%")
+        );
+    }
+
     #[test]
     fn traded_values_fit_their_column() {
         assert_eq!(super::traded(2.7297e12), "₹2.7 lakh cr");

@@ -80,6 +80,8 @@ Item states (GitHub labels):
 | 22e | [#313](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/313) | 0.24 day trade today: live picks with orders and a scored record ([plan](plans/phase-0.24.md)) | done (#316) | — |
 | 22f | [#314](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/314) | 0.24 Sell now: live alert when a price breaks its stop | done (#317) | — |
 | 22g | [#315](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/315) | 0.24 chart tools: 5–200 averages, Bollinger, VWAP, RSI, MACD, levels, consolidation | this PR | — |
+| 22h | [#320](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/320) | 0.25 penny shares and multibaggers: study, safer list, small-cap window, Explore view ([plan](plans/phase-0.25.md)) | this PR | — |
+| 22i | [#318](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/318) | audit_live: USDINR=X differs since 8 Dec (not a code change; same from production's commit) | `agent-ready` | — |
 | 23 | [#238](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/238) | 0.17 delayed feeds (BSE, CME) labelled as delayed, not live | done (#260, #302) | — |
 | 24 | [#239](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/239) | 0.17 production speed in market hours (smoke test fails on warm analyze) | #304 shipped; open until a passing smoke in NSE hours | — |
 | 25 | [#240](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/240) | 0.17 Gemini news reader: keep partial replies, smaller batches on timeout, health records success | done (#301) | — |
