@@ -445,6 +445,16 @@ The app's standing advice to a holder is "hold less when it moves more than usua
     each trading day's 1-minute bars for the NIFTY 50 and NIFTY (`intraday/<date>.jsonl` on the
     volume) to test the gap-down pattern on enough days.
 
+## Sell now (0.24, `lean::sell_now`)
+- A holding is **Sell now** when its price is at or under the lean's stop (`lean::stop_for`: the
+  200-day average, or 4% under the price), or when today's news turned its lean to Avoid.
+- The price is live: the stream's last trade, checked every 2 seconds on Today and every 2
+  minutes in the brief.
+- The stop is the one the lean's trade was tested with (`TradeRecord::with_stop`). Selling there
+  is what a broker's stop-loss (GTT) order does the moment it trades, so the app says "now", not
+  "at the close".
+- Each alert quotes the record: the worst 5% of such trades with the stop against holding.
+
 ## Day trades (0.24: `bin/day_trade`, `analysis/day_trade.rs`, `/api/v1/daytrade`)
 
 **The study.**

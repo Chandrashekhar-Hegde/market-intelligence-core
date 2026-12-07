@@ -67,6 +67,30 @@ pub fn apply_news(
 }
 
 /// One line for a share in a list: its name, why (the news first) and the story's link.
+/// A price in its own currency: "₹2,444.10" for rupees, "130.14 USD" otherwise.
+fn money(v: f64, currency: Option<&str>) -> String {
+    match currency {
+        None | Some("INR") | Some("") => rupees(v),
+        Some(c) => format!("{v:.2} {c}"),
+    }
+}
+
+/// "₹2,444.10", Indian digit grouping.
+fn rupees(v: f64) -> String {
+    let paise = (v.max(0.0) * 100.0).round() as u64;
+    let digits = (paise / 100).to_string();
+    let (head, tail) = digits.split_at(digits.len().saturating_sub(3));
+    let mut groups: Vec<String> = head
+        .as_bytes()
+        .rchunks(2)
+        .rev()
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect();
+    groups.push(tail.to_string());
+    groups.retain(|g| !g.is_empty());
+    format!("₹{}.{:02}", groups.join(","), paise % 100)
+}
+
 fn entry(i: &Value, line: String) -> Value {
     let l = &i["lean"];
     // Each line stands on its own beside the name, so it starts like a sentence.
@@ -114,9 +138,37 @@ pub fn facts(
         i["advice"]["basis"] == "proven" && i["advice"]["stance"] == stance
     };
 
+    // Sell now, if you own it (0.24): the price at or under the lean's stop, or today's news
+    // turned it to Avoid (`lean::sell_now`).
+    let sell_now: Vec<Value> = ok
+        .iter()
+        .filter_map(|i| {
+            let l = &i["lean"];
+            let action: Action = serde_json::from_value(l["action"].clone()).ok()?;
+            let why = gm_domain::analysis::lean::sell_now(
+                action,
+                l["news_driven"] == true,
+                i["last_price"].as_f64(),
+                l["exit"]["stop"].as_f64(),
+            )?;
+            let line = match why {
+                gm_domain::analysis::lean::SellNow::BelowStop { price, stop } => format!(
+                    "{} is under its stop of {}, where this trade is meant to be sold",
+                    money(price, i["currency"].as_str()),
+                    money(stop, i["currency"].as_str())
+                ),
+                gm_domain::analysis::lean::SellNow::NewsAvoid => lean_line(i),
+            };
+            Some(entry(i, line))
+        })
+        .take(MAX_LINES)
+        .collect();
+    let now_names: Vec<String> = sell_now.iter().map(|e| s(e, "name")).collect();
+
     // Sell or trim, if you own it: a proven sell, a lean of Avoid, or the trim rule.
     let sell = news_first(
         ok.iter()
+            .filter(|i| !now_names.contains(&name(i)))
             .filter_map(|i| {
                 if proven(i, "sell") {
                     Some(entry(
@@ -168,7 +220,12 @@ pub fn facts(
             })
             .collect(),
     );
-    let listed: Vec<String> = sell.iter().chain(&buy).map(|e| s(e, "name")).collect();
+    let listed: Vec<String> = sell
+        .iter()
+        .chain(&buy)
+        .chain(&sell_now)
+        .map(|e| s(e, "name"))
+        .collect();
 
     // Watch: news made it Wait, a bad day, or swinging more than usual.
     let mut watch: Vec<(f64, Value)> = Vec::new();
@@ -285,6 +342,7 @@ pub fn facts(
         .collect();
 
     serde_json::json!({
+        "sell_now": sell_now,
         "sell": sell,
         "buy": buy,
         "watch": watch,
@@ -348,6 +406,13 @@ pub fn template(f: &Value) -> Vec<Section> {
     }
     vec![
         Section {
+            title: "Sell now (if you own it)".into(),
+            bullets: lines(
+                "sell_now",
+                "Nothing to sell now: every share on the list is above its stop.",
+            ),
+        },
+        Section {
             title: "Sell or trim (if you own it)".into(),
             bullets: lines(
                 "sell",
@@ -384,8 +449,12 @@ pub fn template_lead(f: &Value) -> String {
         .as_str()
         .map(|t| format!(" Top story: {t}."))
         .unwrap_or_default();
+    let now = match count("sell_now") {
+        0 => String::new(),
+        n => format!("{n} to sell now if you own them, "),
+    };
     format!(
-        "{} to sell or trim if you own them, {} leaning Buy now, {} to watch.{top}",
+        "{now}{} to sell or trim if you own them, {} leaning Buy now, {} to watch.{top}",
         count("sell"),
         count("buy"),
         count("watch"),
@@ -449,6 +518,12 @@ pub async fn refresh(state: &AppState) {
         crate::today::scan(state, crate::today::universe(), crate::today::STALE_OK).await;
     let news = crate::news_move::nse_overlay(state).await;
     apply_news(&mut items, &news);
+    // The latest streamed price, so "Sell now" sees a stop broken minutes ago.
+    for i in &mut items {
+        if let Some(t) = i["symbol"].as_str().and_then(|sym| state.stream.last(sym)) {
+            i["last_price"] = serde_json::json!(t.price);
+        }
+    }
     let Json(desk) = crate::desk(State(state.clone())).await;
     let f = facts(&items, &desk, &news);
     let key = facts_key(&f);
@@ -617,6 +692,31 @@ mod tests {
         i
     }
 
+    /// A share trading under its lean's stop is "Sell now", first, and nowhere else (0.24).
+    #[test]
+    fn a_share_under_its_stop_is_sell_now_first() {
+        let mut under = with_lean(item("G", "hold", -4.0, 1.0), "wait");
+        under["last_price"] = serde_json::json!(2400.0);
+        under["lean"]["exit"] = serde_json::json!({"stop": 2444.1});
+        under["currency"] = serde_json::json!("INR");
+        let mut above = with_lean(item("H", "hold", 0.1, 1.0), "buy_now");
+        above["last_price"] = serde_json::json!(2500.0);
+        above["lean"]["exit"] = serde_json::json!({"stop": 2444.1});
+        let f = facts(&[under, above], &serde_json::json!({}), &Default::default());
+        assert_eq!(f["sell_now"].as_array().unwrap().len(), 1, "{f}");
+        assert_eq!(
+            f["sell_now"][0]["line"],
+            "₹2,400.00 is under its stop of ₹2,444.10, where this trade is meant to be sold"
+        );
+        assert!(f["watch"].to_string().find("\"G\"").is_none(), "{f}");
+        let t = template(&f);
+        assert_eq!(t[0].title, "Sell now (if you own it)");
+        assert!(template_lead(&f).starts_with("1 to sell now if you own them"));
+        assert_eq!(rupees(12_345_678.996), "₹1,23,45,679.00");
+        assert_eq!(rupees(999.5), "₹999.50");
+        assert_eq!(money(130.144, Some("USD")), "130.14 USD");
+    }
+
     #[test]
     fn the_brief_says_what_to_sell_buy_and_watch_with_todays_news_first() {
         use crate::news_move::NewsLean;
@@ -660,12 +760,14 @@ mod tests {
                 .map(|e| s(e, "name"))
                 .collect::<Vec<_>>()
         };
+        // Today's news turned D to Avoid: that is "Sell now" (0.24), with its story.
+        assert_eq!(names("sell_now"), ["D.NS"]);
+        assert_eq!(f["sell_now"][0]["url"], "https://x/d");
         assert_eq!(
             names("sell"),
-            ["D.NS", "A.NS", "E"],
-            "news first, then the trim, then the plain Avoid"
+            ["A.NS", "E"],
+            "the trim, then the plain Avoid"
         );
-        assert_eq!(f["sell"][0]["url"], "https://x/d");
         assert_eq!(
             names("buy"),
             ["C", "F"],
@@ -684,14 +786,15 @@ mod tests {
         assert_eq!(f["events"][0]["moves"], "banks up");
         assert_eq!(f["news_turned"]["avoid"], 1);
         let t = template(&f);
-        assert_eq!(t[0].title, "Sell or trim (if you own it)");
+        assert_eq!(t[0].title, "Sell now (if you own it)");
         assert!(
             t[0].bullets[0].contains("Today's news: \"D cuts outlook\""),
             "{:?}",
             t[0]
         );
-        assert!(t[3].bullets[0].starts_with("RBI holds (Mint): banks up"));
-        assert!(template_lead(&f).starts_with("3 to sell or trim if you own them, 2 leaning Buy now, 1 to watch. Top story: RBI holds."));
+        assert_eq!(t[1].title, "Sell or trim (if you own it)");
+        assert!(t[4].bullets[0].starts_with("RBI holds (Mint): banks up"));
+        assert!(template_lead(&f).starts_with("1 to sell now if you own them, 2 to sell or trim if you own them, 2 leaning Buy now, 1 to watch. Top story: RBI holds."));
         assert!(
             numbers_traceable(&t, &f.to_string()),
             "the lists only use the facts' numbers"
