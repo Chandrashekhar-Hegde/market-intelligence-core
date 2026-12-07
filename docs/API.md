@@ -270,6 +270,17 @@ It also returns:
 - `pools`: the pools used.
 - `intraday`.
 
+`GET /api/v1/universe?market=nse&view=penny` (0.25) lists every tradeable penny share (under ₹20,
+₹10 lakh a day, a year of history, no ETFs), the safer list first. Besides the usual fields it
+returns `penny`:
+- `checks[symbol]`: `safer`, `why_not` and `fall_from_high`;
+- `safer`: how many are on the safer list;
+- `cycle`: NIFTY Smallcap 100's `level`, `fall_from_high` (2 years), `over_average` (200 days)
+  and `window_open`;
+- `cycle_days`;
+- `rule`;
+- `study`: bands, safer rule, baskets of 20, by cycle and the score test, from `bin/multibagger`.
+
 `GET /api/v1/daytrade` (0.24) is "Day trade today". It returns:
 - `status`: `open`, `closed`, `before` (no scan yet today; the last kept session is shown) or
   `no_session` (NSE closed).

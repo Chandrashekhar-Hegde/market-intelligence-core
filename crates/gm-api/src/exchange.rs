@@ -48,6 +48,10 @@ pub struct Store {
     /// Days whose full file has been read (or found missing).
     #[serde(default)]
     pub full_days: BTreeSet<NaiveDate>,
+    /// NIFTY 50 and NIFTY Smallcap 100 closes by day, from NSE's daily index file (0.25: the
+    /// small-cap cycle for penny shares; Yahoo has no history of the Smallcap 100).
+    #[serde(default)]
+    pub indices: std::collections::BTreeMap<NaiveDate, [f64; 2]>,
 }
 
 /// Index into `Store::days`, the day's open, high and low, and its delivery % (None when not
@@ -133,6 +137,7 @@ impl Store {
         self.extra.retain(|_, p| !p.is_empty());
         let kept: BTreeSet<NaiveDate> = self.days.iter().copied().collect();
         self.full_days.retain(|d| kept.contains(d));
+        self.indices.retain(|d, _| kept.contains(d));
         let series = &self.series;
         self.names.retain(|s, _| series.contains_key(s));
     }
@@ -389,6 +394,45 @@ pub fn spawn(state: AppState) {
             if full > 0 {
                 save(&state, &state.exchange.read().expect("exchange lock").0);
                 tracing::info!(full, "exchange full files read");
+            }
+            // The index closes for every day held, newest first (0.25).
+            let todo: Vec<NaiveDate> = {
+                let guard = state.exchange.read().expect("exchange lock");
+                let mut d: Vec<NaiveDate> = guard
+                    .0
+                    .days
+                    .iter()
+                    .filter(|d| !guard.0.indices.contains_key(d))
+                    .copied()
+                    .collect();
+                d.sort_unstable_by(|a, b| b.cmp(a));
+                d
+            };
+            let mut read = 0;
+            for day in todo {
+                match gm_integrations::bhavcopy::fetch_indices(&http, NSE_ARCHIVES, day).await {
+                    Ok(text) => {
+                        if let Some(v) = gm_integrations::bhavcopy::parse_indices(&text) {
+                            state
+                                .exchange
+                                .write()
+                                .expect("exchange lock")
+                                .0
+                                .indices
+                                .insert(day, v);
+                            read += 1;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, %day, "exchange: index file not fetched; retrying later");
+                        break;
+                    }
+                }
+                tokio::time::sleep(PACE).await;
+            }
+            if read > 0 {
+                save(&state, &state.exchange.read().expect("exchange lock").0);
+                tracing::info!(read, "exchange index closes read");
             }
             if fetched > 0 || full > 0 || state.warnings.read().expect("warnings lock").is_none() {
                 let s = state.clone();
@@ -918,6 +962,43 @@ pub async fn universe(
             "items": m,
         }));
     }
+    if view == "penny" {
+        let warned: HashMap<String, Vec<String>> = state
+            .warnings
+            .read()
+            .expect("warnings lock")
+            .as_ref()
+            .map(|w| {
+                w.listings
+                    .iter()
+                    .map(|l| {
+                        (
+                            l.symbol.clone(),
+                            l.flags.iter().map(|f| f.fact.clone()).collect(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (items, penny) = penny_view(store, screened, &warned, needle.as_deref());
+        return Json(serde_json::json!({
+            "as_of": store.days.iter().max(),
+            "days_of_history": store.days.len(),
+            "n_listings": screened.len(),
+            "n_consider": items.len(),
+            "n_avoid": 0,
+            "source": "NSE bhavcopy (nsearchives)",
+            "market": market,
+            "markets": list,
+            "suffix": suffix,
+            "currency": "INR",
+            "note": PENNY_NOTE,
+            "names": names_of(&store.names, &items),
+            "leans": leans_of(&store.series, &items, &overlay, store.days.last().copied()),
+            "items": items,
+            "penny": penny,
+        }));
+    }
     let mut items: Vec<&Screened> = screened
         .iter()
         .filter(|s| match view {
@@ -987,6 +1068,90 @@ pub async fn universe(
         "leans": leans_of(&store.series, &items, &overlay, store.days.last().copied()),
         "items": items,
     }))
+}
+
+const PENNY_NOTE: &str = "Penny shares: under ₹20 and traded ₹10 lakh or more on a typical day. On NSE's files since 2015, touching 10 times the price within 3 years happened to about 1 in 25 under ₹10, mostly in the 2020-23 boom, while about 1 in 3 lost 80% or stopped trading. Picking the cheapest, most fallen ones did worse, not better. What helped in both halves of the decade: the safer list below, a basket of 20 instead of one share, and buying after small caps had fallen 30% or more. A lean, not a proven edge.";
+
+/// The study behind the penny view (`bin/multibagger`).
+const MULTIBAGGER: &str = include_str!("multibagger.json");
+
+/// The penny view (0.25): every tradeable penny share, the safer list first (then by traded
+/// value), each with why it is or isn't safer and any warning; the small-cap cycle today; the
+/// study's numbers.
+fn penny_view<'a>(
+    store: &Store,
+    screened: &'a [Screened],
+    warned: &HashMap<String, Vec<String>>,
+    needle: Option<&str>,
+) -> (Vec<&'a Screened>, serde_json::Value) {
+    use gm_domain::analysis::penny;
+    let mut rows: Vec<(&Screened, Option<String>, f64)> = screened
+        .iter()
+        .filter(|s| {
+            !s.etf
+                && s.last_close < penny::PENNY_PRICE
+                && s.median_value >= penny::MIN_TRADED
+                && s.n_days >= 250
+        })
+        .filter(|s| {
+            needle.is_none_or(|n| {
+                s.symbol.contains(n)
+                    || store
+                        .names
+                        .get(&s.symbol)
+                        .is_some_and(|x| x.to_ascii_uppercase().contains(n))
+            })
+        })
+        .map(|s| {
+            let closes = store
+                .series
+                .get(&s.symbol)
+                .map(|p| closes_of(p))
+                .unwrap_or_default();
+            let high = closes.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let fall = s.last_close / high - 1.0;
+            let why = match warned.get(&s.symbol) {
+                Some(w) if !w.is_empty() => Some(format!("a warning today: {}", w.join("; "))),
+                _ => penny::not_safer(s.last_close, s.vol_annual, fall).map(String::from),
+            };
+            (s, why, fall)
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        a.1.is_some()
+            .cmp(&b.1.is_some())
+            .then(b.0.median_value.total_cmp(&a.0.median_value))
+    });
+    let checks: serde_json::Map<String, serde_json::Value> = rows
+        .iter()
+        .map(|(s, why, fall)| {
+            (s.symbol.clone(), serde_json::json!({ "safer": why.is_none(), "why_not": why, "fall_from_high": fall }))
+        })
+        .collect();
+    let small: Vec<f64> = store.indices.values().map(|v| v[1]).collect();
+    let study: serde_json::Value = serde_json::from_str(MULTIBAGGER).unwrap_or_default();
+    let safer = rows.iter().filter(|r| r.1.is_none()).count();
+    let extra = serde_json::json!({
+        "checks": checks,
+        "safer": safer,
+        "cycle": penny::cycle(&small),
+        "cycle_days": small.len(),
+        "rule": {
+            "price": penny::PENNY_PRICE, "min_traded": penny::MIN_TRADED,
+            "safer_min_price": penny::SAFER_MIN_PRICE, "safer_max_swing": penny::SAFER_MAX_SWING,
+            "safer_max_fall": penny::SAFER_MAX_FALL, "window_fall": penny::WINDOW_FALL,
+            "basket": penny::BASKET, "hold_years": penny::HOLD_YEARS,
+        },
+        "study": {
+            "bands": study["bands"],
+            "safer_rule": study["safer_rule"],
+            "baskets_of_20": study["baskets_of_20"],
+            "by_cycle": study["penny_by_small_cap_cycle"],
+            "score_test": study["test_2020_23"],
+            "last": study["last"],
+        },
+    });
+    (rows.into_iter().map(|r| r.0).collect(), extra)
 }
 
 /// Split-adjusted closes: walked back from the last close through the stored returns.

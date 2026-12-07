@@ -77,6 +77,8 @@ pub fn is_etf(symbol: &str, name: Option<&str>) -> bool {
         || n.contains("ETF")
         || n.contains(" - ")
         || tight.contains("AMC-")
+        // Tata's funds: "TATAAML-TATSILV" (Tata Asset Management Limited).
+        || tight.contains("AML-")
         || tight.contains("MF-")
 }
 
@@ -267,6 +269,10 @@ mod tests {
         assert!(is_etf("NIFTYBEES", None) && !is_etf("MAFANG", None) && is_etf("SETFNIF50", None));
         assert!(is_etf("PVTBANKADD", Some("DSPAMC - DSPPVBKETF")));
         assert!(is_etf("MOSILVER", Some("MOTILALAMC - MOSILVER")));
+        assert!(
+            is_etf("TATSILV", Some("TATAAML-TATSILV"))
+                && !is_etf("IDEA", Some("VODAFONE IDEA LIMITED"))
+        );
         assert!(is_etf("MIDCAPBETA", Some("UTIAMC-MIDCAPBETA")));
         assert!(is_etf("LIQUIDSHRI", Some("SHRIRAM - LIQUIDSHRI")));
         assert!(!is_etf("BAJAJ-AUTO", Some("BAJAJ AUTO LIMITED")));
