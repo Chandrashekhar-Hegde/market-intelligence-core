@@ -286,6 +286,9 @@ It also returns:
 `GET /api/v1/brief` is the live brief (0.22; it replaced 0.11's morning brief). The server
 rebuilds it every 2 minutes, around the clock, starting once the Today list is warm, so nobody
 waits for it. Fields:
+- Since 0.24 the first section is "Sell now (if you own it)", from `facts.sell_now`: shares whose
+  latest streamed price is at or under their lean's stop, or that today's news turned to Avoid.
+  Each is listed there only.
 - `sections`, each with a `title` and `bullets`, written by rule from the facts: "Sell or trim (if
   you own it)", "Buy now", "Watch", "What's moving now", "Invest in (3+ years)" and "1 day · 3
   days · day trading".

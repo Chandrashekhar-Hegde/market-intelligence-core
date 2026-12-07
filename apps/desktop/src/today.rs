@@ -156,6 +156,49 @@ impl TodayView {
         })
     }
 
+    /// Every share on the list to sell now if you own it, from the live prices (0.24, #314).
+    fn sell_now_card(&self, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+        let Some(Ok(items)) = &self.items else {
+            return None;
+        };
+        let rows: Vec<(String, String)> = items
+            .iter()
+            .filter_map(|i| {
+                let line = crate::ui::sell_now_line(
+                    i.lean.as_ref()?,
+                    i.last_price,
+                    i.currency.as_deref().unwrap_or("INR"),
+                )?;
+                Some((i.name.clone().unwrap_or_else(|| i.symbol.clone()), line))
+            })
+            .collect();
+        if rows.is_empty() {
+            return None;
+        }
+        let danger = cx.theme().danger;
+        Some(
+            crate::ui::card(cx)
+                .mt_4()
+                .border_color(danger)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(crate::ui::sell_badge(cx))
+                        .child(div().text_lg().font_weight(FontWeight::BOLD).child(format!(
+                            "{} to sell now if you own {}",
+                            rows.len(),
+                            if rows.len() == 1 { "it" } else { "them" }
+                        ))),
+                )
+                .children(rows.into_iter().map(|(name, line)| {
+                    v_flex()
+                        .child(div().font_weight(FontWeight::BOLD).child(name))
+                        .child(div().text_sm().child(line))
+                })),
+        )
+    }
+
     fn brief_card(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
         let t = cx.theme();
         let (muted, blue) = (t.muted_foreground, crate::tokens::ink(t.blue, cx));
@@ -426,7 +469,8 @@ impl Render for TodayView {
         ];
         let mut list = v_flex()
             .child(header)
-            // Today's day trades first: they are what to act on in the session (0.24).
+            // What to sell now, then today's day trades: what to act on first (0.24).
+            .children(self.sell_now_card(cx))
             .child(self.day.clone())
             .child(self.brief_card(cx));
         for (k, title) in titles.iter().enumerate() {
@@ -542,11 +586,19 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                 .mt_1()
                 .gap_2()
                 .items_center()
-                .children(
-                    item.lean
-                        .as_ref()
-                        .map(|l| crate::ui::lean_badge(l.action, l.proven, cx)),
-                )
+                .children(item.lean.as_ref().map(|l| {
+                    if crate::ui::sell_now_line(
+                        l,
+                        item.last_price,
+                        item.currency.as_deref().unwrap_or("INR"),
+                    )
+                    .is_some()
+                    {
+                        crate::ui::sell_badge(cx)
+                    } else {
+                        crate::ui::lean_badge(l.action, l.proven, cx)
+                    }
+                }))
                 // Only selling some is about today; the 3-year answers are on Instrument.
                 .children(
                     item.action
@@ -555,16 +607,23 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                 ),
         )
         .children(item.lean.as_ref().and_then(|l| {
-            let e = l.exit.as_ref()?;
+            let words = crate::ui::sell_now_line(
+                l,
+                item.last_price,
+                item.currency.as_deref().unwrap_or("INR"),
+            )
+            .or_else(|| {
+                Some(crate::ui::exit_line(
+                    l.action,
+                    l.exit.as_ref()?,
+                    item.currency.as_deref().unwrap_or("INR"),
+                ))
+            })?;
             Some(
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(crate::ui::exit_line(
-                        l.action,
-                        e,
-                        item.currency.as_deref().unwrap_or("INR"),
-                    )),
+                    .child(words),
             )
         }))
         .child(div().text_sm().text_color(muted).child(line))

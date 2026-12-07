@@ -157,6 +157,35 @@ pub struct TradeRecord {
     pub stop_share: f64,
 }
 
+/// Why a holding should be sold now, not at the next close (0.24, #314).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum SellNow {
+    /// The live price is at or under the stop the lean's trade is sold at.
+    BelowStop { price: f64, stop: f64 },
+    /// Today's news turned the lean to Avoid.
+    NewsAvoid,
+}
+
+/// `Some` when a holding is at risk now: its price (live when the market is open) at or under
+/// its stop, or a lean that today's news turned to Avoid. The stop is the lean's (`stop_for`):
+/// selling there was tested with the lean (`TradeRecord::with_stop`), and a broker's GTT
+/// stop-loss sells the moment it trades there, which is what "now" means.
+pub fn sell_now(
+    action: Action,
+    news_driven: bool,
+    price: Option<f64>,
+    stop: Option<f64>,
+) -> Option<SellNow> {
+    if let (Some(price), Some(stop)) = (price, stop)
+        && price > 0.0
+        && price <= stop
+    {
+        return Some(SellNow::BelowStop { price, stop });
+    }
+    (action == Action::Avoid && news_driven).then_some(SellNow::NewsAvoid)
+}
+
 /// The setup's stop for a buy at `entry`: the 200-day average when it is below the price and
 /// within `setup::MAX_STOP`, else `MAX_STOP` under the price.
 pub fn stop_for(entry: f64, avg200: f64) -> f64 {
@@ -559,6 +588,26 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_holding_under_its_stop_or_turned_by_news_is_sold_now() {
+        assert_eq!(
+            sell_now(Action::Wait, false, Some(97.0), Some(98.0)),
+            Some(SellNow::BelowStop {
+                price: 97.0,
+                stop: 98.0
+            })
+        );
+        assert!(sell_now(Action::BuyNow, false, Some(98.0), Some(98.0)).is_some());
+        assert_eq!(sell_now(Action::Wait, false, Some(99.0), Some(98.0)), None);
+        assert_eq!(
+            sell_now(Action::Avoid, true, Some(99.0), Some(98.0)),
+            Some(SellNow::NewsAvoid)
+        );
+        // A plain Avoid is "sell or trim", not "now"; no price is never under the stop.
+        assert_eq!(sell_now(Action::Avoid, false, None, Some(98.0)), None);
+    }
+
     use super::*;
     use rand::SeedableRng;
     use rand_chacha::ChaCha8Rng;

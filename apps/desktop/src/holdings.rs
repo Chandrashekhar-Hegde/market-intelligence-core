@@ -21,6 +21,8 @@ pub struct HoldingsView {
     result: Option<Result<Value, String>>,
     /// Each holding's lean and when to sell, from `/summary` as on every other screen.
     leans: std::collections::HashMap<String, api::LeanAnswer>,
+    /// Each holding's last price, to check it against its stop ("Sell now", 0.24).
+    prices: std::collections::HashMap<String, (f64, String)>,
     busy: bool,
     _task: Option<Task<()>>,
     _leans: Vec<Task<()>>,
@@ -157,6 +159,7 @@ impl HoldingsView {
             input,
             result: None,
             leans: Default::default(),
+            prices: Default::default(),
             busy: false,
             _task: task,
             _leans: Vec::new(),
@@ -195,8 +198,13 @@ impl HoldingsView {
                     .filter(|s| !v.leans.contains_key(s))
                     .map(|s| {
                         cx.spawn(async move |this, cx| {
-                            if let Ok(Some(l)) = api::summary(&s).await.map(|x| x.lean) {
+                            if let Ok(sum) = api::summary(&s).await
+                                && let Some(l) = sum.lean
+                            {
                                 this.update(cx, |v, cx| {
+                                    if let Some(p) = sum.price {
+                                        v.prices.insert(s.clone(), (p, sum.currency.clone()));
+                                    }
                                     v.leans.insert(s, l);
                                     cx.notify();
                                 })
@@ -272,10 +280,11 @@ impl Render for HoldingsView {
                     .children(rows.iter().map(|c| {
                         let f = |k: &str| c[k].as_f64().unwrap_or(0.0);
                         let symbol = c["symbol"].as_str().unwrap_or("");
-                        let todo = self
-                            .leans
-                            .get(symbol)
-                            .map_or_else(|| "…".into(), what_to_do);
+                        let price = self.prices.get(symbol);
+                        let todo = self.leans.get(symbol).map_or_else(
+                            || "…".into(),
+                            |l| what_to_do(l, price.map(|p| p.0), price.map_or("INR", |p| p.1.as_str())),
+                        );
                         // What to do goes on its own line: the columns fill a narrow pane.
                         v_flex().py_1().border_b_1().border_color(border).child(h_flex()
                             .gap_3()
@@ -312,8 +321,12 @@ impl Render for HoldingsView {
     }
 }
 
-/// A holding's lean with when to sell, short: "Buy now · Sell by 6 Jan or below 1,317.35".
-fn what_to_do(l: &api::LeanAnswer) -> String {
+/// A holding's lean with when to sell, short: "Buy now · Sell by 6 Jan or below 1,317.35"; or
+/// "Sell now" when its price is under its stop or today's news turned it to Avoid.
+fn what_to_do(l: &api::LeanAnswer, price: Option<f64>, currency: &str) -> String {
+    if let Some(now) = crate::ui::sell_now_line(l, price, currency) {
+        return now;
+    }
     let label = crate::ui::lean_label(l.action, l.proven);
     match &l.exit {
         Some(e) => format!("{label} · {}", crate::ui::exit_short(l.action, e)),

@@ -93,6 +93,65 @@ pub fn lean_label(action: LeanAction, proven: bool) -> &'static str {
     }
 }
 
+/// "Sell now" for a holding at risk now (0.24, #314): its price at or under the lean's stop, or
+/// a lean today's news turned to Avoid; None otherwise. Says what selling at the stop has done
+/// on days like today when the record has it.
+pub fn sell_now_line(
+    lean: &crate::api::LeanAnswer,
+    price: Option<f64>,
+    currency: &str,
+) -> Option<String> {
+    let money = |v: f64| match currency {
+        "INR" | "" => format!("₹{}", crate::fmt::price(v)),
+        c => format!("{} {c}", crate::fmt::price(v)),
+    };
+    use gm_domain::analysis::lean::{SellNow, sell_now};
+    let why = sell_now(
+        lean.action,
+        lean.news_driven,
+        price,
+        lean.exit.as_ref().map(|e| e.stop),
+    )?;
+    let record = lean
+        .todo
+        .as_ref()
+        .and_then(|t| t.record.as_ref())
+        .map(|r| {
+            format!(
+                " On days like the buy, selling at the stop made the worst 5% {} instead of {} held.",
+                crate::fmt::pct(r.with_stop.worst),
+                crate::fmt::pct(r.hold.worst)
+            )
+        })
+        .unwrap_or_default();
+    Some(match why {
+        SellNow::BelowStop { price, stop } => format!(
+            "Sell now if you own it: {} is under its stop of {}. A stop-loss order would already have sold it.{record}",
+            money(price),
+            money(stop)
+        ),
+        SellNow::NewsAvoid => format!(
+            "Sell now if you own it: today's news turned it to Avoid{}.",
+            lean.driver
+                .as_ref()
+                .map_or(String::new(), |d| format!(" ({})", d.words))
+        ),
+    })
+}
+
+/// A solid red "Sell now" badge: louder than any lean.
+pub fn sell_badge(cx: &App) -> Div {
+    let c = cx.theme().danger;
+    div()
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .font_weight(FontWeight::BOLD)
+        .bg(c)
+        .text_color(tokens::text_on(c, cx))
+        .child("Sell now")
+}
+
 /// What to do and when to sell, in one line (0.23): a lean never says "buy" without its exit.
 pub fn exit_line(action: LeanAction, exit: &crate::api::Exit, currency: &str) -> String {
     let below = match currency {
@@ -266,6 +325,39 @@ pub fn stat_tile(big: impl Into<SharedString>, caption: impl Into<SharedString>,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_holding_under_its_stop_says_sell_now_with_the_price() {
+        let lean = |action: &str, news: bool| -> crate::api::LeanAnswer {
+            serde_json::from_value(serde_json::json!({
+                "action": action, "headline": "h", "votes": [], "record": null, "flip_level": 0.0,
+                "proven": false, "news_driven": news,
+                "driver": {"words": "\"Results miss\" (Mint)", "url": null},
+                "exit": {"stop": 2444.1, "sell_by": "2027-01-06"},
+            }))
+            .unwrap()
+        };
+        let l = sell_now_line(&lean("wait", false), Some(2400.0), "INR").unwrap();
+        assert!(
+            sell_now_line(&lean("wait", false), Some(2400.0), "USD")
+                .unwrap()
+                .contains("2,400.00 USD is under its stop of 2,444.10 USD")
+        );
+        assert!(
+            l.starts_with("Sell now if you own it: ₹2,400.00 is under its stop of ₹2,444.10."),
+            "{l}"
+        );
+        assert_eq!(
+            sell_now_line(&lean("buy_now", false), Some(2500.0), "INR"),
+            None
+        );
+        assert_eq!(sell_now_line(&lean("wait", false), None, "INR"), None);
+        let n = sell_now_line(&lean("avoid", true), Some(2500.0), "INR").unwrap();
+        assert!(
+            n.contains("today's news turned it to Avoid (\"Results miss\" (Mint))"),
+            "{n}"
+        );
+    }
+
     use super::*;
 
     #[test]
