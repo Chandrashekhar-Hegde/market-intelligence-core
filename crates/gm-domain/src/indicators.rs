@@ -199,8 +199,242 @@ fn sample_covariance(xs: &[f64], ys: &[f64]) -> Option<f64> {
     Some(covariance)
 }
 
+// Chart tools (0.24, #315): drawn on the price chart, never a call (CHART-TO-QUANT: none of
+// these has earned one). Standard parameters, as charting packages use them.
+
+/// RSI's look-back (Wilder 1978).
+pub const RSI_PERIOD: usize = 14;
+/// MACD's fast and slow EMAs and its signal line (Appel).
+pub const MACD_FAST: usize = 12;
+pub const MACD_SLOW: usize = 26;
+pub const MACD_SIGNAL: usize = 9;
+/// Bollinger bands: the 20-day average ± 2 standard deviations (Bollinger 2001).
+pub const BOLLINGER_DAYS: usize = 20;
+pub const BOLLINGER_K: f64 = 2.0;
+/// A swing high (low) is the highest high (lowest low) of this many bars each side.
+pub const SWING_SIDE: usize = 5;
+/// A consolidation: at least `CONSOLIDATION_MIN` bars whose whole range is within
+/// `CONSOLIDATION_ATR` times the average true range of the `ATR_PERIOD` bars before it. A random
+/// walk's 5-bar range is about 2.7 ATR, so 1.5 is tight; a steady trend of half an ATR a day
+/// already breaks it.
+pub const CONSOLIDATION_MIN: usize = 5;
+pub const CONSOLIDATION_ATR: f64 = 1.5;
+pub const ATR_PERIOD: usize = 14;
+
+/// Wilder's RSI at every close; NaN until `period` changes exist. The last value equals [`rsi`].
+pub fn rsi_series(closes: &[f64], period: usize) -> Vec<f64> {
+    let mut out = vec![f64::NAN; closes.len()];
+    if period == 0 || closes.len() <= period {
+        return out;
+    }
+    let d: Vec<f64> = closes.windows(2).map(|w| w[1] - w[0]).collect();
+    let mut gain = d[..period].iter().map(|x| x.max(0.0)).sum::<f64>() / period as f64;
+    let mut loss = d[..period].iter().map(|x| (-x).max(0.0)).sum::<f64>() / period as f64;
+    let value = |g: f64, l: f64| {
+        if l == 0.0 {
+            100.0
+        } else if g == 0.0 {
+            0.0
+        } else {
+            100.0 - 100.0 / (1.0 + g / l)
+        }
+    };
+    out[period] = value(gain, loss);
+    for i in period..d.len() {
+        gain = (gain * (period as f64 - 1.0) + d[i].max(0.0)) / period as f64;
+        loss = (loss * (period as f64 - 1.0) + (-d[i]).max(0.0)) / period as f64;
+        out[i + 1] = value(gain, loss);
+    }
+    out
+}
+
+/// MACD: the fast EMA minus the slow, its signal (an EMA of it) and the gap between them.
+pub fn macd_series(closes: &[f64], fast: usize, slow: usize, signal: usize) -> [Vec<f64>; 3] {
+    let (f, s) = (ema_series(closes, fast), ema_series(closes, slow));
+    let line: Vec<f64> = f.iter().zip(&s).map(|(a, b)| a - b).collect();
+    let first = line
+        .iter()
+        .position(|x| x.is_finite())
+        .unwrap_or(line.len());
+    let mut sig = vec![f64::NAN; line.len()];
+    for (k, v) in ema_series(&line[first..], signal).into_iter().enumerate() {
+        sig[first + k] = v;
+    }
+    let hist = line.iter().zip(&sig).map(|(a, b)| a - b).collect();
+    [line, sig, hist]
+}
+
+/// Bollinger bands: the `window` average and ± `k` standard deviations of those closes
+/// (population, as Bollinger defines them).
+pub fn bollinger_series(closes: &[f64], window: usize, k: f64) -> [Vec<f64>; 3] {
+    let mid = sma_series(closes, window);
+    let (mut up, mut lo) = (vec![f64::NAN; closes.len()], vec![f64::NAN; closes.len()]);
+    for i in (window.max(1) - 1)..closes.len() {
+        let w = &closes[i + 1 - window.max(1)..=i];
+        let sd = (w.iter().map(|x| (x - mid[i]).powi(2)).sum::<f64>() / w.len() as f64).sqrt();
+        up[i] = mid[i] + k * sd;
+        lo[i] = mid[i] - k * sd;
+    }
+    [mid, up, lo]
+}
+
+/// The volume-weighted average price of each session so far, from each bar's typical price
+/// (high + low + close) / 3; `session[i]` is bar i's session. NaN before any volume.
+pub fn vwap_series(
+    high: &[f64],
+    low: &[f64],
+    close: &[f64],
+    volume: &[f64],
+    session: &[i64],
+) -> Vec<f64> {
+    let mut out = vec![f64::NAN; close.len()];
+    let (mut pv, mut v) = (0.0, 0.0);
+    for i in 0..close.len() {
+        if i > 0 && session[i] != session[i - 1] {
+            (pv, v) = (0.0, 0.0);
+        }
+        pv += (high[i] + low[i] + close[i]) / 3.0 * volume[i];
+        v += volume[i];
+        if v > 0.0 {
+            out[i] = pv / v;
+        }
+    }
+    out
+}
+
+/// Swing highs and lows: bars whose high (low) is the highest (lowest) of `side` bars each side.
+pub fn swings(high: &[f64], low: &[f64], side: usize) -> (Vec<usize>, Vec<usize>) {
+    let n = high.len();
+    let (mut tops, mut bottoms) = (Vec::new(), Vec::new());
+    for i in side..n.saturating_sub(side) {
+        let w = i - side..=i + side;
+        if w.clone().all(|j| high[j] <= high[i]) {
+            tops.push(i);
+        }
+        if w.clone().all(|j| low[j] >= low[i]) {
+            bottoms.push(i);
+        }
+    }
+    (tops, bottoms)
+}
+
+/// A stretch of tight trading: bars `start..=end`, and its low and high (a close above the high
+/// is a breakout).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Consolidation {
+    pub start: usize,
+    pub end: usize,
+    pub low: f64,
+    pub high: f64,
+}
+
+/// Every consolidation, left to right without overlaps: from each bar, the longest run whose
+/// range stays within `CONSOLIDATION_ATR` × the ATR of the `ATR_PERIOD` bars before it, kept
+/// when it is `CONSOLIDATION_MIN` bars or more.
+pub fn consolidations(high: &[f64], low: &[f64], close: &[f64]) -> Vec<Consolidation> {
+    let n = close.len();
+    let mut out = Vec::new();
+    let mut i = ATR_PERIOD + 1;
+    while i < n {
+        let before = i - ATR_PERIOD - 1..i;
+        let Some(atr) = atr(
+            &high[before.clone()],
+            &low[before.clone()],
+            &close[before],
+            ATR_PERIOD,
+        ) else {
+            i += 1;
+            continue;
+        };
+        let (mut lo, mut hi, mut e) = (low[i], high[i], i);
+        while e + 1 < n && high[e + 1].max(hi) - low[e + 1].min(lo) <= CONSOLIDATION_ATR * atr {
+            e += 1;
+            lo = lo.min(low[e]);
+            hi = hi.max(high[e]);
+        }
+        if e + 1 - i >= CONSOLIDATION_MIN && hi - lo <= CONSOLIDATION_ATR * atr {
+            out.push(Consolidation {
+                start: i,
+                end: e,
+                low: lo,
+                high: hi,
+            });
+            i = e + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chart_tools_match_hand_worked_values() {
+        let closes: Vec<f64> = (0..60)
+            .map(|i| 100.0 + (i as f64 * 0.7).sin() * 5.0 + i as f64 * 0.2)
+            .collect();
+        // RSI's last value is the one-shot RSI's; a rising series is 100.
+        let r = rsi_series(&closes, RSI_PERIOD);
+        assert!((r[59] - rsi(&closes, RSI_PERIOD).unwrap()).abs() < 1e-9);
+        assert!(r[13].is_nan() && r[14].is_finite());
+        assert_eq!(rsi_series(&[1.0, 2.0, 3.0, 4.0], 2)[3], 100.0);
+        // MACD is the EMA gap; its signal starts once the line has 9 values.
+        let [line, sig, hist] = macd_series(&closes, MACD_FAST, MACD_SLOW, MACD_SIGNAL);
+        let (f, s) = (ema_series(&closes, 12), ema_series(&closes, 26));
+        assert!((line[40] - (f[40] - s[40])).abs() < 1e-12);
+        assert!(sig[25 + 7].is_nan() && sig[25 + 8].is_finite());
+        assert!((hist[50] - (line[50] - sig[50])).abs() < 1e-12);
+        // Bollinger: 1, 2, 3 → mean 2, population sd √(2/3).
+        let [m, u, l] = bollinger_series(&[1.0, 2.0, 3.0], 3, 2.0);
+        assert_eq!(m[2], 2.0);
+        assert!(
+            (u[2] - (2.0 + 2.0 * (2.0f64 / 3.0).sqrt())).abs() < 1e-12
+                && (l[2] - (2.0 - 2.0 * (2.0f64 / 3.0).sqrt())).abs() < 1e-12
+        );
+        // VWAP restarts each session: typical prices 10 and 20, volumes 1 and 3 → 17.5.
+        let v = vwap_series(
+            &[10.0, 20.0, 5.0],
+            &[10.0, 20.0, 5.0],
+            &[10.0, 20.0, 5.0],
+            &[1.0, 3.0, 2.0],
+            &[1, 1, 2],
+        );
+        assert_eq!(v, vec![10.0, 17.5, 5.0]);
+        // A peak and a trough with 2 bars each side.
+        let h = [1.0, 2.0, 5.0, 2.0, 1.0, 2.0, 3.0];
+        assert_eq!(swings(&h, &h, 2), (vec![2], vec![4]));
+    }
+
+    #[test]
+    fn a_tight_stretch_after_a_swinging_one_is_a_consolidation() {
+        // 30 bars climbing 1 a day with a 4-point range, then 10 bars inside 100–101, then a
+        // breakout far above the box.
+        let mut high = Vec::new();
+        let mut low = Vec::new();
+        for i in 0..30 {
+            let c = 61.0 + i as f64;
+            high.push(c + 2.0);
+            low.push(c - 2.0);
+        }
+        for _ in 0..10 {
+            high.push(101.0);
+            low.push(100.0);
+        }
+        high.push(120.0);
+        low.push(112.0);
+        let close: Vec<f64> = high.iter().zip(&low).map(|(h, l)| (h + l) / 2.0).collect();
+        let boxes = consolidations(&high, &low, &close);
+        // The trend is no box; the flat run is, and the breakout isn't in it.
+        let last = boxes.last().expect("a box");
+        assert_eq!(
+            (last.start, last.end, last.low, last.high),
+            (30, 39, 100.0, 101.0),
+            "{boxes:?}"
+        );
+        assert!(boxes.iter().all(|b| b.start >= 28), "{boxes:?}");
+    }
+
     use super::*;
 
     #[test]

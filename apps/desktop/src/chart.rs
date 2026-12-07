@@ -32,33 +32,81 @@ pub const STYLES: [(&str, &str); 5] = [
 ];
 /// "Bars" are candles this thin: the high-low line with the open-to-close body as a narrow bar.
 const BAR_BODY: f32 = 0.15;
-/// What can be drawn over the prices (0.23), saved in Settings. The averages are the ones the
-/// lean reads (`lean::TREND_DAYS` is the 200); no other indicator has passed a test here.
-pub const LAYERS: [(&str, &str); 4] = [
-    ("avg50", "50-day average"),
-    ("avg200", "200-day average"),
+/// What can be drawn over the prices (0.23, 0.24), saved in Settings. Drawing tools, not calls:
+/// none of them has passed a test here (CHART-TO-QUANT), apart from the 200-day average the lean
+/// reads.
+pub const LAYERS: [(&str, &str); 16] = [
+    ("avg5", "5-day"),
+    ("avg10", "10-day"),
+    ("avg20", "20-day"),
+    ("avg50", "50-day"),
+    ("avg200", "200-day"),
+    ("ema", "Exponential"),
+    ("bollinger", "Bollinger"),
+    ("vwap", "VWAP"),
+    ("levels", "Support & resistance"),
+    ("prev", "Yesterday's high, low, close"),
+    ("year", "52-week high, low"),
+    ("boxes", "Find consolidation"),
+    ("rsi", "RSI"),
+    ("macd", "MACD"),
     ("volume", "Volume"),
     ("log", "Log scale"),
 ];
+/// The averages offered, with the colour each is drawn in (`tokens::series`).
+const AVERAGES: [(&str, usize, usize); 5] = [
+    ("avg5", 5, 9),
+    ("avg10", 10, 5),
+    ("avg20", 20, 7),
+    ("avg50", 50, 8),
+    ("avg200", 200, 6),
+];
+/// How many support and how many resistance levels are drawn: the nearest to the price.
+const LEVELS_EACH: usize = 2;
+/// The 52-week high and low: about 250 sessions.
+const YEAR_BARS: usize = 250;
+
+/// The nearest swing lows under `price` (support) and swing highs over it (resistance), up to
+/// `LEVELS_EACH` of each, nearest first.
+pub fn support_resistance(bars: &[Bar], price: f64) -> (Vec<f64>, Vec<f64>) {
+    let (h, l): (Vec<f64>, Vec<f64>) = bars.iter().map(|b| (b.high, b.low)).unzip();
+    let (tops, bottoms) = gm_domain::indicators::swings(&h, &l, gm_domain::indicators::SWING_SIDE);
+    let mut support: Vec<f64> = bottoms
+        .iter()
+        .map(|&i| l[i])
+        .filter(|p| *p < price)
+        .collect();
+    let mut resistance: Vec<f64> = tops.iter().map(|&i| h[i]).filter(|p| *p > price).collect();
+    support.sort_by(|a, b| b.total_cmp(a));
+    resistance.sort_by(f64::total_cmp);
+    support.dedup_by(|a, b| (*a / *b - 1.0).abs() < 0.002);
+    resistance.dedup_by(|a, b| (*a / *b - 1.0).abs() < 0.002);
+    support.truncate(LEVELS_EACH);
+    resistance.truncate(LEVELS_EACH);
+    (support, resistance)
+}
+
+/// What the latest consolidation box says: "Tight for 12 days between ₹98.20 and ₹101.40:
+/// a close above ₹101.40 breaks out".
+pub fn box_words(b: &gm_domain::indicators::Consolidation, last_index: usize, last: f64) -> String {
+    let days = b.end + 1 - b.start;
+    let state = if b.end == last_index {
+        format!("a close above ₹{} breaks out", fmt::price(b.high))
+    } else if last > b.high {
+        "it has broken out above it".to_string()
+    } else if last < b.low {
+        "it has broken down below it".to_string()
+    } else {
+        "it is back inside it".to_string()
+    };
+    format!(
+        "Tight for {days} bars between ₹{} and ₹{}: {state}",
+        fmt::price(b.low),
+        fmt::price(b.high)
+    )
+}
 /// Volume bars take the bottom fifth of the plot.
 const VOLUME_SHARE: f32 = 0.2;
-
-/// The simple average of the last `days` closes at each bar of `all` that has that many, as
-/// (position in the window starting at `start`, average) for bars in `start..end`.
-pub fn average(all: &[Bar], days: usize, start: usize, end: usize) -> Vec<(f64, f64)> {
-    let mut sum = 0.0;
-    let mut out = Vec::new();
-    for (i, b) in all.iter().enumerate().take(end) {
-        sum += b.close;
-        if i >= days {
-            sum -= all[i - days].close;
-        }
-        if i + 1 >= days && i >= start {
-            out.push(((i - start) as f64, sum / days as f64));
-        }
-    }
-    out
-}
 
 /// Another symbol's closes on the shown bars' days, rebased to the shown close on the first day
 /// both have: (position, rebased price).
@@ -117,7 +165,7 @@ const SESSION_GAP: i64 = 6 * 3600;
 /// session's first trade in IST, which is the exchange's own date for every market from Europe
 /// westward and Japan eastward: a US session starts at 20:00 IST on New York's date and runs
 /// past IST midnight, crypto's day starts at 05:30 IST on the UTC date.
-pub fn today_bar(points: &[(i64, f64, f64, f64, f64)]) -> Option<Bar> {
+pub fn today_bar(points: &[crate::api::Minute]) -> Option<Bar> {
     // The latest session: the points after the last pause longer than `SESSION_GAP`.
     let from = points
         .windows(2)
@@ -129,7 +177,7 @@ pub fn today_bar(points: &[(i64, f64, f64, f64, f64)]) -> Option<Bar> {
         .format("%Y-%m-%d")
         .to_string();
     Some(Bar {
-        volume: 0.0,
+        volume: points.iter().map(|p| p.5).sum(),
         date,
         open: first.1,
         high: points.iter().map(|p| p.2).fold(f64::NEG_INFINITY, f64::max),
@@ -140,7 +188,7 @@ pub fn today_bar(points: &[(i64, f64, f64, f64, f64)]) -> Option<Bar> {
 
 /// Intraday bars from (start, open, high, low, close), labelled in IST: times for one day, day
 /// and time for longer ranges. "3d" keeps the last three sessions.
-pub fn intraday_bars(range: &str, points: &[(i64, f64, f64, f64, f64)]) -> (Vec<Bar>, Vec<i64>) {
+pub fn intraday_bars(range: &str, points: &[crate::api::Minute]) -> (Vec<Bar>, Vec<i64>) {
     let ist = |t: i64| chrono::DateTime::from_timestamp(t + 330 * 60, 0).unwrap_or_default();
     let mut points = points.to_vec();
     if range == "3d" {
@@ -158,8 +206,8 @@ pub fn intraday_bars(range: &str, points: &[(i64, f64, f64, f64, f64)]) -> (Vec<
     };
     let bars = points
         .iter()
-        .map(|&(t, open, high, low, close)| Bar {
-            volume: 0.0,
+        .map(|&(t, open, high, low, close, volume)| Bar {
+            volume,
             date: ist(t).format(format).to_string(),
             open,
             high,
@@ -344,7 +392,7 @@ impl PriceChart {
     pub fn set_intraday(
         &mut self,
         range: &'static str,
-        points: &[(i64, f64, f64, f64, f64)],
+        points: &[crate::api::Minute],
         cx: &mut Context<Self>,
     ) {
         let (bars, starts) = intraday_bars(range, points);
@@ -724,47 +772,176 @@ impl Render for PriceChart {
         let geo = self.geo();
         // Drawn over the prices (daily bars only for the averages and the comparison).
         let mut over: Vec<Overlay> = Vec::new();
+        let closes: Vec<f64> = all.iter().map(|b| b.close).collect();
+        let (from, to) = (self.start, self.end);
+        // A series over every bar, cut to the bars on show (NaN where it has no value yet).
+        let window = |v: &[f64]| -> Vec<(f64, f64)> {
+            (from..to)
+                .filter(|&i| v[i].is_finite())
+                .map(|i| ((i - from) as f64, v[i]))
+                .collect()
+        };
         if !intraday {
-            // Yellow, magenta and cyan in `tokens::series`: apart from the green and red candles
-            // and from each other (the first five are one family of blues).
-            for (k, days, ix) in [("avg50", 50, 8), ("avg200", 200, 6)] {
+            // Colours from `tokens::series` past the first five (one family of blues).
+            let ema = self.has("ema");
+            for (k, days, ix) in AVERAGES {
                 if self.has(k) {
+                    let v = if ema {
+                        gm_domain::indicators::ema_series(&closes, days)
+                    } else {
+                        gm_domain::indicators::sma_series(&closes, days)
+                    };
                     over.push((
-                        average(&all, days, self.start, self.end),
+                        window(&v),
                         crate::tokens::series(ix, cx),
-                        format!("{days}-day average"),
+                        format!(
+                            "{days}-day {}",
+                            if ema {
+                                "exponential average"
+                            } else {
+                                "average"
+                            }
+                        ),
                     ));
                 }
             }
             if let Some((sym, other)) = &self.versus {
                 over.push((
                     versus(&shown, other),
-                    crate::tokens::series(7, cx),
+                    crate::tokens::series(0, cx),
                     format!("{sym}, from the same start"),
                 ));
             }
         }
+        if self.has("bollinger") {
+            let [_, up, lo] = gm_domain::indicators::bollinger_series(
+                &closes,
+                gm_domain::indicators::BOLLINGER_DAYS,
+                gm_domain::indicators::BOLLINGER_K,
+            );
+            over.push((
+                window(&up),
+                pal.mid,
+                "Bollinger bands: the 20-bar average, two usual swings above and below".into(),
+            ));
+            over.push((window(&lo), pal.mid, String::new()));
+        }
+        if let (true, Some(i)) = (self.has("vwap"), &self.intraday) {
+            let (h, l): (Vec<f64>, Vec<f64>) = all.iter().map(|b| (b.high, b.low)).unzip();
+            let vol: Vec<f64> = all.iter().map(|b| b.volume).collect();
+            let day: Vec<i64> = i.starts.iter().map(|t| (t + 330 * 60) / 86_400).collect();
+            if vol.iter().any(|v| *v > 0.0) {
+                let v = gm_domain::indicators::vwap_series(&h, &l, &closes, &vol, &day);
+                over.push((
+                    window(&v),
+                    crate::tokens::series(8, cx),
+                    "VWAP (the day's average price by volume)".into(),
+                ));
+            }
+        }
+        // Flat lines across the plot: (price, colour, label).
+        let mut levels: Vec<(f64, gpui_kit::Hsla, String)> = Vec::new();
+        if self.has("levels") {
+            let (support, resistance) = support_resistance(&all, last.close);
+            levels.extend(
+                support
+                    .into_iter()
+                    .map(|p| (p, pal.up, format!("Support {}", fmt::price(p)))),
+            );
+            levels.extend(
+                resistance
+                    .into_iter()
+                    .map(|p| (p, pal.down, format!("Resistance {}", fmt::price(p)))),
+            );
+        }
+        // Daily bars, whatever is on show: the session before the latest, and the last year.
+        let daily = &self.bars;
+        if let (true, Some(y)) = (
+            self.has("prev"),
+            daily.len().checked_sub(2).map(|k| &daily[k]),
+        ) {
+            levels.push((
+                y.high,
+                pal.mid,
+                format!("Yesterday's high {}", fmt::price(y.high)),
+            ));
+            levels.push((
+                y.low,
+                pal.mid,
+                format!("Yesterday's low {}", fmt::price(y.low)),
+            ));
+            levels.push((
+                y.close,
+                pal.mid,
+                format!("Yesterday's close {}", fmt::price(y.close)),
+            ));
+        }
+        if self.has("year") && !daily.is_empty() {
+            let year = &daily[daily.len().saturating_sub(YEAR_BARS)..];
+            let hi = year
+                .iter()
+                .map(|b| b.high)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let lo = year.iter().map(|b| b.low).fold(f64::INFINITY, f64::min);
+            levels.push((hi, pal.up, format!("52-week high {}", fmt::price(hi))));
+            levels.push((lo, pal.down, format!("52-week low {}", fmt::price(lo))));
+        }
+        // Only the levels inside the prices on show are drawn.
+        if let Some(g) = geo {
+            levels.retain(|(p, _, _)| *p > g.lo && *p < g.hi);
+        }
+        // Consolidation boxes on the bars on show, and what the latest says.
+        let boxes: Vec<gm_domain::indicators::Consolidation> = if self.has("boxes") {
+            let (h, l): (Vec<f64>, Vec<f64>) = all.iter().map(|b| (b.high, b.low)).unzip();
+            gm_domain::indicators::consolidations(&h, &l, &closes)
+                .into_iter()
+                .filter(|b| b.end >= from && b.start < to)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let box_note = if self.has("boxes") {
+            Some(match boxes.last() {
+                Some(b) => box_words(b, all.len() - 1, last.close),
+                None => "No consolidation on show: no stretch of 5 or more bars stayed within 1.5 times the usual daily range.".into(),
+            })
+        } else {
+            None
+        };
         let volumes: Vec<f64> = if self.has("volume") {
             shown.iter().map(|b| b.volume).collect()
         } else {
             Vec::new()
         };
-        let legend = h_flex()
-            .gap_3()
-            .text_xs()
-            .children(over.iter().map(|(_, c, label)| {
-                h_flex()
-                    .gap_1()
-                    .items_center()
-                    .child(
-                        div()
-                            .w(crate::tokens::SWATCH)
-                            .h(crate::tokens::LINE_BOLD)
-                            .bg(*c),
-                    )
-                    .child(label.clone())
-            }));
+        let legend = h_flex().gap_3().flex_wrap().text_xs().children(
+            over.iter()
+                .filter(|o| !o.2.is_empty())
+                .map(|(_, c, label)| {
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .w(crate::tokens::SWATCH)
+                                .h(crate::tokens::LINE_BOLD)
+                                .bg(*c),
+                        )
+                        .child(label.clone())
+                }),
+        );
         let painted_over = over.clone();
+        let painted_levels = levels.clone();
+        let painted_boxes: Vec<(f64, f64, f64, f64)> = boxes
+            .iter()
+            .map(|b| {
+                (
+                    b.start.max(from) as f64 - from as f64,
+                    (b.end.min(to - 1) - from) as f64,
+                    b.low,
+                    b.high,
+                )
+            })
+            .collect();
         // The mouse, snapped to its bar.
         let hovered = self.hover.zip(geo).and_then(|((x, y), g)| {
             (x >= 0.0 && x <= g.w && y >= 0.0 && y <= g.h).then(|| (g.bar_at(x), y))
@@ -1037,6 +1214,20 @@ impl Render for PriceChart {
                             );
                         }
                     }
+                    // Consolidation boxes, behind the latest price.
+                    for (s, e, lo, hi) in &painted_boxes {
+                        let half = slot / 2.0;
+                        window.paint_quad(fill(
+                            Bounds::from_corners(
+                                at(g.x(*s) - half, g.y(*hi)),
+                                at(g.x(*e) + half, g.y(*lo)),
+                            ),
+                            pal.fan_inner,
+                        ));
+                    }
+                    for (p, c, _) in &painted_levels {
+                        hline(g.y(*p), *c, window);
+                    }
                     // The latest price, across the whole plot.
                     hline(g.y(last.close), pal.mid, window);
                     // Lines drawn by hand.
@@ -1124,6 +1315,30 @@ impl Render for PriceChart {
             if let Some((_, y)) = hovered {
                 labels.push(tag(y, fmt::price(g.price_at(y)), fg, bg).into_any_element());
             }
+            // Each level's name at the left of its line; a name that would sit on another's is
+            // left off (its line is still drawn).
+            let mut placed: Vec<f32> = Vec::new();
+            for (p, c, words) in &levels {
+                let y = g.y(*p);
+                if placed
+                    .iter()
+                    .any(|q| (q - y).abs() < f32::from(crate::tokens::CHART_TAG_H))
+                {
+                    continue;
+                }
+                placed.push(y);
+                labels.push(
+                    div()
+                        .absolute()
+                        .left(crate::tokens::ZERO)
+                        .top(crate::tokens::at(g.y(*p)) - crate::tokens::CHART_TAG_H)
+                        .px_1()
+                        .text_xs()
+                        .text_color(crate::tokens::ink(*c, cx))
+                        .child(words.clone())
+                        .into_any_element(),
+                );
+            }
             for ((ia, pa), (ib, pb), words) in &lines {
                 let (x, y) = if ia > ib {
                     (g.x(*ia), g.y(*pa))
@@ -1146,6 +1361,142 @@ impl Render for PriceChart {
                         .child(words.clone())
                         .into_any_element(),
                 );
+            }
+        }
+        // Lower panes: RSI and MACD over the same bars (0.24).
+        let mut panes: Vec<AnyElement> = Vec::new();
+        if let Some(g) = geo {
+            let w = g.w;
+            let pane = |title: String,
+                        lines: Vec<(Vec<(f64, f64)>, gpui_kit::Hsla)>,
+                        bars: Vec<(f64, f64)>,
+                        lo: f64,
+                        hi: f64,
+                        marks: Vec<f64>| {
+                let span = (hi - lo).max(1e-9);
+                let x = move |i: f64| (i as f32 + 0.5) / g.n as f32 * w;
+                v_flex()
+                    .child(div().text_xs().text_color(muted).child(title))
+                    .child(
+                        div()
+                            .h(crate::tokens::INDICATOR_H)
+                            .w_full()
+                            .relative()
+                            .child(
+                                canvas(
+                                    |_, _, _| {},
+                                    move |b, _, window, _| {
+                                        let (bw, bh) = (
+                                            f32::from(b.size.width).max(1.0),
+                                            f32::from(b.size.height).max(1.0),
+                                        );
+                                        let y = |v: f64| ((hi - v) / span) as f32;
+                                        for m in &marks {
+                                            let top = b.origin.y + b.size.height * y(*m);
+                                            window.paint_quad(fill(
+                                                Bounds::from_corners(
+                                                    point(b.origin.x, top),
+                                                    point(
+                                                        b.origin.x + b.size.width * (w / bw),
+                                                        top + crate::tokens::LINE_THIN,
+                                                    ),
+                                                ),
+                                                pal.track,
+                                            ));
+                                        }
+                                        let zero = y(0.0);
+                                        for (i, v) in &bars {
+                                            let (a, c) = (zero.min(y(*v)), zero.max(y(*v)));
+                                            let cx_ = x(*i) / bw;
+                                            let half = 0.35 * w / g.n as f32 / bw;
+                                            window.paint_quad(fill(
+                                                Bounds::from_corners(
+                                                    point(
+                                                        b.origin.x + b.size.width * (cx_ - half),
+                                                        b.origin.y + b.size.height * a,
+                                                    ),
+                                                    point(
+                                                        b.origin.x + b.size.width * (cx_ + half),
+                                                        b.origin.y
+                                                            + b.size.height * c.max(a + 1.0 / bh),
+                                                    ),
+                                                ),
+                                                if *v >= 0.0 {
+                                                    pal.up_soft
+                                                } else {
+                                                    pal.down_soft
+                                                },
+                                            ));
+                                        }
+                                        for (pts, c) in &lines {
+                                            let f: Vec<(f32, f32)> = pts
+                                                .iter()
+                                                .map(|(i, v)| (x(*i) / bw, y(*v)))
+                                                .collect();
+                                            crate::futures::paint_line(
+                                                b,
+                                                &f,
+                                                crate::tokens::LINE_BOLD,
+                                                *c,
+                                                window,
+                                            );
+                                        }
+                                    },
+                                )
+                                .size_full(),
+                            ),
+                    )
+                    .into_any_element()
+            };
+            if self.has("rsi") {
+                let r =
+                    gm_domain::indicators::rsi_series(&closes, gm_domain::indicators::RSI_PERIOD);
+                let now = r.last().copied().filter(|v| v.is_finite());
+                panes.push(pane(
+                    format!(
+                        "RSI (14 bars): {} · over 70 is often called overbought and under 30 oversold; not a tested signal here",
+                        now.map_or("not enough bars".into(), |v| format!("{v:.0}"))
+                    ),
+                    vec![(window(&r), crate::tokens::series(6, cx))],
+                    Vec::new(),
+                    0.0,
+                    100.0,
+                    vec![30.0, 50.0, 70.0],
+                ));
+            }
+            if self.has("macd") {
+                let [line, sig, hist] = gm_domain::indicators::macd_series(
+                    &closes,
+                    gm_domain::indicators::MACD_FAST,
+                    gm_domain::indicators::MACD_SLOW,
+                    gm_domain::indicators::MACD_SIGNAL,
+                );
+                let (l, s, h) = (window(&line), window(&sig), window(&hist));
+                let m = l
+                    .iter()
+                    .chain(&s)
+                    .chain(&h)
+                    .map(|p| p.1.abs())
+                    .fold(1e-9, f64::max);
+                let now = match (line.last(), sig.last()) {
+                    (Some(a), Some(b)) if a.is_finite() && b.is_finite() => format!(
+                        "{} its signal line by {}",
+                        if a >= b { "above" } else { "below" },
+                        fmt::price((a - b).abs())
+                    ),
+                    _ => "not enough bars".into(),
+                };
+                panes.push(pane(
+                    format!("MACD (12, 26, 9): {now} · bars are the gap; not a tested signal here"),
+                    vec![
+                        (l, crate::tokens::series(5, cx)),
+                        (s, crate::tokens::series(8, cx)),
+                    ],
+                    h,
+                    -m,
+                    m,
+                    vec![0.0],
+                ));
             }
         }
         let hint = if self.draw {
@@ -1244,6 +1595,13 @@ impl Render for PriceChart {
                         }
                     })),
             )
+            .children(box_note.map(|n| {
+                div()
+                    .text_sm()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(n)
+            }))
+            .children(panes)
     }
 }
 
@@ -1329,12 +1687,28 @@ mod tests {
         let all: Vec<Bar> = (0..10)
             .map(|i| bar(&format!("d{i}"), 1.0, 1.0, 1.0, (i + 1) as f64))
             .collect();
-        // 3-day average shown from bar 5 to 8: (4+5+6)/3 = 5 at bar 5 ...
+        // Support and resistance: the nearest swing low under the price and high over it.
+        let zig: Vec<Bar> = [
+            5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0,
+        ]
+        .iter()
+        .chain(&[8.0, 7.0, 6.0, 5.0, 6.0, 7.0])
+        .enumerate()
+        .map(|(i, c)| bar(&format!("z{i}"), *c, *c, *c, *c))
+        .collect();
+        let (support, resistance) = support_resistance(&zig, 7.5);
+        assert_eq!((support, resistance), (vec![4.0], vec![9.0, 10.0]));
+        let b = gm_domain::indicators::Consolidation {
+            start: 3,
+            end: 9,
+            low: 98.2,
+            high: 101.4,
+        };
         assert_eq!(
-            average(&all, 3, 5, 8),
-            vec![(0.0, 5.0), (1.0, 6.0), (2.0, 7.0)]
+            box_words(&b, 9, 100.0),
+            "Tight for 7 bars between ₹98.20 and ₹101.40: a close above ₹101.40 breaks out"
         );
-        assert!(average(&all, 20, 0, 10).is_empty());
+        assert!(box_words(&b, 12, 103.0).ends_with("it has broken out above it"));
         let other: std::collections::HashMap<String, f64> =
             [("d2".to_string(), 50.0), ("d3".to_string(), 100.0)].into();
         // Starts at d2's close (3), then doubles with the other.
@@ -1374,9 +1748,18 @@ mod tests {
     fn intraday_bars_keep_three_sessions_for_3d_and_today_is_one_bar() {
         // Four IST days (09:15 IST = 03:45 UTC), two bars each, 5 minutes apart.
         let day0 = 1_796_010_300i64; // 2026-11-30 03:45 UTC
-        let points: Vec<(i64, f64, f64, f64, f64)> = (0..4)
+        let points: Vec<crate::api::Minute> = (0..4)
             .flat_map(|d| {
-                (0..2).map(move |k| (day0 - (3 - d) * 86_400 + k * 300, 100.0, 101.0, 99.0, 100.5))
+                (0..2).map(move |k| {
+                    (
+                        day0 - (3 - d) * 86_400 + k * 300,
+                        100.0,
+                        101.0,
+                        99.0,
+                        100.5,
+                        0.0,
+                    )
+                })
             })
             .collect();
         let (bars, starts) = intraday_bars("3d", &points);
@@ -1397,9 +1780,9 @@ mod tests {
         // 2 Dec 2026, 14:30 UTC (20:00 IST) to 3 Dec 02:00 IST (20:30 UTC).
         let open = 1_796_221_800;
         let points = [
-            (open, 100.0, 101.0, 99.5, 100.5),
-            (open + 4 * 3600, 100.5, 103.0, 100.0, 102.0),
-            (open + 6 * 3600, 102.0, 102.5, 98.0, 99.0),
+            (open, 100.0, 101.0, 99.5, 100.5, 0.0),
+            (open + 4 * 3600, 100.5, 103.0, 100.0, 102.0, 0.0),
+            (open + 6 * 3600, 102.0, 102.5, 98.0, 99.0, 0.0),
         ];
         let b = today_bar(&points).unwrap();
         assert_eq!(b.date, "2026-12-02");
@@ -1420,7 +1803,11 @@ mod tests {
             .detach();
             chart.update(cx, |c, cx| {
                 c.set(vec![bar("2026-11-27", 1.0, 1.0, 1.0, 1.0)], 250, cx);
-                c.set_intraday("1d", &[(1_796_010_300, 100.0, 100.0, 100.0, 100.0)], cx);
+                c.set_intraday(
+                    "1d",
+                    &[(1_796_010_300, 100.0, 100.0, 100.0, 100.0, 0.0)],
+                    cx,
+                );
                 // Another instrument opens while 1D is on show.
                 c.set(vec![bar("2026-11-27", 50.0, 50.0, 50.0, 50.0)], 250, cx);
                 assert!(c.intraday.is_none(), "the old 1-minute bars are gone");
@@ -1455,7 +1842,11 @@ mod tests {
                 let t = c.bars.last().unwrap();
                 assert_eq!((t.close, t.high), (102.0, 102.0));
                 // One-minute bars: a trade inside the last bar updates it, a later one starts a new bar.
-                c.set_intraday("1d", &[(1_796_010_300, 100.0, 100.0, 100.0, 100.0)], cx);
+                c.set_intraday(
+                    "1d",
+                    &[(1_796_010_300, 100.0, 100.0, 100.0, 100.0, 0.0)],
+                    cx,
+                );
                 c.live(100.4, 1_796_010_330, cx);
                 assert_eq!(c.intraday.as_ref().unwrap().bars.len(), 1);
                 c.live(100.6, 1_796_010_300 + 125, cx);
@@ -1717,7 +2108,7 @@ mod tests {
                 c.set(vec![bar("2026-11-27", 1.0, 1.0, 1.0, 1.0)], 250, cx);
                 let t0 = 1_796_010_300;
                 let pts: Vec<_> = (0..100)
-                    .map(|i| (t0 + 60 * i, 100.0, 100.0, 100.0, 100.0))
+                    .map(|i| (t0 + 60 * i, 100.0, 100.0, 100.0, 100.0, 0.0))
                     .collect();
                 c.set_intraday("1d", &pts, cx);
                 assert_eq!((c.start, c.end), (0, 100), "a new range shows all its bars");

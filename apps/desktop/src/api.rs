@@ -1001,7 +1001,10 @@ pub struct Quote {
 
 /// Intraday bars (start, open, high, low, close) for "1d" (1-minute), "5d" (5-minute) or
 /// "1mo" (30-minute); "3d" asks for "5d" and the chart keeps the last three sessions.
-pub async fn intraday(symbol: &str, range: &str) -> Result<Vec<(i64, f64, f64, f64, f64)>, String> {
+/// One intraday bar: start (Unix seconds), open, high, low, close and shares traded.
+pub type Minute = (i64, f64, f64, f64, f64, f64);
+
+pub async fn intraday(symbol: &str, range: &str) -> Result<Vec<Minute>, String> {
     let range = if range == "3d" { "5d" } else { range };
     let v = get(&format!(
         "/api/v1/intraday?symbol={}&range={range}",
@@ -1020,6 +1023,7 @@ pub async fn intraday(symbol: &str, range: &str) -> Result<Vec<(i64, f64, f64, f
                 p["high"].as_f64()?,
                 p["low"].as_f64()?,
                 p["close"].as_f64()?,
+                p["volume"].as_f64().unwrap_or(0.0),
             ))
         })
         .collect())

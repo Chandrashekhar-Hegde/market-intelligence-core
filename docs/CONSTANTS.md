@@ -250,6 +250,18 @@ round trip is buy plus sell; GST is 18% on brokerage, exchange and SEBI fees.
 | `EXIT_MINUTE` | 15:20 | Market fact | Brokers square off intraday (MIS) positions from about 15:20 IST |
 | `UNIVERSE` | 150 | Display | The most traded NSE shares scanned at 09:21: one Yahoo request each, paced 4 at a time |
 
+## Chart tools (`indicators.rs`, 0.24)
+Drawing tools on the price chart, never a call. Standard parameters, as charting packages use them.
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `RSI_PERIOD` | 14 | Convention | Wilder (1978), *New Concepts in Technical Trading Systems* |
+| `MACD_FAST`, `MACD_SLOW`, `MACD_SIGNAL` | 12, 26, 9 | Convention | Gerald Appel's MACD as charting packages set it |
+| `BOLLINGER_DAYS`, `BOLLINGER_K` | 20, 2 | Convention | Bollinger (2001), *Bollinger on Bollinger Bands* |
+| `SWING_SIDE` | 5 | Display | A swing high or low is the extreme of 5 bars each side: about a week on daily bars |
+| `ATR_PERIOD` | 14 | Convention | Wilder's average true range |
+| `CONSOLIDATION_MIN` | 5 | Display | At least a trading week of tight bars |
+| `CONSOLIDATION_ATR` | 1.5 | Estimated | A random walk's 5-bar range is about 2.7 ATR (√5 × 1.2), so 1.5 is tight; a steady trend of half an ATR a day breaks it (test) |
+
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

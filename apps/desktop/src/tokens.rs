@@ -66,6 +66,8 @@ pub const FUTURES_H: Pixels = px(340.);
 /// A one-line status slot (small text) that keeps its height when empty, so loading never moves
 /// the page.
 pub const STATUS_H: Pixels = px(20.);
+/// A lower pane under the price chart (RSI, MACD).
+pub const INDICATOR_H: Pixels = px(90.);
 /// A status line that may wrap on a narrow panel keeps two lines, so the page doesn't move.
 pub const STATUS_2_H: Pixels = px(40.);
 /// The hover read-out over a chart: two lines of small text, fixed so the chart never shifts.

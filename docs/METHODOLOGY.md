@@ -445,6 +445,28 @@ The app's standing advice to a holder is "hold less when it moves more than usua
     each trading day's 1-minute bars for the NIFTY 50 and NIFTY (`intraday/<date>.jsonl` on the
     volume) to test the gap-down pattern on enough days.
 
+## Chart tools (0.24, `indicators.rs`)
+These are drawing tools on the Instrument chart. None drives a call: none has a CHART-TO-QUANT
+entry that earned one. Parameters are in CONSTANTS.
+- **Averages:** simple (`sma_series`) or exponential (`ema_series`, seeded with the first simple
+  mean) for 5, 10, 20, 50 and 200 days.
+- **RSI:** Wilder's 14-bar RSI at every bar (`rsi_series`); its last value equals the one-shot
+  `rsi`.
+- **MACD:** the 12-bar EMA minus the 26-bar, its 9-bar EMA signal, and the gap between them as
+  bars.
+- **Bollinger bands:** the 20-bar average ± 2 population standard deviations of those closes.
+- **VWAP:** Σ(typical price × volume) / Σ volume within each session, where the typical price is
+  (high + low + close) / 3.
+- **Support and resistance:** swing lows and highs (the extreme of 5 bars each side). Up to 2 of
+  each are drawn: the nearest under and over the latest price.
+- **Find consolidation:**
+  - From each bar, take the longest run whose whole range stays within 1.5 × the 14-bar average
+    true range before it; keep it when it is 5 or more bars, with no overlaps.
+  - A random walk's 5-bar range is about 2.7 ATR, so 1.5 is tight, and a steady trend of half an
+    ATR a day breaks it (tested).
+  - The latest box says whether a close above its high would break out, or whether the price has
+    already left it.
+
 ## Sell now (0.24, `lean::sell_now`)
 - A holding is **Sell now** when its price is at or under the lean's stop (`lean::stop_for`: the
   200-day average, or 4% under the price), or when today's news turned its lean to Avoid.
