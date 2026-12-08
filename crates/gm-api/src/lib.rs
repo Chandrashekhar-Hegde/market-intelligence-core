@@ -112,6 +112,7 @@ pub mod recorder;
 mod setup;
 mod suggest;
 mod today;
+mod why;
 
 #[derive(Clone)]
 struct AppState {
@@ -644,6 +645,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/company", get(company::route))
         .route("/api/v1/chart_signals", get(chart_signals::route))
         .route("/api/v1/suggest", get(suggest::route))
+        .route("/api/v1/why", get(why::route))
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))

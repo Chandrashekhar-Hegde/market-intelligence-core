@@ -71,6 +71,9 @@ pub struct InstrumentView {
     /// What the company says: numbers, announcements, reasons (0.26).
     story: Option<(String, Result<serde_json::Value, String>)>,
     _story_task: Option<Task<()>>,
+    /// Why, from four sides (0.26).
+    why: Option<(String, Result<serde_json::Value, String>)>,
+    _why_task: Option<Task<()>>,
     /// Charts vs maths (0.26).
     signals: Option<(String, Result<serde_json::Value, String>)>,
     _signals_task: Option<Task<()>>,
@@ -185,6 +188,8 @@ impl InstrumentView {
             _story_task: None,
             signals: None,
             _signals_task: None,
+            why: None,
+            _why_task: None,
             _goal_task: None,
             selected: 3,
             state: Load::Empty,
@@ -315,6 +320,15 @@ impl InstrumentView {
         }
         let s = symbol.clone();
         let s2 = s.clone();
+        let s4 = s.clone();
+        self._why_task = Some(cx.spawn(async move |this, cx| {
+            let got = api::why(&s4).await;
+            this.update(cx, |v, cx| {
+                v.why = Some((s4, got));
+                cx.notify();
+            })
+            .ok();
+        }));
         let s3 = s.clone();
         self._signals_task = Some(cx.spawn(async move |this, cx| {
             let got = api::chart_signals(&s3).await;
@@ -1583,6 +1597,14 @@ impl Render for InstrumentView {
                     body = v_flex();
                 }
                 body = body
+                    .children(
+                        self.why
+                            .as_ref()
+                            .filter(|(s, _)| *s == i.symbol)
+                            .and_then(|(_, r)| r.as_ref().ok())
+                            .filter(|v| v["available"] == true)
+                            .map(|v| why_card(v, cx)),
+                    )
                     .children(self.story.as_ref().filter(|(s, _)| *s == i.symbol && self.is_share()).and_then(|(_, r)| r.as_ref().ok()).map(|v| company_says(v, cx)))
                     .children(self.signals.as_ref().filter(|(s, _)| *s == i.symbol).and_then(|(_, r)| r.as_ref().ok()).map(|v| charts_vs_maths(v, cx)))
                     // The trade above answers "should I buy now?"; this is the slower question.
@@ -1979,6 +2001,67 @@ pub fn company_lines(v: &serde_json::Value) -> (String, String, Vec<CompanyRow>)
     (head, facts, red.into_iter().chain(reasons).collect())
 }
 
+/// One side of "Why": its mark, its words and its rung on the evidence ladder.
+pub fn why_rows(v: &serde_json::Value) -> Vec<(i64, String)> {
+    v["sides"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            let rung = match s["rung"].as_str() {
+                Some("lean") => "tested on NSE, a lean",
+                Some("context") => "the market today",
+                _ => "a reason, not tested",
+            };
+            let mark = match s["direction"].as_i64() {
+                Some(1) => "↑",
+                Some(-1) => "↓",
+                _ => "–",
+            };
+            (
+                s["direction"].as_i64().unwrap_or(0),
+                format!(
+                    "{} {mark} {} ({rung})",
+                    s["side"].as_str().unwrap_or(""),
+                    s["text"].as_str().unwrap_or("")
+                ),
+            )
+        })
+        .collect()
+}
+
+/// "Why, from four sides" (0.26): what the maths, the news, the market and the company say.
+fn why_card(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
+    let t = cx.theme();
+    let pal = crate::tokens::palette(cx);
+    crate::ui::card(cx)
+        .mt_4()
+        .gap_1()
+        .child(
+            div()
+                .font_weight(FontWeight::BOLD)
+                .child("Why, from four sides"),
+        )
+        .children(
+            v["verdict"]
+                .as_str()
+                .map(|s| div().font_weight(FontWeight::SEMIBOLD).child(s.to_string())),
+        )
+        .children(why_rows(v).into_iter().map(|(d, line)| {
+            div()
+                .text_sm()
+                .when(d > 0, |x| x.text_color(pal.up))
+                .when(d < 0, |x| x.text_color(pal.down))
+                .child(line)
+        }))
+        .child(
+            div()
+                .text_xs()
+                .text_color(t.muted_foreground)
+                .child(v["how"].as_str().unwrap_or("").to_string()),
+        )
+}
+
 /// "Charts vs maths" (0.26): this share's chart signals of the last week, each with what it did
 /// across NSE, then the maths and which has been more accurate.
 fn charts_vs_maths(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
@@ -2043,6 +2126,33 @@ fn company_says(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn why_names_each_side_its_direction_and_its_rung() {
+        let v = serde_json::json!({"sides": [
+            {"side": "Maths", "direction": 0, "rung": "lean", "text": "Leans Wait: no clear trend."},
+            {"side": "Company", "direction": -1, "rung": "untested", "text": "debt is 3.1 times its equity"},
+            {"side": "Market", "direction": 1, "rung": "context", "text": "NIFTY 50 is 8.0% above its 200-day average."},
+        ]});
+        assert_eq!(
+            super::why_rows(&v),
+            vec![
+                (
+                    0,
+                    "Maths – Leans Wait: no clear trend. (tested on NSE, a lean)".to_string()
+                ),
+                (
+                    -1,
+                    "Company ↓ debt is 3.1 times its equity (a reason, not tested)".to_string()
+                ),
+                (
+                    1,
+                    "Market ↑ NIFTY 50 is 8.0% above its 200-day average. (the market today)"
+                        .to_string()
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn the_company_card_leads_with_red_flags_then_reasons() {
