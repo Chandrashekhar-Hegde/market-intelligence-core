@@ -24,6 +24,8 @@ pub struct ExploreView {
     /// The exchanges on offer (from the last answer), so the picker stays while one loads.
     markets: Vec<api::MarketChoice>,
     view: &'static str,
+    /// The penny card's study, shown on a click (0.26).
+    penny_maths: bool,
     kind: &'static str,
     search: Entity<InputState>,
     data: Option<Result<api::Universe, String>>,
@@ -71,6 +73,7 @@ impl ExploreView {
             _ => "consider",
         };
         let mut v = Self {
+            penny_maths: false,
             market: std::env::var("GM_DESKTOP_MARKET").unwrap_or_else(|_| "nse".into()),
             markets: Vec::new(),
             view,
@@ -604,9 +607,21 @@ impl Render for ExploreView {
                     .children(u.penny.as_ref().filter(|_| self.view == "penny").map(|p| {
                         crate::ui::card(cx)
                             .mb_2()
-                            .children(penny_lines(p).into_iter().enumerate().map(|(k, l)| {
-                                div().text_sm().when(k < 2, |d| d.font_weight(FontWeight::BOLD)).child(l)
+                            .children(penny_answer(p).into_iter().enumerate().map(|(k, l)| {
+                                div().text_sm().when(k == 0, |d| d.font_weight(FontWeight::BOLD)).child(l)
                             }))
+                            .child(
+                                Button::new("penny-maths")
+                                    .label(if self.penny_maths { "Hide how this is worked out" } else { "How this is worked out" })
+                                    .outline()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.penny_maths = !this.penny_maths;
+                                        cx.notify();
+                                    })),
+                            )
+                            .when(self.penny_maths, |d| {
+                                d.children(penny_lines(p).into_iter().map(|l| div().text_sm().text_color(muted).child(l)))
+                            })
                     }))
                     .children((self.view == "consider").then(|| {
                         div().w_full().mb_1().text_sm().child(safety_line())
@@ -918,6 +933,62 @@ fn traded(v: f64) -> String {
 
 /// What the penny card says (0.25): today's small-cap cycle and what it meant, how to hold
 /// penny shares, how often they went 10× or were wiped out, and why the list is ordered so.
+/// The penny card's plain answer (0.26): should you buy, your chances, what to do. The study
+/// behind it is `penny_lines`, shown on a click.
+pub fn penny_answer(p: &serde_json::Value) -> Vec<String> {
+    let f = |v: &serde_json::Value| v.as_f64().unwrap_or(f64::NAN);
+    let pc = |v: &serde_json::Value| format!("{:.0}%", f(v) * 100.0);
+    let b = &p["study"]["baskets_of_20"];
+    let lakh = |m: f64| format!("₹{}", fmt::count((m * 100.0).round() as usize * 1000));
+    let n = p["rule"]["basket"].as_u64().unwrap_or(20);
+    let years = p["rule"]["hold_years"].as_u64().unwrap_or(3);
+    let Some(c) = p["cycle"].as_object() else {
+        return vec!["Buy penny shares now? Still checking the small-cap cycle.".to_string()];
+    };
+    let (head, odds) = if c["window_open"] == true {
+        let a = &b["2016_19_rule_after_fall"];
+        (
+            format!(
+                "Buy penny shares now? Yes, as a basket: {n} from the safer list, equal money each, held {years} years."
+            ),
+            format!(
+                "Your chances: baskets like this, bought when small caps had fallen this far, lost money {} of the time and doubled {} of the time. ₹1 lakh typically became {}.",
+                pc(&a["lost_money"]),
+                pc(&a["doubled"]),
+                lakh(f(&a["median"]))
+            ),
+        )
+    } else {
+        let a = &b["2016_19_rule"];
+        let w = &b["2016_19_rule_after_fall"];
+        (
+            format!(
+                "Buy penny shares now? Wait. Small caps are only {:.0}% under their 2-year high; penny shares pay off when they have fallen 30% or more.",
+                -f(&c["fall_from_high"]) * 100.0
+            ),
+            format!(
+                "Your chances if you buy {n} now: at times like this, baskets lost money {} of the time and doubled {} of the time; ₹1 lakh typically became {} after {years} years. Bought after a fall instead: lost money {}, doubled {}, typically {}.",
+                pc(&a["lost_money"]),
+                pc(&a["doubled"]),
+                lakh(f(&a["median"])),
+                pc(&w["lost_money"]),
+                pc(&w["doubled"]),
+                lakh(f(&w["median"]))
+            ),
+        )
+    };
+    let one = &p["study"]["bands"][0]["all"];
+    vec![
+        head,
+        odds,
+        format!(
+            "One penny share alone is a lottery ticket: {} of those under ₹10 reached 10 times the price within 3 years, and {} were wiped out. Only money you could see halve.",
+            pc(&one["peak_10x_3y"]),
+            pc(&one["lost_80pc_or_stopped"])
+        ),
+    ]
+}
+
 pub fn penny_lines(p: &serde_json::Value) -> Vec<String> {
     let f = |v: &serde_json::Value| v.as_f64().unwrap_or(f64::NAN);
     let pc = |v: &serde_json::Value| format!("{:.0}%", f(v) * 100.0);
@@ -1043,6 +1114,32 @@ mod tests {
         assert!(
             penny_lines(&shut)[0].starts_with("Wait: small caps (NIFTY Smallcap 100) are only 8%")
         );
+        // The plain answer: should you buy, your chances.
+        let b = &mut shut["study"]["baskets_of_20"];
+        b["2016_19_rule"] =
+            serde_json::json!({"median": 0.86, "lost_money": 0.553, "doubled": 0.128});
+        b["2016_19_rule_after_fall"] =
+            serde_json::json!({"median": 1.80, "lost_money": 0.001, "doubled": 0.375});
+        let a = penny_answer(&shut);
+        assert_eq!(
+            a[0],
+            "Buy penny shares now? Wait. Small caps are only 8% under their 2-year high; penny shares pay off when they have fallen 30% or more."
+        );
+        assert!(a[1].contains("lost money 55% of the time and doubled 13% of the time; ₹1 lakh typically became ₹86,000"), "{}", a[1]);
+        assert!(
+            a[1].contains("lost money 0%, doubled 38%, typically ₹1,80,000"),
+            "{}",
+            a[1]
+        );
+        assert!(
+            a[2].contains("4% of those under ₹10 reached 10 times")
+                && a[2].contains("37% were wiped out"),
+            "{}",
+            a[2]
+        );
+        let mut open = shut.clone();
+        open["cycle"]["window_open"] = serde_json::json!(true);
+        assert!(penny_answer(&open)[0].starts_with("Buy penny shares now? Yes, as a basket: 20"));
     }
 
     #[test]
