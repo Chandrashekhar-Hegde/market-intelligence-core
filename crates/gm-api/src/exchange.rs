@@ -1070,7 +1070,7 @@ pub async fn universe(
     }))
 }
 
-const PENNY_NOTE: &str = "Penny shares: under ₹20 and traded ₹10 lakh or more on a typical day. On NSE's files since 2015, touching 10 times the price within 3 years happened to about 1 in 25 under ₹10, mostly in the 2020-23 boom, while about 1 in 3 lost 80% or stopped trading. Picking the cheapest, most fallen ones did worse, not better. What helped in both halves of the decade: the safer list below, a basket of 20 instead of one share, and buying after small caps had fallen 30% or more. A lean, not a proven edge.";
+const PENNY_NOTE: &str = "Penny shares: under ₹20 and traded ₹10 lakh or more on a typical day. The card says whether to buy now and your chances; each row says whether the share is on the safer list.";
 
 /// The study behind the penny view (`bin/multibagger`).
 const MULTIBAGGER: &str = include_str!("multibagger.json");
