@@ -1,6 +1,7 @@
 //! Today: every instrument in the list with one action and one line.
 use gpui_kit::AppContext as _;
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
@@ -23,6 +24,9 @@ pub struct TodayView {
     _reload: Option<Task<()>>,
     _brief_reload: Option<Task<()>>,
     _poll: Task<()>,
+    /// "Buy today" from the whole NSE (0.26).
+    suggest: Option<serde_json::Value>,
+    _suggest: Option<Task<()>>,
     /// "Day trade today" (0.24).
     day: gpui_kit::Entity<crate::day_trade::DayTradeView>,
 }
@@ -57,6 +61,8 @@ impl TodayView {
             _reload: None,
             _brief_reload: None,
             day: cx.new(crate::day_trade::DayTradeView::new),
+            suggest: None,
+            _suggest: Some(Self::fetch_suggest(cx)),
             _poll: cx.spawn(async move |this, cx| {
                 let mut polls = 0usize;
                 loop {
@@ -68,6 +74,7 @@ impl TodayView {
                         }
                         if polls.is_multiple_of(BRIEF_POLLS) {
                             v._brief_reload = Some(Self::fetch_brief(cx));
+                            v._suggest = Some(Self::fetch_suggest(cx));
                         }
                         v.symbols()
                     }) else {
@@ -86,6 +93,71 @@ impl TodayView {
                 }
             }),
         }
+    }
+
+    /// "Buy today"; a failed fetch keeps the last one.
+    fn fetch_suggest(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            if let Ok(v) = api::suggest().await {
+                this.update(cx, |t, cx| {
+                    t.suggest = Some(v);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+    }
+
+    /// "Buy today": the NSE's rising-and-calm shares with nothing wrong in the company, each with
+    /// its reasons from four sides and its exits (0.26).
+    fn buy_today_card(&self, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+        let v = self.suggest.as_ref()?;
+        let rows = v["buy"].as_array().filter(|r| !r.is_empty())?;
+        let t = cx.theme();
+        let (muted, hover) = (t.muted_foreground, t.list_hover);
+        let held: Vec<String> = v["held_back"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                format!(
+                    "{} ({})",
+                    r["name"].as_str().unwrap_or(""),
+                    r["sides"][3]["text"].as_str().unwrap_or("")
+                )
+            })
+            .collect();
+        Some(
+            crate::ui::card(cx)
+                .mt_4()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().text_lg().font_weight(FontWeight::BOLD).child("Buy today"))
+                        .child(div().text_xs().text_color(muted).child("from every liquid NSE share · a lean, not a proven edge")),
+                )
+                .child(div().text_sm().text_color(muted).child(v["market"]["text"].as_str().unwrap_or("").to_string()))
+                .children(rows.iter().enumerate().map(|(k, r)| {
+                    let (title, sides, exit) = buy_lines(r);
+                    let symbol = format!("{}.NS", r["symbol"].as_str().unwrap_or(""));
+                    v_flex()
+                        .id(SharedString::from(format!("buy-{k}")))
+                        .py_1()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(symbol.clone()))))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                        .child(div().text_sm().child(sides))
+                        .child(div().text_sm().text_color(muted).child(exit))
+                }))
+                .when(!held.is_empty(), |d| {
+                    d.child(div().text_sm().text_color(muted).child(format!("Held back for a red flag in the company: {}.", held.join(", "))))
+                })
+                .child(div().text_xs().text_color(muted).child(
+                    "How: every liquid NSE share rising and calm, ranked by the year's rise; each company read for red flags. On NSE since 2016, shares like these beat the average share by 0.55% a month. Click one for the full reasons.",
+                )),
+        )
     }
 
     /// Fetches the list; the rows on screen stay until it arrives (an error keeps them).
@@ -468,8 +540,9 @@ impl Render for TodayView {
         ];
         let mut list = v_flex()
             .child(header)
-            // What to sell now, then today's day trades: what to act on first (0.24).
+            // What to sell now, what to buy today, then today's day trades: what to act on first.
             .children(self.sell_now_card(cx))
+            .children(self.buy_today_card(cx))
             .child(self.day.clone())
             .child(self.brief_card(cx));
         for (k, title) in titles.iter().enumerate() {
@@ -619,8 +692,83 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
         .children(record.map(|r| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(r)))
 }
 
+/// One "Buy today" pick in three lines: who and how it has risen; its four sides; what to do.
+pub fn buy_lines(r: &serde_json::Value) -> (String, String, String) {
+    let title = format!(
+        "{} ({}) · ₹{} · up {:.0}% over the year",
+        r["name"].as_str().unwrap_or(""),
+        r["symbol"].as_str().unwrap_or(""),
+        fmt::price(r["price"].as_f64().unwrap_or(0.0)),
+        r["momentum"].as_f64().unwrap_or(0.0) * 100.0
+    );
+    let mark = |d: i64| match d {
+        1 => "↑",
+        -1 => "↓",
+        _ => "–",
+    };
+    let sides: Vec<String> = r["sides"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            let side = s["side"].as_str().unwrap_or("");
+            let text = s["text"].as_str().unwrap_or("");
+            let short = match side {
+                "Maths" => "rising and calm".to_string(),
+                "Market" => s["direction"]
+                    .as_i64()
+                    .map_or("", |d| if d > 0 { "rising" } else { "falling" })
+                    .to_string(),
+                "News" if s["direction"].as_i64() == Some(0) => "nothing against it".to_string(),
+                _ => text.to_string(),
+            };
+            format!(
+                "{side} {} {short}",
+                mark(s["direction"].as_i64().unwrap_or(0))
+            )
+        })
+        .collect();
+    let exit = &r["exit"];
+    let exit = format!(
+        "Buy near ₹{}; sell by {}, or sooner if it closes below ₹{}.",
+        fmt::price(r["price"].as_f64().unwrap_or(0.0)),
+        exit["sell_by"]
+            .as_str()
+            .and_then(|d| d.parse::<chrono::NaiveDate>().ok())
+            .map_or("about a month".to_string(), |d| d
+                .format("%-d %b")
+                .to_string()),
+        fmt::price(exit["stop"].as_f64().unwrap_or(0.0))
+    );
+    (title, sides.join(" · "), exit)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_buy_today_pick_reads_in_three_lines() {
+        let r = serde_json::json!({
+            "symbol": "CUPID", "name": "Cupid Ltd", "price": 452.8, "momentum": 5.34,
+            "exit": {"stop": 435.6, "sell_by": "2027-01-05"},
+            "sides": [
+                {"side": "Maths", "direction": 1, "text": "Rising and calm; ..."},
+                {"side": "News", "direction": 0, "text": "No news against it today."},
+                {"side": "Market", "direction": 1, "text": "NIFTY 50 is 8.0% above ..."},
+                {"side": "Company", "direction": 1, "text": "profit +130% on a year"}],
+        });
+        let (title, sides, exit) = buy_lines(&r);
+        assert_eq!(title, "Cupid Ltd (CUPID) · ₹452.80 · up 534% over the year");
+        assert_eq!(
+            sides,
+            "Maths ↑ rising and calm · News – nothing against it · Market ↑ rising · Company ↑ profit +130% on a year"
+        );
+        assert_eq!(
+            exit,
+            "Buy near ₹452.80; sell by 5 Jan, or sooner if it closes below ₹435.60."
+        );
+    }
+
     use super::*;
 
     #[test]

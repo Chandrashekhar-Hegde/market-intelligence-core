@@ -568,6 +568,22 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
 
+## Buy today (0.26, `gm-api/src/suggest.rs`)
+- **Candidates:** every NSE share that passes the safety checks (no ETFs) and whose lean is Buy
+  now, with today's news applied.
+- **Ranking:** the year's rise to a month ago (12-1 momentum, the ranking `MOMENTUM_EVIDENCE`
+  backs).
+- **The company side:** the top 16 are read through `company::read`. A share with a red flag is
+  held back; for the rest, the strongest reason is shown.
+- **Banks, lenders and insurers** (Yahoo sector "Financial Services") are spared the debt rules.
+- **The sides:**
+  - **Maths:** the lean and its NSE record, +0.55% a month over the average share, t 2.2.
+  - **News:** a driver against it, if any.
+  - **Market:** NIFTY 50 against its 200-day average, and the small caps against their 2-year
+    high.
+  - **Company:** its strongest reason or red flag.
+- **The rung:** a lean, not a proven edge; the company and news sides are untested reasons.
+
 ## What the company says (0.26, `analysis/company_view.rs`, `/api/v1/company`)
 **Announcements.**
 - Every item of NSE's announcements feed is kept as it arrives, on the volume
