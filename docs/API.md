@@ -281,6 +281,12 @@ returns `penny`:
 - `rule`;
 - `study`: bands, safer rule, baskets of 20, by cycle and the score test, from `bin/multibagger`.
 
+`GET /api/v1/why?symbol=` (0.26) answers for NSE shares.
+- **On NSE's files:** `available`, `symbol`, `name`, `action` (the lean with today's news),
+  `red_flag`, `verdict` (what to do, in a sentence), `sides[]` and `how`. Each side is
+  `{side: Maths|News|Market|Company, direction, rung: lean|untested|context, text, url?}`.
+- **Otherwise:** `available: false`.
+
 `GET /api/v1/chart_signals?symbol=` (0.26) returns:
 - `signals[]`: the share's chart signals of the last 5 sessions, each once at its latest, with
   `id`, `side` (1 buy, −1 sell), `age`, a plain `line` and its NSE `record` from

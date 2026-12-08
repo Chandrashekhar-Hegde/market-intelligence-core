@@ -1197,6 +1197,11 @@ pub async fn suggest() -> Result<Value, String> {
 }
 
 /// What the company says (0.26): its numbers, its NSE announcements and the reasons they give.
+/// Why, from four sides: the maths, the news, the market and the company (0.26).
+pub async fn why(symbol: &str) -> Result<Value, String> {
+    get(&format!("/api/v1/why?symbol={}", enc(symbol))).await
+}
+
 /// Today's chart signals on a share, each with its NSE record, beside the maths (0.26).
 pub async fn chart_signals(symbol: &str) -> Result<Value, String> {
     get(&format!("/api/v1/chart_signals?symbol={}", enc(symbol))).await

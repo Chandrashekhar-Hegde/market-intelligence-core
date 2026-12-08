@@ -604,6 +604,16 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   The test-half Brier score was 0.117 against 0.120 at k = 1. NSE's close is an average of the
   last half hour, which smooths the end of the day.
 
+## Why, from four sides (0.26, `gm-api/src/why.rs`)
+- **The sides:**
+  - **Maths:** the lean and its NSE record (Buy now +0.55% a month, Avoid −0.71%).
+  - **News:** a story moving the lean today.
+  - **Market:** NIFTY 50 against its 200-day average, and small caps against their 2-year high.
+  - **Company:** its strongest reason or red flag.
+- **The verdict follows the maths.** A company red flag holds a Buy now back as Wait, and so
+  does news against it. Neither can make a share Buy now on its own.
+- **Buy today** uses the same sides.
+
 ## Buy today (0.26, `gm-api/src/suggest.rs`)
 - **Candidates:** every NSE share that passes the safety checks (no ETFs) and whose lean is Buy
   now, with today's news applied.

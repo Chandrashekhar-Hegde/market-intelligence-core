@@ -22,32 +22,6 @@ const SHOW: usize = 10;
 const READ: usize = 16;
 const EVERY: Duration = Duration::from_secs(120);
 
-/// The lean's NSE record (`bin/lean_study`, 0.26), quoted on every Buy today line.
-const BUY_RECORD: &str = "On NSE since 2016, shares rising and calm like this beat the average share by 0.55% a month (t 2.2), in both halves of the decade. A lean, not a proven edge.";
-
-/// NIFTY 50 against its 200-day average, and the small-cap cycle, from the stored index closes.
-fn market(store: &crate::exchange::Store) -> (i8, String) {
-    let nifty: Vec<f64> = store.indices.values().map(|v| v[0]).collect();
-    let small: Vec<f64> = store.indices.values().map(|v| v[1]).collect();
-    let trend = (nifty.len() >= 200).then(|| {
-        let avg = nifty[nifty.len() - 200..].iter().sum::<f64>() / 200.0;
-        nifty[nifty.len() - 1] / avg - 1.0
-    });
-    let cycle = gm_domain::analysis::penny::cycle(&small);
-    match (trend, cycle) {
-        (Some(t), Some(c)) => (
-            if t > 0.0 { 1 } else { -1 },
-            format!(
-                "NIFTY 50 is {:.1}% {} its 200-day average; small caps are {:.0}% under their 2-year high.",
-                t.abs() * 100.0,
-                if t > 0.0 { "above" } else { "below" },
-                -c.fall_from_high * 100.0
-            ),
-        ),
-        _ => (0, "The market's trend is still loading.".to_string()),
-    }
-}
-
 /// Builds the suggestions now.
 pub async fn build(state: &AppState) -> serde_json::Value {
     let overlay = crate::news_move::nse_overlay(state).await;
@@ -65,65 +39,27 @@ pub async fn build(state: &AppState) -> serde_json::Value {
                 .unwrap_or(0.0)
                 .total_cmp(&a.momentum_12_1.unwrap_or(0.0))
         });
-        let picked: Vec<(String, String, f64, f64, serde_json::Value)> = c
-            .iter()
-            .take(READ)
-            .filter_map(|s| {
-                let pts = store.series.get(&s.symbol)?;
-                let lean = crate::exchange::lean_now(pts, None, store.days.last().copied());
-                let name = store
-                    .names
-                    .get(&s.symbol)
-                    .cloned()
-                    .unwrap_or_else(|| s.symbol.clone());
-                Some((
-                    s.symbol.clone(),
-                    name,
-                    s.last_close,
-                    s.momentum_12_1.unwrap_or(0.0),
-                    lean,
-                ))
-            })
-            .collect();
-        (picked, market(store))
+        let picked: Vec<String> = c.iter().take(READ).map(|s| s.symbol.clone()).collect();
+        (picked, crate::why::market(store))
     };
     let mut buy = Vec::new();
     let mut held_back = Vec::new();
     for chunk in candidates.chunks(4) {
-        let reads = futures_util::future::join_all(chunk.iter().map(|(sym, ..)| async move {
-            crate::company::read(state, &format!("{sym}.NS")).await
-        }))
+        let reads = futures_util::future::join_all(
+            chunk
+                .iter()
+                .map(|sym| crate::why::read(state, sym, &overlay)),
+        )
         .await;
-        for ((sym, name, price, momentum, lean), (profile, _facts, _events, view)) in
-            chunk.iter().zip(reads)
-        {
-            let company_text = view
-                .red_flags
-                .first()
-                .or_else(|| view.reasons.iter().find(|r| r.direction > 0))
-                .or_else(|| view.reasons.first())
-                .map(|r| r.text.clone())
-                .unwrap_or_else(|| "nothing notable in its numbers or announcements".to_string());
-            let news = overlay
-                .get(sym)
-                .and_then(|o| o.driver.as_ref().map(|d| d.words.clone()));
-            let sides = serde_json::json!([
-                {"side": "Maths", "direction": 1, "rung": "lean",
-                 "text": format!("Rising and calm; up {:.0}% over the year to a month ago. {BUY_RECORD}", momentum * 100.0)},
-                {"side": "News", "direction": if news.is_some() { -1 } else { 0 }, "rung": "untested",
-                 "text": news.unwrap_or_else(|| "No news against it today.".to_string())},
-                {"side": "Market", "direction": market_side.0, "rung": "context", "text": market_side.1},
-                {"side": "Company", "direction": view.direction, "rung": "untested", "text": company_text,
-                 "industry": profile.as_ref().and_then(|p| p.industry.clone())},
-            ]);
+        for w in reads.into_iter().flatten() {
             let row = serde_json::json!({
-                "symbol": sym, "name": name, "price": price, "momentum": momentum,
-                "exit": lean["exit"], "sides": sides,
+                "symbol": w.symbol, "name": w.name, "price": w.price, "momentum": w.momentum,
+                "exit": w.exit, "sides": w.sides,
             });
-            if view.red_flags.is_empty() {
-                buy.push(row);
+            if w.red_flag {
+                held_back.push(row)
             } else {
-                held_back.push(row);
+                buy.push(row)
             }
         }
     }
