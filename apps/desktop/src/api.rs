@@ -1075,6 +1075,19 @@ pub struct Found {
     pub sources: Vec<String>,
 }
 
+/// Matches from the lists the server keeps (NSE, the world boards, currencies, metals), with no
+/// call out: fast enough to answer every keystroke (0.27).
+pub async fn quick_search(q: &str) -> Result<Found, String> {
+    serde_json::from_value(
+        get(&format!(
+            "/api/v1/instruments/search?q={}&quick=true",
+            enc(q)
+        ))
+        .await?,
+    )
+    .map_err(|e| format!("search: {e}"))
+}
+
 pub async fn search(q: &str, exchange: Option<&str>) -> Result<Found, String> {
     let filter = exchange.map_or(String::new(), |e| format!("&exchange={}", enc(e)));
     serde_json::from_value(get(&format!("/api/v1/instruments/search?q={}{filter}", enc(q))).await?)

@@ -760,6 +760,9 @@ type ChartCache = HashMap<(String, &'static str), (Instant, Arc<ChartData>)>;
 type IntradayCache = HashMap<(String, &'static str), (Instant, Arc<IntradayData>)>;
 type FundamentalsCache = HashMap<String, (Instant, Arc<Fundamentals>)>;
 type CompanyCache = HashMap<String, (Instant, Arc<CompanyProfile>)>;
+/// Search answers by (query, region), kept `SEARCH_TTL` so typing the same letters again is instant.
+type SearchCache = HashMap<(String, String), (Instant, Vec<SearchHit>)>;
+const SEARCH_TTL: Duration = Duration::from_secs(600);
 
 #[derive(Clone)]
 pub struct YahooClient {
@@ -771,6 +774,7 @@ pub struct YahooClient {
     intraday_cache: Arc<Mutex<IntradayCache>>,
     fundamentals_cache: Arc<Mutex<FundamentalsCache>>,
     company_cache: Arc<Mutex<CompanyCache>>,
+    search_cache: Arc<Mutex<SearchCache>>,
     /// Yahoo's session cookie and crumb for quoteSummary, kept 6 hours.
     crumb: Arc<Mutex<Option<(Instant, String, String)>>>,
 }
@@ -795,6 +799,7 @@ impl YahooClient {
             intraday_cache: Arc::default(),
             fundamentals_cache: Arc::default(),
             company_cache: Arc::default(),
+            search_cache: Arc::default(),
             crumb: Arc::default(),
         }
     }
@@ -1050,7 +1055,21 @@ impl YahooClient {
             .append_pair("newsCount", "0")
             .append_pair("region", region)
             .append_pair("lang", if region == "IN" { "en-IN" } else { "en-US" });
-        parse_search(&self.get_with_retry(url).await?)
+        let key = (query.to_lowercase(), region.to_string());
+        if let Some((at, hits)) = self.search_cache.lock().expect("cache lock").get(&key)
+            && at.elapsed() < SEARCH_TTL
+        {
+            return Ok(hits.clone());
+        }
+        let hits = parse_search(&self.get_with_retry(url).await?)?;
+        // ponytail: never evicted beyond the TTL check; a few thousand queries a day is small.
+        if !hits.is_empty() {
+            self.search_cache
+                .lock()
+                .expect("cache lock")
+                .insert(key, (Instant::now(), hits.clone()));
+        }
+        Ok(hits)
     }
 
     /// GET with two retries on 429/5xx/transport errors (0.5 s, then 1.5 s backoff).

@@ -71,6 +71,9 @@ pub struct InstrumentView {
     /// What the company says: numbers, announcements, reasons (0.26).
     story: Option<(String, Result<serde_json::Value, String>)>,
     _story_task: Option<Task<()>>,
+    /// Suggestions while typing (0.27).
+    hits: Vec<api::Hit>,
+    _hits_task: Option<Task<()>>,
     /// Why, from four sides (0.26).
     why: Option<(String, Result<serde_json::Value, String>)>,
     _why_task: Option<Task<()>>,
@@ -106,6 +109,12 @@ pub struct InstrumentView {
     _poll: Task<()>,
 }
 
+/// Suggestions shown while typing, the pause before asking (coalesces fast typing), and the
+/// longer pause before Yahoo's wider search is added.
+const SUGGESTIONS: usize = 8;
+const QUICK_PAUSE: std::time::Duration = std::time::Duration::from_millis(60);
+const WIDE_PAUSE: std::time::Duration = std::time::Duration::from_millis(350);
+
 /// The Back button was pressed: the shell opens the screen this was opened from.
 pub struct Back;
 
@@ -115,12 +124,20 @@ impl InstrumentView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Name or symbol, then Enter (e.g. Reliance, ^NSEI, GOLDBEES.NS)")
+                .placeholder("Type a name or symbol (e.g. Reliance, ^NSEI, gold, Apple)")
         });
         cx.subscribe_in(&search, window, |this, state, event: &InputEvent, _, cx| {
-            if let InputEvent::PressEnter { .. } = event {
-                let text = state.read(cx).value().to_string();
-                this.find(text, None, cx);
+            let text = state.read(cx).value().to_string();
+            match event {
+                InputEvent::Change => this.suggest(text, cx),
+                // Enter opens the top suggestion, or searches everywhere when there is none.
+                InputEvent::PressEnter { .. } => {
+                    let top = this.hits.first().map(|h| h.symbol.clone());
+                    this.hits.clear();
+                    this._hits_task = None;
+                    this.find(top.unwrap_or(text), None, cx);
+                }
+                _ => {}
             }
         })
         .detach();
@@ -186,6 +203,8 @@ impl InstrumentView {
             _company_task: None,
             story: None,
             _story_task: None,
+            hits: Vec::new(),
+            _hits_task: None,
             signals: None,
             _signals_task: None,
             why: None,
@@ -228,6 +247,10 @@ impl InstrumentView {
         if let Some(symbol) = symbol {
             view.load(symbol, cx);
         }
+        // Screenshots: GM_DESKTOP_QUERY=reli shows the suggestions for that text, as if typed.
+        if let Ok(q) = std::env::var("GM_DESKTOP_QUERY") {
+            view.suggest(q, cx);
+        }
         // Screenshots: GM_DESKTOP_VERSUS=^NSEI draws it over the chart.
         if let Ok(v) = std::env::var("GM_DESKTOP_VERSUS") {
             view.compare_with(v, cx);
@@ -250,6 +273,44 @@ impl InstrumentView {
             Load::Ready(i) => poll_wait(&self.live, &i.symbol),
             _ => LIVE_POLL,
         }
+    }
+
+    /// Suggestions as the user types (0.27): the server's own lists at once, then Yahoo's
+    /// matches added after a short pause.
+    fn suggest(&mut self, text: String, cx: &mut Context<Self>) {
+        let t = text.trim().to_string();
+        if t.is_empty() {
+            self.hits.clear();
+            self._hits_task = None;
+            return cx.notify();
+        }
+        self._hits_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(QUICK_PAUSE).await;
+            if let Ok(f) = api::quick_search(&t).await {
+                this.update(cx, |v, cx| {
+                    v.hits = f.results.into_iter().take(SUGGESTIONS).collect();
+                    cx.notify();
+                })
+                .ok();
+            }
+            if t.chars().count() < 2 {
+                return;
+            }
+            cx.background_executor().timer(WIDE_PAUSE).await;
+            if let Ok(f) = api::search(&t, None).await {
+                this.update(cx, |v, cx| {
+                    for h in f.results {
+                        if v.hits.len() < SUGGESTIONS
+                            && !v.hits.iter().any(|x| x.symbol == h.symbol)
+                        {
+                            v.hits.push(h);
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        }));
     }
 
     /// A typed symbol opens at once; a name shows the matches to pick from (one match opens).
@@ -458,6 +519,8 @@ impl InstrumentView {
         // A search still running would replace this a moment later.
         self._search = None;
         self.found = None;
+        self.hits.clear();
+        self._hits_task = None;
         self.state = Load::Loading(text.clone());
         self.stale = None;
         // The last copy at once, if this instrument was opened before.
@@ -1484,22 +1547,64 @@ impl Render for InstrumentView {
         // Screenshots can start at a section further down the page.
         let section = std::env::var("GM_DESKTOP_SECTION");
         let muted = cx.theme().muted_foreground;
-        let top = h_flex()
-            .gap_2()
-            .items_center()
-            .children(self.back.map(|to| {
-                Button::new("back")
-                    .label(format!("← {to}"))
-                    .ghost()
-                    .compact()
-                    .tooltip(format!("Back to {to}"))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(Back)))
-            }))
+        // The search row, then the suggestions under it.
+        let top = v_flex()
+            .gap_1()
             .child(
-                div()
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .children(self.back.map(|to| {
+                        Button::new("back")
+                            .label(format!("← {to}"))
+                            .ghost()
+                            .compact()
+                            .tooltip(format!("Back to {to}"))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(Back)))
+                    }))
+                    .child(
+                        div()
+                            .w(crate::tokens::INPUT_SEARCH)
+                            .child(Input::new(&self.search)),
+                    ),
+            )
+            .children((!self.hits.is_empty()).then(|| {
+                let hover = cx.theme().list_hover;
+                crate::ui::card(cx)
                     .w(crate::tokens::INPUT_SEARCH)
-                    .child(Input::new(&self.search)),
-            );
+                    .gap_0()
+                    .p_1()
+                    .children(self.hits.iter().enumerate().map(|(i, h)| {
+                        let sym = h.symbol.clone();
+                        h_flex()
+                            .id(("suggestion", i))
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(move |st| st.bg(hover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.hits.clear();
+                                this._hits_task = None;
+                                this.find(sym.clone(), None, cx);
+                            }))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(h.symbol.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(muted)
+                                    .child(format!("{} · {}", h.name, h.exchange)),
+                            )
+                    }))
+            }));
         let body = match &self.state {
             Load::Empty => {
                 crate::ready(window, cx, "instrument");

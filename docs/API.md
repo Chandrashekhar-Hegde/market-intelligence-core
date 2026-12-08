@@ -281,6 +281,11 @@ returns `penny`:
 - `rule`;
 - `study`: bands, safer rule, baskets of 20, by cycle and the score test, from `bin/multibagger`.
 
+`GET /api/v1/instruments/search?q=&quick=true` (0.27): typing suggestions from the lists the server
+keeps (NSE listings by traded value, the world boards' members, currencies and metals), with no call
+out; `sources` is `["kept here"]`. Without `quick`, Yahoo answers as before; its answers are now
+cached for 10 minutes by query and region.
+
 `GET /api/v1/why?symbol=` (0.26) answers for NSE shares.
 - **On NSE's files:** `available`, `symbol`, `name`, `action` (the lean with today's news),
   `red_flag`, `verdict` (what to do, in a sentence), `sides[]` and `how`. Each side is
