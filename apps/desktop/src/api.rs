@@ -1188,6 +1188,11 @@ pub struct Warnings {
 
 /// Today's cautions across NSE, or one symbol's (RELIANCE.NS or RELIANCE.BO).
 /// A company's statements and yearly ratios (`/api/v1/fundamentals`).
+/// What the company says (0.26): its numbers, its NSE announcements and the reasons they give.
+pub async fn company(symbol: &str) -> Result<Value, String> {
+    get(&format!("/api/v1/company?symbol={}", enc(symbol))).await
+}
+
 pub async fn fundamentals(symbol: &str) -> Result<Value, String> {
     get(&format!("/api/v1/fundamentals?symbol={}", enc(symbol))).await
 }

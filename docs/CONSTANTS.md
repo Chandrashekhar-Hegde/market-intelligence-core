@@ -275,6 +275,13 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `BASKET` | 20 | Estimated | Baskets of 20 bought the same month were simulated: one share is a lottery ticket, 20 averaged out the wipe-outs |
 | `HOLD_YEARS` | 3 | Estimated | The study's holding period |
 
+## The company side (`company_view.rs`, 0.26)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `GROWTH_REASON` | 30% | Convention | Profit up or down 30% on a year is named as a reason; a reason, not a tested edge |
+| `HIGH_DEBT` | 1.5× equity | Convention | A common lender's comfort line for non-financial companies; a red flag, not a tested edge |
+| `DEBT_JUMP`, `DEBT_MATTERS` | 30%, 0.5× equity | Convention | Debt up 30% on a year is a red flag when debt is already half of equity or more; from a smaller base it is noted, not flagged. Not a tested edge |
+
 ## Sell now (`lean.rs`, 0.26)
 | Name | Value | Kind | Source |
 |---|---|---|---|

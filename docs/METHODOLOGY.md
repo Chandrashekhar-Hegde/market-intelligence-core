@@ -568,6 +568,38 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
 
+## What the company says (0.26, `analysis/company_view.rs`, `/api/v1/company`)
+**Announcements.**
+- Every item of NSE's announcements feed is kept as it arrives, on the volume
+  (`company_events.jsonl`). The feed itself holds about 10 hours.
+- The symbol is the PDF's file-name prefix; the subject follows "|SUBJECT:"; fund NAV notices
+  are left out.
+- `classify` types each one and gives its usual direction:
+  - orders: up;
+  - an auditor or director resigning: down;
+  - a pledge created: down; released: up;
+  - a rating upgraded: up; downgraded: down;
+  - results, acquisitions and exchange queries: depends on the details, so neutral.
+
+**Numbers.** From Yahoo:
+- the quoteSummary year-on-year sales and profit growth, profit margin, debt to equity and
+  insider holding;
+- the debt change from the annual statements.
+
+**The view (rules, not a tested edge):**
+- **Reasons:** profit up or down 30%+ on a year; sales up or down 20%+; debt falling 20%+;
+  insider trades in the last 90 days; and the share's announcements.
+- **Red flags:**
+  - a loss;
+  - debt over 1.5× equity;
+  - debt up 30%+ when it is already half of equity or more (a jump from a tiny base is only
+    noted);
+  - an auditor or director resigning, a pledge created, a downgrade.
+- **Direction:** down when there is any red flag, otherwise the side with more reasons.
+
+**How it is used.** A company reason can hold a share back but never makes it Buy now on its
+own.
+
 ## Day trades (0.24: `bin/day_trade`, `analysis/day_trade.rs`, `/api/v1/daytrade`)
 
 **The study.**

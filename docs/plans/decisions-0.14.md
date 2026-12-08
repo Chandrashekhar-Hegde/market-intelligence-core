@@ -21,3 +21,13 @@ Revisit all of them if that ever changes.
 | #68 broker ticks | **Not planned.** | Yahoo's NSE stream is about 2 s behind (measured 25 Nov), which is enough internally, and a broker feed needs the owner's account. |
 | #18 broker holdings sync | **Not planned.** | It needs the owner's broker credentials. Pasting holdings (#91) gives the analysis without them. |
 | #17, #70 parents | **Closed** once their P1 children were done. | The P2 children stay open on their own. |
+
+## 8 Dec 2026 (0.26): company research
+- **Yahoo's quoteSummary** (sector, officers, debt, growth, margins, holders, insider trades) is
+  used with Yahoo's session cookie and crumb, like the fundamentals Yahoo already serves. It is
+  cached a day per company.
+- **NSE's corporate announcements RSS** is kept in full as it arrives (the same cached feed as
+  the desk).
+- **Not used:**
+  - NSE's JSON API (shareholding pattern, SAST, pledge history): refused.
+  - Screener and Trendlyne: their terms forbid automated use.
