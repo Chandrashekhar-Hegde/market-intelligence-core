@@ -77,7 +77,10 @@ fn main() -> anyhow::Result<()> {
             });
             // Chain from NSE's previous close (adjusted for corporate actions); scale the day's
             // high and low the same way.
-            let level = s.close.last().map_or(c, |last| last * c / p);
+            let level = s
+                .close
+                .last()
+                .map_or(c, |last| last * gm_domain::quality::real_move(c, p).exp());
             let scale = level / c;
             s.session.push(k);
             s.close.push(level);
@@ -249,7 +252,7 @@ fn main() -> anyhow::Result<()> {
     let json = serde_json::json!({
         "from": dates.first(), "to": dates.get(last), "shares": names.len(),
         "tests": tests, "bar_t": bar, "cost": ROUND_TRIP_COST,
-        "lean": "bin/lean_study: shares the lean calls Buy now beat the average share by 0.55% a month (t 2.2); Avoid trailed by 0.71% (t -4.7).",
+        "lean": "bin/lean_study: shares the lean calls Buy now beat the average share by 0.84% a month (t 2.9); Avoid trailed by 1.00% (t -5.6).",
         "signals": rows,
     });
     std::fs::write(

@@ -270,7 +270,7 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `MIN_TRADED` | ₹10 lakh a day | Convention | A typical day's traded value of the last 20 sessions: enough to buy and sell ₹10,000s without moving the price much |
 | `SAFER_MIN_PRICE` | ₹5.20 | Estimated | `bin/multibagger`: the bottom fifth of penny prices, 2016–19 starts (52% wiped out) |
 | `SAFER_MAX_SWING` | 62% a year | Estimated | The top two fifths of swings, 2016–19 starts (42–44% wiped out) |
-| `SAFER_MAX_FALL` | 78% under the 2-year high | Estimated | The fifth furthest below its 2-year high, 2016–19 starts (44% wiped out) |
+| `SAFER_MAX_FALL` | 76% under the 2-year high (78% before the 0.27 corporate-action fix) | Estimated | The fifth furthest below its 2-year high, 2016–19 starts (44% wiped out) |
 | `WINDOW_FALL` | 30% | Estimated | NIFTY Smallcap 100 this far under its 2-year high: penny baskets bought then ended at a median 1.80× (2016–19) and 4.14× (2020–23), against 0.86× and 2.56× at other times |
 | `BASKET` | 20 | Estimated | Baskets of 20 bought the same month were simulated: one share is a lottery ticket, 20 averaged out the wipe-outs |
 | `HOLD_YEARS` | 3 | Estimated | The study's holding period |
@@ -292,6 +292,11 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 |---|---|---|---|
 | `URGENT_DAYS` | 2 usual days | Estimated | `bin/lean_study`: a one-session fall of 2+ usual days under the 200-day average lagged the average NSE share by 1.24% over 5 sessions (t −6.7) and 2.10% over 21 (t −4.5), in both 2016–20 and 2021–26 |
 | `TRAIL`, `TRAIL_DAYS` | 10%, 21 sessions | Estimated | `bin/lean_study`: 10% or more under the highest close of the last 21 sessions lagged the average share by 0.64% over 21 sessions (t −4.0), in both halves |
+
+## Corporate actions in NSE's files (`quality.rs`, 0.27)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `MAX_REAL_MOVE` | 0.405 (about +50% or −33% a day) | Convention | NSE's price bands cap most shares at 20% a day; shares with derivatives widen their band 10% at a time. A bigger move in the daily files is a split, bonus or consolidation whose previous close wasn't adjusted (about 1,100 days since 2015), or a bad print |
 
 ## The most probable value (`plain.rs`, 0.27)
 | Name | Value | Kind | Source |

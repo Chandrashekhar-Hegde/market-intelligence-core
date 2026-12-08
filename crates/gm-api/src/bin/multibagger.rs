@@ -170,7 +170,7 @@ fn main() -> anyhow::Result<()> {
         // Chained level: a split or bonus (the previous close re-stated) is not a move.
         let mut level = vec![rows[0].1.close; rows.len()];
         for k in 1..rows.len() {
-            let r = rows[k].1.close / rows[k].1.prev_close;
+            let r = gm_domain::quality::real_move(rows[k].1.close, rows[k].1.prev_close).exp();
             level[k] = level[k - 1] * if r.is_finite() && r > 0.0 { r } else { 1.0 };
         }
         let at: HashMap<usize, usize> = rows.iter().enumerate().map(|(i, r)| (r.0, i)).collect();

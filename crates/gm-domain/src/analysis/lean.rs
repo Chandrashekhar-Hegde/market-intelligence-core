@@ -169,9 +169,9 @@ pub const TRAIL_DAYS: usize = 21;
 #[serde(tag = "why", rename_all = "snake_case")]
 pub enum SellNow {
     /// Down more than `URGENT_DAYS` usual days today, under its 200-day average: the next 21
-    /// sessions lagged the average share by 2.1% (t −4.5).
+    /// sessions lagged the average share by 2.2% (t −6.1).
     Urgent { change: f64, usual: f64 },
-    /// `TRAIL` or more under its highest close of the last month: lagged by 0.64% (t −4.0).
+    /// `TRAIL` or more under its highest close of the last month: lagged by 0.73% (t −4.6).
     BelowHigh { price: f64, high: f64 },
 }
 

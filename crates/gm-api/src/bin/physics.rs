@@ -636,10 +636,7 @@ fn lean_study(
         let closes: Vec<f64> = rows
             .iter()
             .map(|(_, x)| {
-                let r = (x.close / x.prev_close).ln();
-                if r.is_finite() && r.abs() < std::f64::consts::LN_2 {
-                    p *= r.exp();
-                }
+                p *= gm_domain::quality::real_move(x.close, x.prev_close).exp();
                 p
             })
             .collect();

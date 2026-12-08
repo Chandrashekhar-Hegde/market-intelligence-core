@@ -24,7 +24,7 @@ pub const EXIT_MINUTE: u32 = 15 * 60 + 20;
 pub const UNIVERSE: usize = 150;
 /// A market-wide gap-down (0.26): at least `BREADTH` of the scanned shares opened `BREADTH_GAP`
 /// or more lower. On 2 years of hourly bars, 2% gap-downs bought at the first trade with the
-/// stop made +0.85% a trade on such days (24 days, t 1.6) and fell on (−0.10% by 10:15, t −5.3)
+/// stop made +0.84% a trade on such days (24 days, t 1.6) and fell on (−0.10% by 10:15, t −5.3)
 /// when the share gapped down on its own (`bin/day_trade intraday 1h`).
 pub const BREADTH: f64 = 0.30;
 pub const BREADTH_GAP: f64 = 0.01;

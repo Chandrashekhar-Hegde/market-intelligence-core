@@ -1032,7 +1032,7 @@ pub fn penny_lines(p: &serde_json::Value) -> Vec<String> {
     }
     let r = &s["safer_rule"];
     out.push(format!(
-        "The safer list ({} of these): price ₹5.20 or more, swings under 62% a year, not 78% or more under its 2-year high, and no warning today. Fixed on 2016–19, then checked on 2020–23: {} wiped out instead of {} for every penny share, median {} instead of {}.",
+        "The safer list ({} of these): price ₹5.20 or more, swings under 62% a year, not 76% or more under its 2-year high, and no warning today. Fixed on 2016–19, then checked on 2020–23: {} wiped out instead of {} for every penny share, median {} instead of {}.",
         p["safer"].as_u64().unwrap_or(0),
         pc(&r["2020_23"]["lost_80pc_or_stopped"]),
         pc(&s["score_test"]["all_penny"]["lost_80pc_or_stopped"]),
@@ -1074,7 +1074,7 @@ mod tests {
             "cycle": {"level": 15000.0, "fall_from_high": -0.34, "over_average": 0.9, "window_open": true},
             "rule": {"basket": 20, "hold_years": 3},
             "checks": {"ABC": {"safer": true, "fall_from_high": -0.33, "why_not": null},
-                       "XYZ": {"safer": false, "fall_from_high": -0.9, "why_not": "78% or more under its 2-year high"}},
+                       "XYZ": {"safer": false, "fall_from_high": -0.9, "why_not": "76% or more under its 2-year high"}},
             "study": {
                 "bands": [{"all": {"peak_10x_3y": 0.04, "end_10x_3y": 0.017, "lost_80pc_or_stopped": 0.373}}],
                 "safer_rule": {"2020_23": {"lost_80pc_or_stopped": 0.138, "end_median": 2.01}},
@@ -1105,7 +1105,7 @@ mod tests {
         assert!(penny_row(Some(&p), "ABC").starts_with("Safer list · 33% under"));
         assert_eq!(
             penny_row(Some(&p), "XYZ"),
-            "Not on the safer list: 78% or more under its 2-year high"
+            "Not on the safer list: 76% or more under its 2-year high"
         );
         // Shut window.
         let mut shut = p.clone();

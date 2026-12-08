@@ -378,7 +378,7 @@ with numbers.
 5. **References.** None added to REFERENCES.md yet, for the reason above.
 6. **Result on NSE.**
    - Picking the next 10× failed out of sample.
-   - The safer list cut wipe-outs from 22.4% to 13.8% in 2020–23 without lowering the median.
+   - The safer list cut wipe-outs from 22.3% to 12.8% in 2020–23 without lowering the median.
    - Buying after a 30% small-cap fall did best in both halves of the decade, but on few cycles,
      so it is a lean.
 
@@ -420,20 +420,23 @@ with numbers.
 
    All are named here only, until their sources are checked.
 5. **References.** None added to REFERENCES.md yet, for the reason above.
-6. **Result on NSE (2015-01-01 to 2026-12-02).**
-   - **Held up:** one signal, a down day on 3 times the usual volume, read as sell. Shares then
-     trailed the average by 0.39% over a week (t −7.0) and 0.42% over a month (t −3.9), in both
-     halves.
+6. **Result on NSE (2015-01-01 to 2026-12-07; rerun in 0.27 after unadjusted splits and bonuses
+   stopped counting as moves).**
+   - **Held up, all as warnings (read as sell):**
+     - a close below the 200-day average: −0.40% a month, t −3.8;
+     - a break below the 20-day low: −0.42% a month, t −3.9;
+     - a down day on 3 times the usual volume: −0.30% a week, t −5.6.
    - **Worked the other way:**
-     - an up day on 3 times the volume (−0.36% a week, t −7.6);
-     - a close back above the 200-day average (−0.55% a month, t −5.0);
-     - RSI falling below 30 (−0.85% a month, t −3.9).
+     - an up day on 3 times the volume: −0.32% a week, t −7.1;
+     - a close back above the 200-day average: −0.60% a month, t −5.6;
+     - RSI falling below 30: −0.88% a month, t −3.8.
 
      Read as buys, all three were followed by below-average returns.
-   - **No edge:** every other signal (golden cross +0.25% a month, t 1.0; MACD, Bollinger, the
-     52-week high, breakouts and the short averages).
-   - **The maths:** +0.48% a month (t 2.4), positive in both halves. That is better than any
-     chart buy signal, but still under the bar: a lean.
+   - **No edge:** every other buy signal. The best was a new 52-week high, at +0.41% a month.
+   - **The maths:** +0.71% a month (t 3.6), positive in both halves. It passes the bar and beat
+     every chart buy signal.
+   - **Before the fix** (0.26), the maths read +0.48% (t 2.4) and only the volume warning held
+     up. The fake 50–90% "crashes" on split days had hidden momentum's edge.
    - **In the app:** Instrument → "Charts vs maths" shows each share's signals of the last week
      with these records.
 

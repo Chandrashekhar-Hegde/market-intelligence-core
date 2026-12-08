@@ -294,6 +294,24 @@ fn median_abs_deviation(values: &[f64]) -> Option<f64> {
     median(&values.iter().map(|v| (v - m).abs()).collect::<Vec<_>>())
 }
 
+/// The biggest one-day move (as a log return, about +50% or −33%) taken as real in NSE's daily
+/// files. NSE's price bands cap most shares at 20% a day, and shares with derivatives have no
+/// fixed band but widen it 10% at a time; a close further from the previous close is a split,
+/// bonus or consolidation whose previous close NSE didn't adjust (about 1,100 such days since
+/// 2015, mostly 1:1 bonuses and 1:5 or 1:10 splits), or a bad print (0.27).
+pub const MAX_REAL_MOVE: f64 = 0.405;
+
+/// A day's log return from NSE's close and previous close, or 0 when it is beyond
+/// `MAX_REAL_MOVE` (a corporate action, not a move).
+pub fn real_move(close: f64, prev_close: f64) -> f64 {
+    let r = (close / prev_close).ln();
+    if r.is_finite() && r.abs() <= MAX_REAL_MOVE {
+        r
+    } else {
+        0.0
+    }
+}
+
 /// Sessions compared with NSE's own closing prices: the last trading month.
 pub const CROSS_CHECK_SESSIONS: usize = 20;
 /// One NSE tick (₹0.05) or 0.1% of the price, whichever is larger: closer than that is the same
@@ -407,6 +425,17 @@ mod split_tests {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_unadjusted_split_or_bonus_is_not_a_move() {
+        assert!((real_move(110.0, 100.0) - 1.1f64.ln()).abs() < 1e-12);
+        assert!((real_move(72.0, 100.0) - 0.72f64.ln()).abs() < 1e-12);
+        // 1:1 bonus, 1:5 split, consolidation, a bad print.
+        for (c, p) in [(50.0, 100.0), (66.5, 347.55), (907.55, 39.65), (0.0, 10.0)] {
+            assert_eq!(real_move(c, p), 0.0, "{c} {p}");
+        }
+    }
+
     use chrono::Datelike;
 
     use super::*;

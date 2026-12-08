@@ -76,7 +76,7 @@ fn main() -> anyhow::Result<()> {
         }
         let mut level = vec![rows[0].close; rows.len()];
         for k in 1..rows.len() {
-            let r = rows[k].close / rows[k].prev_close;
+            let r = gm_domain::quality::real_move(rows[k].close, rows[k].prev_close).exp();
             level[k] = level[k - 1] * if r.is_finite() && r > 0.0 { r } else { 1.0 };
         }
         let pats = lean::patterns(&level);
@@ -200,7 +200,7 @@ fn main() -> anyhow::Result<()> {
         }
         let mut level = vec![rows[0].close; rows.len()];
         for k in 1..rows.len() {
-            let r = rows[k].close / rows[k].prev_close;
+            let r = gm_domain::quality::real_move(rows[k].close, rows[k].prev_close).exp();
             level[k] = level[k - 1] * if r.is_finite() && r > 0.0 { r } else { 1.0 };
         }
         let mut sum200 = 0.0;
