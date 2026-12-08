@@ -107,6 +107,47 @@ pub struct Pnl {
     pub worst_1_in_20: f64,
     /// How far below the buy price it went at some point, 1 time in 20.
     pub dip_1_in_20: f64,
+    /// The single most probable result after costs (the peak of the spread, `most_likely`), and
+    /// the typical one (half did better, half worse) (0.27).
+    #[serde(default)]
+    pub most_likely: f64,
+    #[serde(default)]
+    pub median: f64,
+}
+
+/// Points on which the spread's density is read when looking for its peak.
+pub const PEAK_GRID: usize = 200;
+
+/// The most probable value of a result, from its 101 percentiles: a Gaussian kernel density over
+/// the 1st to 99th percentiles (each an equal share of outcomes), with Silverman's rule-of-thumb
+/// bandwidth (Silverman 1986, eq. 3.31), read on `PEAK_GRID` points; the peak is the answer.
+/// None for fewer than 101 percentiles.
+pub fn most_likely(net: &[f64]) -> Option<f64> {
+    if net.len() < 101 {
+        return None;
+    }
+    let pts = &net[1..=99];
+    let n = pts.len() as f64;
+    let mean = pts.iter().sum::<f64>() / n;
+    let sd = (pts.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+    let iqr = net[75] - net[25];
+    let h = 0.9 * sd.min(iqr / 1.34) * n.powf(-0.2);
+    if h.is_nan() || h <= 0.0 {
+        return Some(net[50]);
+    }
+    let (lo, hi) = (net[1], net[99]);
+    (0..=PEAK_GRID)
+        .map(|i| lo + (hi - lo) * i as f64 / PEAK_GRID as f64)
+        .map(|x| {
+            (
+                x,
+                pts.iter()
+                    .map(|p| (-0.5 * ((x - p) / h).powi(2)).exp())
+                    .sum::<f64>(),
+            )
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(x, _)| x)
 }
 
 /// `costs` is the instrument's round trip (`asset::costs`): NSE delivery for shares and ETFs.
@@ -130,6 +171,9 @@ pub fn pnl(row: &RangeRow, amount: f64, costs: crate::asset::Costs) -> Pnl {
         profit_chance,
         worst_1_in_20: net(at(5)),
         dip_1_in_20: amount * row.dip_percentiles.get(5).copied().unwrap_or(0.0),
+        most_likely: most_likely(&p.iter().map(|r| net(*r)).collect::<Vec<_>>())
+            .unwrap_or(net(at(50))),
+        median: net(at(50)),
     }
 }
 
@@ -783,6 +827,33 @@ pub fn scoreboard(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_most_likely_value_is_the_peak_of_the_spread() {
+        use statrs::distribution::{ContinuousCDF, LogNormal, Normal};
+        let q = |f: &dyn Fn(f64) -> f64| -> Vec<f64> {
+            (0..=100)
+                .map(|i| f((i as f64 / 100.0).clamp(0.001, 0.999)))
+                .collect()
+        };
+        // Symmetric: the peak is the middle.
+        let normal = Normal::new(100.0, 10.0).unwrap();
+        let peak = most_likely(&q(&|p| normal.inverse_cdf(p))).unwrap();
+        assert!((peak - 100.0).abs() < 1.5, "{peak}");
+        // Skewed right (like a share's value after years): the peak sits below the median.
+        let skew = LogNormal::new(0.0, 0.5).unwrap();
+        let net = q(&|p| skew.inverse_cdf(p));
+        let peak = most_likely(&net).unwrap();
+        assert!(
+            peak < net[50] && peak > net[5],
+            "peak {peak}, median {}",
+            net[50]
+        );
+        // The true mode is exp(mu - sigma^2) = 0.78; a 99-point kernel estimate lands near it.
+        assert!((peak - (-0.25f64).exp()).abs() < 0.12, "{peak}");
+        assert!(most_likely(&[1.0; 50]).is_none());
+    }
+
     use super::*;
     use crate::analysis::{AnalysisInput, analyze};
     use chrono::NaiveDate;

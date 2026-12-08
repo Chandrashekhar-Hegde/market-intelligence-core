@@ -931,9 +931,10 @@ fn chosen_view(
         } else {
             div()
                 .child(div().text_sm().text_color(muted).child(format!(
-                    "Results after costs in {}: {}% make money; the typical result is {}.{} Hover a bar for its band; click another choice above to see its own.",
+                    "Results after costs in {}: {}% make money; the most likely result is about {} and the typical one {}.{} Hover a bar for its band; click another choice above to see its own.",
                     if a.intraday { format!("{} past sessions", a.history_days) } else { "10,000 futures".to_string() },
                     (o.profit_chance * 100.0).round(),
+                    rs(gm_domain::analysis::plain::most_likely(&o.percentiles).unwrap_or(o.median)),
                     rs(o.median),
                     o.stopped_chance.map_or(String::new(), |c| format!(
                         " The tall red bar is the stop-loss selling, in {:.0}% of futures.",

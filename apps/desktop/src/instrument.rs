@@ -1437,18 +1437,15 @@ fn pnl_rows(
                     .child(div().absolute().top_0().bottom_0().left(relative(x(p.low))).w(relative((zero - x(p.low)).max(0.0))).bg(pal.down_soft))
                     .child(div().absolute().top_0().bottom_0().left(relative(zero)).w(relative((x(p.high) - zero).max(0.0))).bg(pal.up_soft))
                     .child(div().absolute().top(crate::tokens::RANGE_MID_INSET).bottom(crate::tokens::RANGE_MID_INSET).left(relative(x(p.mid_low))).w(relative(x(p.mid_high) - x(p.mid_low))).bg(pal.mid))
-                    .child(div().absolute().top(-crate::tokens::ZERO_LINE_OVERHANG).bottom(-crate::tokens::ZERO_LINE_OVERHANG).left(relative(zero)).w(crate::tokens::ZERO_LINE_W).bg(pal.zero)),
+                    .child(div().absolute().top(-crate::tokens::ZERO_LINE_OVERHANG).bottom(-crate::tokens::ZERO_LINE_OVERHANG).left(relative(zero)).w(crate::tokens::ZERO_LINE_W).bg(pal.zero))
+                    // The most probable result.
+                    .child(div().absolute().top_0().bottom_0().left(relative(x(p.most_likely))).w(crate::tokens::ZERO_LINE_W).bg(t.foreground)),
             )
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().child(format!(
-                        "{} to {} in 90% of past cases; {} of them ended in profit after costs",
-                        rs(p.low),
-                        rs(p.high),
-                        pct_of(p.profit_chance)
-                    )))
+                    .child(div().child(pnl_headline(p, row)))
                     .child(div().text_sm().text_color(t.muted_foreground).child(format!(
                         "Worst 5% of cases: {} or worse at the end, and down {} at some point on the way.{} Costs {}. Checked on past periods it hadn't seen, this range held {} of the time (the aim is 90%).",
                         rs(p.worst_1_in_20),
@@ -1465,6 +1462,33 @@ fn pnl_rows(
                     ))),
             )
     }))
+}
+
+/// One period's answer in a line (0.27): the most probable result, the typical one, the 90%
+/// range and the chance of a profit, all after costs, and how many separate past periods it rests
+/// on (the stretches overlap).
+pub fn pnl_headline(p: &Pnl, row: &RangeRow) -> String {
+    let rs = |v: f64| {
+        format!(
+            "{}{}",
+            if v >= 0.0 { "+" } else { "−" },
+            fmt::money(v.abs(), "INR")
+        )
+    };
+    let separate = row.n_stretches / row.horizon_days.max(1);
+    format!(
+        "Most likely about {} · typical {} · 90% between {} and {} · {} chance of a profit after costs{}",
+        rs(p.most_likely),
+        rs(p.median),
+        rs(p.low),
+        rs(p.high),
+        pct_of(p.profit_chance),
+        if row.model == "jump-diffusion" || separate == 0 {
+            String::new()
+        } else {
+            format!(" (from {} separate past periods)", fmt::count(separate))
+        }
+    )
 }
 
 /// The live line's first words: live only when the last trade is under a minute old. BSE comes
@@ -1499,8 +1523,8 @@ fn mountain_view(
         )
     };
     // The same count as the row above (all 101 percentiles), so the two never disagree.
-    let profit = pnl(row, amount, costs).profit_chance;
-    let peak = bins.iter().find(|b| b.peak).cloned();
+    let p = pnl(row, amount, costs);
+    let profit = p.profit_chance;
     let pal = crate::tokens::palette(cx);
     let (red, green, red_l, green_l, muted) = (
         pal.down,
@@ -1513,11 +1537,12 @@ fn mountain_view(
         .mt_3()
         .gap_1()
         .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-            "{}: {}% of possible futures make money after costs and {}% lose.{}",
+            "{}: {}% of possible futures make money after costs and {}% lose. The most likely result is about {}; the typical one {}.",
             row.label,
             (profit * 100.0).round(),
             ((1.0 - profit) * 100.0).round(),
-            peak.map(|b| format!(" The most likely result is {} to {}.", rs(b.lo), rs(b.hi))).unwrap_or_default()
+            rs(p.most_likely),
+            rs(p.median)
         )))
         .child(div().text_sm().text_color(muted).child("Click another period above to see its mountain. Hover a bar for its band. The outer 1% at each end is left off."))
         .child(
@@ -2231,6 +2256,31 @@ fn company_says(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_period_says_its_most_likely_and_typical_result() {
+        let p = gm_domain::analysis::plain::Pnl {
+            amount: 10_000.0,
+            costs: 30.0,
+            low: -1_200.0,
+            high: 1_500.0,
+            mid_low: -400.0,
+            mid_high: 600.0,
+            profit_chance: 0.54,
+            worst_1_in_20: -1_200.0,
+            dip_1_in_20: -0.15,
+            most_likely: 40.0,
+            median: 90.0,
+        };
+        let row: RangeRow = serde_json::from_value(serde_json::json!({
+            "horizon_days": 21, "label": "1 month", "returns": [0.0, 0.0, 0.0, 0.0, 0.0], "held": 0.9,
+            "n_tested": 100, "n_stretches": 2_400, "percentiles": [], "dip_percentiles": [], "model": "past stretches",
+        }))
+        .unwrap();
+        let line = super::pnl_headline(&p, &row);
+        assert!(line.starts_with("Most likely about +₹40 · typical +₹90 · 90% between −₹1,200 and +₹1,500 · 54% chance"), "{line}");
+        assert!(line.ends_with("(from 114 separate past periods)"), "{line}");
+    }
 
     #[test]
     fn why_names_each_side_its_direction_and_its_rung() {
