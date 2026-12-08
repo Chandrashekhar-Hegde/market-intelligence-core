@@ -464,6 +464,17 @@ impl InstrumentView {
                         let bars = i.bars.clone();
                         view.chart.update(cx, |c, cx| c.set(bars, sessions, cx));
                         view.polls_since_refetch = REFETCH_POLLS;
+                        // Screenshots of a short range: GM_DESKTOP_RANGE=1d|3d|1w|1mo.
+                        let short = match std::env::var("GM_DESKTOP_RANGE").as_deref() {
+                            Ok("1d") => Some("1d"),
+                            Ok("3d") => Some("3d"),
+                            Ok("1w") => Some("5d"),
+                            Ok("1mo") => Some("1mo"),
+                            _ => None,
+                        };
+                        if let Some(r) = short {
+                            view.fetch_intraday(r, cx);
+                        }
                         let (sym, price, bars) = (i.symbol.clone(), i.price, i.bars.clone());
                         let tested = tested_ranges(&i.plain.ranges);
                         view.futures
@@ -1472,6 +1483,11 @@ impl Render for InstrumentView {
                     Ok("futures") => true,
                     Ok("goal") => self.goals.is_none(),
                     Ok("setup") => !self.setup.as_ref().is_some_and(|(s, _)| *s == i.symbol),
+                    // A short range asked for by GM_DESKTOP_RANGE: wait for its bars.
+                    Ok("chart") => {
+                        std::env::var("GM_DESKTOP_RANGE").is_ok()
+                            && self.chart.read(cx).intraday_range().is_none()
+                    }
                     _ => false,
                 };
                 if !waits {
