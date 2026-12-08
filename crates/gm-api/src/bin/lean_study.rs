@@ -1,0 +1,344 @@
+//! Does the lean, or any one of its votes, beat the average NSE share? (0.26) `cargo run
+//! --release -p gm-api --bin lean_study` (reads `target/five_star/days`; writes
+//! `target/lean_study/results.{json,md}`).
+//!
+//! Fixes the 0.20 study's weak points:
+//! - **Universe:** at each date, the shares that traded ₹1 crore on a typical day of the 20
+//!   before it (not today's list).
+//! - **Outcomes:** crashes and delistings are kept: a share that stops trading ends at its last
+//!   trade.
+//! - **Independence:** only the first session of each month, so windows barely overlap. t is the
+//!   mean of each month's average over its standard error.
+//! - **Benchmark:** each result is measured against the average eligible share that day (equal
+//!   weight), so a rising market isn't counted as skill.
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use chrono::{Datelike, NaiveDate};
+use gm_domain::analysis::lean::{self, State};
+use serde_json::{Value, json};
+
+const MIN_VALUE: f64 = 1e7;
+const HORIZON: usize = lean::HORIZON;
+const COST: f64 = 0.0025;
+
+struct Row {
+    session: usize,
+    close: f64,
+    prev_close: f64,
+    value: f64,
+}
+
+fn main() -> anyhow::Result<()> {
+    let out = Path::new("target/lean_study");
+    std::fs::create_dir_all(out)?;
+    let mut files: Vec<_> = std::fs::read_dir("target/five_star/days")?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "tsv"))
+        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.len() > 0))
+        .collect();
+    files.sort();
+    let dates: Vec<NaiveDate> = files
+        .iter()
+        .filter_map(|f| f.file_stem()?.to_str()?.parse().ok())
+        .collect();
+    let mut series: HashMap<String, Vec<Row>> = HashMap::new();
+    for (k, f) in files.iter().enumerate() {
+        for line in std::fs::read_to_string(f)?.lines() {
+            let v: Vec<&str> = line.split('\t').collect();
+            let n = |i: usize| v.get(i).and_then(|x| x.parse::<f64>().ok());
+            if v[0].contains("BEES") || v[0].contains("ETF") {
+                continue;
+            }
+            if let (Some(close), Some(prev_close), Some(volume)) = (n(4), n(5), n(6))
+                && close > 0.0
+                && prev_close > 0.0
+            {
+                series.entry(v[0].to_string()).or_default().push(Row {
+                    session: k,
+                    close,
+                    prev_close,
+                    value: close * volume,
+                });
+            }
+        }
+    }
+    let month_starts: Vec<usize> = (1..dates.len())
+        .filter(|&i| dates[i].month() != dates[i - 1].month() && dates[i].year() >= 2016)
+        .collect();
+    let last = dates.len() - 1;
+    // (session, pattern, forward net return)
+    let mut obs: Vec<(usize, lean::Pattern, f64)> = Vec::new();
+    for rows in series.values() {
+        if rows.len() < 300 {
+            continue;
+        }
+        let mut level = vec![rows[0].close; rows.len()];
+        for k in 1..rows.len() {
+            let r = rows[k].close / rows[k].prev_close;
+            level[k] = level[k - 1] * if r.is_finite() && r > 0.0 { r } else { 1.0 };
+        }
+        let pats = lean::patterns(&level);
+        let at: HashMap<usize, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.session, i))
+            .collect();
+        for &s in &month_starts {
+            let Some(&i) = at.get(&s) else { continue };
+            let Some(p) = pats[i] else { continue };
+            if i < 20 || s + HORIZON > last {
+                continue;
+            }
+            let mut v: Vec<f64> = rows[i - 20..i].iter().map(|r| r.value).collect();
+            v.sort_by(f64::total_cmp);
+            if v[10] < MIN_VALUE {
+                continue;
+            }
+            // The level HORIZON sessions on, or at the last trade if it stopped before then.
+            let end = rows[i + 1..]
+                .iter()
+                .zip(&level[i + 1..])
+                .take_while(|(r, _)| r.session <= s + HORIZON)
+                .last();
+            let fwd = end.map_or(0.0, |(_, l)| l / level[i] - 1.0);
+            obs.push((s, p, fwd - COST));
+        }
+    }
+    // The average eligible share each month.
+    let mut market: HashMap<usize, (f64, usize)> = HashMap::new();
+    for (s, _, r) in &obs {
+        let e = market.entry(*s).or_default();
+        e.0 += r;
+        e.1 += 1;
+    }
+    let avg = |s: usize| market.get(&s).map_or(0.0, |(t, n)| t / *n as f64);
+    type Test = fn(&lean::Pattern) -> bool;
+    let groups: [(&str, Test); 12] = [
+        ("Every share (the benchmark)", |_| true),
+        ("Trend: above its 200-day average", |p| p[0] == State::For),
+        ("Trend: below its 200-day average", |p| {
+            p[0] == State::Against
+        }),
+        ("Momentum: up over the year", |p| p[1] == State::For),
+        ("Momentum: down over the year", |p| p[1] == State::Against),
+        ("Swings: calm", |p| p[2] == State::For),
+        ("Swings: stormy", |p| p[2] == State::Against),
+        ("A big fall this month", |p| p[3] == State::Against),
+        ("Rising (trend and momentum up), any swings", |p| {
+            p[0] == State::For && p[1] == State::For
+        }),
+        ("Rising and calm: the lean's Buy now", |p| {
+            p[0] == State::For && p[1] == State::For && p[2] == State::For && p[3] != State::Against
+        }),
+        ("Rising but stormy or after a fall", |p| {
+            p[0] == State::For
+                && p[1] == State::For
+                && (p[2] != State::For || p[3] == State::Against)
+        }),
+        ("Falling: the lean's Avoid", |p| {
+            p[0] == State::Against && (p[1] == State::Against || p[3] == State::Against)
+        }),
+    ];
+    let mut rows = Vec::new();
+    for (name, test) in groups {
+        let mut by_month: BTreeMap<usize, (f64, f64, usize)> = BTreeMap::new();
+        for (s, _, r) in obs.iter().filter(|o| test(&o.1)) {
+            let e = by_month.entry(*s).or_default();
+            e.0 += r;
+            e.1 += r - avg(*s);
+            e.2 += 1;
+        }
+        let n: usize = by_month.values().map(|v| v.2).sum();
+        let ex: Vec<(usize, f64)> = by_month
+            .iter()
+            .map(|(s, v)| (*s, v.1 / v.2 as f64))
+            .collect();
+        let stat = |xs: &[f64]| -> (f64, f64) {
+            let m = xs.iter().sum::<f64>() / xs.len().max(1) as f64;
+            let sd = (xs.iter().map(|x| (x - m).powi(2)).sum::<f64>()
+                / (xs.len() as f64 - 1.0).max(1.0))
+            .sqrt();
+            (
+                m,
+                if sd > 0.0 {
+                    m / sd * (xs.len() as f64).sqrt()
+                } else {
+                    0.0
+                },
+            )
+        };
+        let all: Vec<f64> = ex.iter().map(|x| x.1).collect();
+        let first: Vec<f64> = ex
+            .iter()
+            .filter(|x| dates[x.0].year() <= 2020)
+            .map(|x| x.1)
+            .collect();
+        let second: Vec<f64> = ex
+            .iter()
+            .filter(|x| dates[x.0].year() >= 2021)
+            .map(|x| x.1)
+            .collect();
+        let (m, t) = stat(&all);
+        let net = by_month.values().map(|v| v.0).sum::<f64>() / n.max(1) as f64;
+        let rose = obs.iter().filter(|o| test(&o.1) && o.2 > 0.0).count() as f64 / n.max(1) as f64;
+        rows.push(json!({
+            "group": name, "n": n, "months": by_month.len(), "rose_after_costs": rose,
+            "net_month": net, "over_average_month": m, "t": t,
+            "over_average_2016_20": stat(&first).0, "over_average_2021_26": stat(&second).0,
+        }));
+    }
+    // Sell signals (0.26): on every eligible day, does a share that (a) fell more than twice
+    // its usual daily move while under its 200-day average, or (b) closed 10% or more under its
+    // highest close of the last 21 sessions, do worse than the average share over the next 5
+    // and 21 sessions? Selling is worth it only if it keeps doing worse.
+    let mut daily: HashMap<usize, Vec<(f64, f64, bool, bool)>> = HashMap::new();
+    for rows in series.values() {
+        if rows.len() < 300 {
+            continue;
+        }
+        let mut level = vec![rows[0].close; rows.len()];
+        for k in 1..rows.len() {
+            let r = rows[k].close / rows[k].prev_close;
+            level[k] = level[k - 1] * if r.is_finite() && r > 0.0 { r } else { 1.0 };
+        }
+        let mut sum200 = 0.0;
+        for i in 0..rows.len() {
+            sum200 += level[i];
+            if i >= 200 {
+                sum200 -= level[i - 200];
+            }
+            let s = rows[i].session;
+            if i < 250 || dates[s].year() < 2016 || s + HORIZON > last {
+                continue;
+            }
+            let mut v: Vec<f64> = rows[i - 20..i].iter().map(|r| r.value).collect();
+            v.sort_by(f64::total_cmp);
+            if v[10] < MIN_VALUE {
+                continue;
+            }
+            let r: Vec<f64> = (i - 249..=i)
+                .map(|k| (level[k] / level[k - 1]).ln())
+                .collect();
+            let sd = (r[..249].iter().map(|x| x * x).sum::<f64>() / 249.0).sqrt();
+            let urgent = r[249] <= -2.0 * sd && level[i] < sum200 / 200.0;
+            let high = level[i - 20..=i].iter().copied().fold(0.0, f64::max);
+            let trail = level[i] <= 0.9 * high;
+            let fwd = |h: usize| {
+                rows[i + 1..]
+                    .iter()
+                    .zip(&level[i + 1..])
+                    .take_while(|(x, _)| x.session <= s + h)
+                    .last()
+                    .map_or(0.0, |(_, l)| l / level[i] - 1.0)
+            };
+            daily
+                .entry(s)
+                .or_default()
+                .push((fwd(5), fwd(HORIZON), urgent, trail));
+        }
+    }
+    let mut sells = Vec::new();
+    for (name, pick) in [
+        ("Fell 2× its usual day, under its 200-day average", 0usize),
+        ("10% or more under its highest close of the last month", 1),
+    ] {
+        let mut ex5: Vec<(usize, f64)> = Vec::new();
+        let mut ex21: Vec<(usize, f64)> = Vec::new();
+        let mut n = 0;
+        for (s, v) in &daily {
+            let m5 = v.iter().map(|x| x.0).sum::<f64>() / v.len() as f64;
+            let m21 = v.iter().map(|x| x.1).sum::<f64>() / v.len() as f64;
+            let hit: Vec<&(f64, f64, bool, bool)> = v
+                .iter()
+                .filter(|x| if pick == 0 { x.2 } else { x.3 })
+                .collect();
+            if hit.is_empty() {
+                continue;
+            }
+            n += hit.len();
+            ex5.push((
+                *s,
+                hit.iter().map(|x| x.0).sum::<f64>() / hit.len() as f64 - m5,
+            ));
+            ex21.push((
+                *s,
+                hit.iter().map(|x| x.1).sum::<f64>() / hit.len() as f64 - m21,
+            ));
+        }
+        // By month: each month's average of its days, then t over months.
+        let monthly = |e: &[(usize, f64)]| -> (f64, f64, f64, f64) {
+            let mut by: BTreeMap<(i32, u32), (f64, usize)> = BTreeMap::new();
+            for (s, x) in e {
+                let k = by.entry((dates[*s].year(), dates[*s].month())).or_default();
+                k.0 += x;
+                k.1 += 1;
+            }
+            let xs: Vec<((i32, u32), f64)> =
+                by.into_iter().map(|(k, v)| (k, v.0 / v.1 as f64)).collect();
+            let all: Vec<f64> = xs.iter().map(|x| x.1).collect();
+            let m = all.iter().sum::<f64>() / all.len().max(1) as f64;
+            let sd = (all.iter().map(|x| (x - m).powi(2)).sum::<f64>()
+                / (all.len() as f64 - 1.0).max(1.0))
+            .sqrt();
+            let half = |f: &dyn Fn(i32) -> bool| {
+                let v: Vec<f64> = xs.iter().filter(|x| f(x.0.0)).map(|x| x.1).collect();
+                v.iter().sum::<f64>() / v.len().max(1) as f64
+            };
+            (
+                m,
+                if sd > 0.0 {
+                    m / sd * (all.len() as f64).sqrt()
+                } else {
+                    0.0
+                },
+                half(&|y| y <= 2020),
+                half(&|y| y >= 2021),
+            )
+        };
+        let (m5, t5, a5, b5) = monthly(&ex5);
+        let (m21, t21, a21, b21) = monthly(&ex21);
+        sells.push(json!({ "signal": name, "days": n, "over_average_5": m5, "t_5": t5, "over_average_21": m21, "t_21": t21,
+            "over_average_21_2016_20": a21, "over_average_21_2021_26": b21, "over_average_5_2016_20": a5, "over_average_5_2021_26": b5 }));
+    }
+    let result = json!({ "first": dates.first(), "last": dates.last(), "horizon": HORIZON, "cost": COST, "rows": rows, "sell_signals": sells });
+    std::fs::write(
+        out.join("results.json"),
+        serde_json::to_string_pretty(&result)?,
+    )?;
+    let pct = |v: &Value| format!("{:+.2}%", v.as_f64().unwrap_or(0.0) * 100.0);
+    let mut md = String::from(
+        "| Group | Share-months | Rose after costs | Month after costs | Over the average share | t (months) | 2016-20 | 2021-26 |\n|---|---|---|---|---|---|---|---|\n",
+    );
+    for r in &rows {
+        md.push_str(&format!(
+            "| {} | {} | {:.1}% | {} | {} | {:.1} | {} | {} |\n",
+            r["group"].as_str().unwrap_or(""),
+            r["n"],
+            r["rose_after_costs"].as_f64().unwrap_or(0.0) * 100.0,
+            pct(&r["net_month"]),
+            pct(&r["over_average_month"]),
+            r["t"].as_f64().unwrap_or(0.0),
+            pct(&r["over_average_2016_20"]),
+            pct(&r["over_average_2021_26"])
+        ));
+    }
+    md.push_str("\n## Sell signals: what the next sessions did against the average share\n\n| Signal | Days | Next 5 sessions | t | Next 21 sessions | t | 21: 2016-20 | 21: 2021-26 |\n|---|---|---|---|---|---|---|---|\n");
+    for r in result["sell_signals"].as_array().into_iter().flatten() {
+        md.push_str(&format!(
+            "| {} | {} | {} | {:.1} | {} | {:.1} | {} | {} |\n",
+            r["signal"].as_str().unwrap_or(""),
+            r["days"],
+            pct(&r["over_average_5"]),
+            r["t_5"].as_f64().unwrap_or(0.0),
+            pct(&r["over_average_21"]),
+            r["t_21"].as_f64().unwrap_or(0.0),
+            pct(&r["over_average_21_2016_20"]),
+            pct(&r["over_average_21_2021_26"])
+        ));
+    }
+    std::fs::write(out.join("results.md"), &md)?;
+    println!("{md}");
+    Ok(())
+}

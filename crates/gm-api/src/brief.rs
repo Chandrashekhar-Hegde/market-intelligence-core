@@ -138,31 +138,37 @@ pub fn facts(
         i["advice"]["basis"] == "proven" && i["advice"]["stance"] == stance
     };
 
-    // Sell now, if you own it (0.24): the price at or under the lean's stop, or today's news
-    // turned it to Avoid (`lean::sell_now`).
-    let sell_now: Vec<Value> = ok
+    // Sell now, if you own it (0.26, `lean::sell_now`): a hard fall under the 200-day average
+    // (urgent), or 10% under the month's high. Both lagged the average NSE share afterwards.
+    let mut sell_now: Vec<(bool, Value)> = ok
         .iter()
         .filter_map(|i| {
-            let l = &i["lean"];
-            let action: Action = serde_json::from_value(l["action"].clone()).ok()?;
+            let price = i["last_price"].as_f64()?;
+            let spark: Vec<f64> = i["spark"].as_array()?.iter().filter_map(Value::as_f64).collect();
+            let recent = &spark[spark.len().saturating_sub(gm_domain::analysis::lean::TRAIL_DAYS)..];
             let why = gm_domain::analysis::lean::sell_now(
-                action,
-                l["news_driven"] == true,
-                i["last_price"].as_f64(),
-                l["exit"]["stop"].as_f64(),
+                price,
+                i["change_pct"].as_f64().unwrap_or(0.0) / 100.0,
+                i["vol_annual"].as_f64().unwrap_or(0.0) / 252f64.sqrt(),
+                i["lean"]["flip_level"].as_f64().unwrap_or(0.0),
+                recent,
             )?;
             let line = match why {
-                gm_domain::analysis::lean::SellNow::BelowStop { price, stop } => format!(
-                    "{} is under its stop of {}, where this trade is meant to be sold",
-                    money(price, i["currency"].as_str()),
-                    money(stop, i["currency"].as_str())
+                gm_domain::analysis::lean::SellNow::Urgent { change, usual } => format!(
+                    "urgent: down {:.1}% today, {:.1} times a usual day, and under its 200-day average. Shares that did this lagged the average NSE share by 2.1% over the next month",
+                    -change * 100.0,
+                    -change / usual,
                 ),
-                gm_domain::analysis::lean::SellNow::NewsAvoid => lean_line(i),
+                gm_domain::analysis::lean::SellNow::BelowHigh { high, .. } => format!(
+                    "10% or more under its highest close this month ({}). Shares like this lagged the average NSE share by 0.6% over the next month",
+                    money(high, i["currency"].as_str())
+                ),
             };
-            Some(entry(i, line))
+            Some((why.urgent(), entry(i, line)))
         })
-        .take(MAX_LINES)
         .collect();
+    sell_now.sort_by_key(|x| !x.0);
+    let sell_now: Vec<Value> = sell_now.into_iter().map(|x| x.1).take(MAX_LINES).collect();
     let now_names: Vec<String> = sell_now.iter().map(|e| s(e, "name")).collect();
 
     // Sell or trim, if you own it: a proven sell, a lean of Avoid, or the trim rule.
@@ -342,6 +348,8 @@ pub fn facts(
         .collect();
 
     serde_json::json!({
+        // The sell rules and their NSE record (bin/lean_study), so every number traces.
+        "sell_rules": "Sell now: down 2 or more usual days in a session under the 200-day average (shares like this lagged the average NSE share by 2.1% over the next month), or 10% or more under this month's high (lagged by 0.6%).",
         "sell_now": sell_now,
         "sell": sell,
         "buy": buy,
@@ -409,7 +417,7 @@ pub fn template(f: &Value) -> Vec<Section> {
             title: "Sell now (if you own it)".into(),
             bullets: lines(
                 "sell_now",
-                "Nothing to sell now: every share on the list is above its stop.",
+                "Nothing to sell now: no share on the list fell hard under its 200-day average or is 10% under this month's high.",
             ),
         },
         Section {
@@ -522,6 +530,7 @@ pub async fn refresh(state: &AppState) {
     for i in &mut items {
         if let Some(t) = i["symbol"].as_str().and_then(|sym| state.stream.last(sym)) {
             i["last_price"] = serde_json::json!(t.price);
+            i["change_pct"] = serde_json::json!(t.change_pct);
         }
     }
     let Json(desk) = crate::desk(State(state.clone())).await;
@@ -694,19 +703,25 @@ mod tests {
 
     /// A share trading under its lean's stop is "Sell now", first, and nowhere else (0.24).
     #[test]
-    fn a_share_under_its_stop_is_sell_now_first() {
+    fn a_hard_fall_under_the_average_is_urgent_sell_now_first() {
+        // G: down 4% today on a 1%-a-day share (16% a year), under its 200-day average.
         let mut under = with_lean(item("G", "hold", -4.0, 1.0), "wait");
         under["last_price"] = serde_json::json!(2400.0);
-        under["lean"]["exit"] = serde_json::json!({"stop": 2444.1});
+        under["lean"]["flip_level"] = serde_json::json!(2500.0);
+        under["spark"] = serde_json::json!([2500.0, 2490.0, 2500.0]);
         under["currency"] = serde_json::json!("INR");
+        // H: near its high and above its average: nothing to sell.
         let mut above = with_lean(item("H", "hold", 0.1, 1.0), "buy_now");
         above["last_price"] = serde_json::json!(2500.0);
-        above["lean"]["exit"] = serde_json::json!({"stop": 2444.1});
+        above["lean"]["flip_level"] = serde_json::json!(2300.0);
+        above["spark"] = serde_json::json!([2480.0, 2510.0]);
         let f = facts(&[under, above], &serde_json::json!({}), &Default::default());
         assert_eq!(f["sell_now"].as_array().unwrap().len(), 1, "{f}");
-        assert_eq!(
-            f["sell_now"][0]["line"],
-            "₹2,400.00 is under its stop of ₹2,444.10, where this trade is meant to be sold"
+        assert!(
+            s(&f["sell_now"][0], "line").starts_with(
+                "Urgent: down 4.0% today, 4.0 times a usual day, and under its 200-day average"
+            ),
+            "{f}"
         );
         assert!(f["watch"].to_string().find("\"G\"").is_none(), "{f}");
         let t = template(&f);
@@ -760,14 +775,15 @@ mod tests {
                 .map(|e| s(e, "name"))
                 .collect::<Vec<_>>()
         };
-        // Today's news turned D to Avoid: that is "Sell now" (0.24), with its story.
-        assert_eq!(names("sell_now"), ["D.NS"]);
-        assert_eq!(f["sell_now"][0]["url"], "https://x/d");
+        // Today's news turned D to Avoid: "Sell or trim" first, with its story. Sell now is for
+        // the tested price signals only (0.26).
+        assert!(names("sell_now").is_empty());
         assert_eq!(
             names("sell"),
-            ["A.NS", "E"],
-            "the trim, then the plain Avoid"
+            ["D.NS", "A.NS", "E"],
+            "news first, then the trim, then the plain Avoid"
         );
+        assert_eq!(f["sell"][0]["url"], "https://x/d");
         assert_eq!(
             names("buy"),
             ["C", "F"],
@@ -788,13 +804,18 @@ mod tests {
         let t = template(&f);
         assert_eq!(t[0].title, "Sell now (if you own it)");
         assert!(
-            t[0].bullets[0].contains("Today's news: \"D cuts outlook\""),
+            t[0].bullets[0].starts_with("Nothing to sell now"),
             "{:?}",
             t[0]
         );
         assert_eq!(t[1].title, "Sell or trim (if you own it)");
+        assert!(
+            t[1].bullets[0].contains("Today's news: \"D cuts outlook\""),
+            "{:?}",
+            t[1]
+        );
         assert!(t[4].bullets[0].starts_with("RBI holds (Mint): banks up"));
-        assert!(template_lead(&f).starts_with("1 to sell now if you own them, 2 to sell or trim if you own them, 2 leaning Buy now, 1 to watch. Top story: RBI holds."));
+        assert!(template_lead(&f).starts_with("3 to sell or trim if you own them, 2 leaning Buy now, 1 to watch. Top story: RBI holds."));
         assert!(
             numbers_traceable(&t, &f.to_string()),
             "the lists only use the facts' numbers"

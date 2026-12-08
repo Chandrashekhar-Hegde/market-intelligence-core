@@ -157,33 +157,52 @@ pub struct TradeRecord {
     pub stop_share: f64,
 }
 
-/// Why a holding should be sold now, not at the next close (0.24, #314).
+/// A fall this many usual days in one session, under the 200-day average, is urgent (0.26).
+pub const URGENT_DAYS: f64 = 2.0;
+/// This far under the highest close of the last `TRAIL_DAYS` sessions is "Sell now".
+pub const TRAIL: f64 = 0.10;
+pub const TRAIL_DAYS: usize = 21;
+
+/// Why a holding should be sold now (0.26). Both are tested on NSE 2016–2026 (`bin/lean_study`):
+/// shares that did this lagged the average share over the next 21 sessions in both halves.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "why", rename_all = "snake_case")]
 pub enum SellNow {
-    /// The live price is at or under the stop the lean's trade is sold at.
-    BelowStop { price: f64, stop: f64 },
-    /// Today's news turned the lean to Avoid.
-    NewsAvoid,
+    /// Down more than `URGENT_DAYS` usual days today, under its 200-day average: the next 21
+    /// sessions lagged the average share by 2.1% (t −4.5).
+    Urgent { change: f64, usual: f64 },
+    /// `TRAIL` or more under its highest close of the last month: lagged by 0.64% (t −4.0).
+    BelowHigh { price: f64, high: f64 },
 }
 
-/// `Some` when a holding is at risk now: its price (live when the market is open) at or under
-/// its stop, or a lean that today's news turned to Avoid. The stop is the lean's (`stop_for`):
-/// selling there was tested with the lean (`TradeRecord::with_stop`), and a broker's GTT
-/// stop-loss sells the moment it trades there, which is what "now" means.
-pub fn sell_now(
-    action: Action,
-    news_driven: bool,
-    price: Option<f64>,
-    stop: Option<f64>,
-) -> Option<SellNow> {
-    if let (Some(price), Some(stop)) = (price, stop)
-        && price > 0.0
-        && price <= stop
-    {
-        return Some(SellNow::BelowStop { price, stop });
+impl SellNow {
+    pub fn urgent(&self) -> bool {
+        matches!(self, SellNow::Urgent { .. })
     }
-    (action == Action::Avoid && news_driven).then_some(SellNow::NewsAvoid)
+}
+
+/// `Some` when a holding should be sold now. `price`: now (live in the session); `change`: today's
+/// move as a share; `usual`: a usual day's move (annual swings / √252); `avg200`: the 200-day
+/// average; `recent`: the last `TRAIL_DAYS` closes.
+pub fn sell_now(
+    price: f64,
+    change: f64,
+    usual: f64,
+    avg200: f64,
+    recent: &[f64],
+) -> Option<SellNow> {
+    if price <= 0.0 {
+        return None;
+    }
+    if usual > 0.0 && change <= -URGENT_DAYS * usual && price < avg200 {
+        return Some(SellNow::Urgent { change, usual });
+    }
+    let high = recent
+        .iter()
+        .copied()
+        .chain(std::iter::once(price))
+        .fold(0.0, f64::max);
+    (high > 0.0 && price <= high * (1.0 - TRAIL)).then_some(SellNow::BelowHigh { price, high })
 }
 
 /// The setup's stop for a buy at `entry`: the 200-day average when it is below the price and
@@ -328,9 +347,11 @@ pub fn todo(
 }
 
 /// The four votes that have a history, on day t; None before there is enough history.
-type Pattern = [State; 4];
+/// The four votes on one day: trend, momentum, swings, big fall (studies read them).
+pub type Pattern = [State; 4];
 
-fn patterns(closes: &[f64]) -> Vec<Option<Pattern>> {
+/// Each day's votes, from the closes alone (None until there is a year of history).
+pub fn patterns(closes: &[f64]) -> Vec<Option<Pattern>> {
     let n = closes.len();
     let r: Vec<f64> = closes.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
     let mut out = vec![None; n];
@@ -440,12 +461,6 @@ fn decide(p: &Pattern, news: Option<i8>) -> (Action, &'static str, bool) {
         (Action::BuyNow, "it is rising and calm", false)
     } else if falling {
         (Action::Avoid, "it is falling", false)
-    } else if news > 0 {
-        (
-            Action::BuyNow,
-            "today's news is good and it isn't falling",
-            true,
-        )
     } else if news < 0 {
         // Changed only when it would have been Buy now without the news.
         (Action::Wait, "today's news is bad", up && calm)
@@ -544,12 +559,14 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
             },
         });
     }
+    // The 5-Star checklist is a watch, not a vote (0.26): it never changed the lean, and on
+    // 12 years of NSE it did no better than random entries, so it never lights "for".
     if let Some(p) = five_star {
         votes.push(Vote {
             name: "5-Star".into(),
-            state: if p { State::For } else { State::Neutral },
+            state: State::Neutral,
             words: if p {
-                "the checklist passes".into()
+                "the checklist passes (a watch: it hasn't beaten random entries)".into()
             } else {
                 "the checklist doesn't pass".into()
             },
@@ -590,22 +607,23 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
 mod tests {
 
     #[test]
-    fn a_holding_under_its_stop_or_turned_by_news_is_sold_now() {
+    fn a_hard_fall_under_the_average_is_urgent_and_10pc_off_the_high_is_sell_now() {
+        // Down 5% on a 2%-a-day share, under its 200-day average: urgent.
+        assert!(
+            sell_now(95.0, -0.05, 0.02, 100.0, &[100.0; 21])
+                .unwrap()
+                .urgent()
+        );
+        // The same fall above the average is not urgent, but 10% off the high is Sell now.
         assert_eq!(
-            sell_now(Action::Wait, false, Some(97.0), Some(98.0)),
-            Some(SellNow::BelowStop {
-                price: 97.0,
-                stop: 98.0
+            sell_now(89.0, -0.05, 0.02, 80.0, &[99.0, 98.0]),
+            Some(SellNow::BelowHigh {
+                price: 89.0,
+                high: 99.0
             })
         );
-        assert!(sell_now(Action::BuyNow, false, Some(98.0), Some(98.0)).is_some());
-        assert_eq!(sell_now(Action::Wait, false, Some(99.0), Some(98.0)), None);
-        assert_eq!(
-            sell_now(Action::Avoid, true, Some(99.0), Some(98.0)),
-            Some(SellNow::NewsAvoid)
-        );
-        // A plain Avoid is "sell or trim", not "now"; no price is never under the stop.
-        assert_eq!(sell_now(Action::Avoid, false, None, Some(98.0)), None);
+        // A small dip near the high is nothing.
+        assert_eq!(sell_now(97.0, -0.01, 0.02, 90.0, &[99.0]), None);
     }
 
     use super::*;
@@ -626,16 +644,15 @@ mod tests {
     }
 
     #[test]
-    fn good_news_turns_a_mixed_share_into_buy_now() {
+    /// News can hold a share back but never make it Buy now (0.26): on NSE, published news
+    /// predicted nothing after its day (METHODOLOGY), and news-driven Buy nows have no record.
+    fn good_news_never_makes_buy_now_and_bad_news_holds_back() {
         use State::*;
         let mixed = [For, Against, For, Neutral];
         assert_eq!(decide(&mixed, None).0, Action::Wait);
-        assert_eq!(
-            decide(&mixed, Some(1)),
-            (Action::BuyNow, decide(&mixed, Some(1)).1, true)
-        );
+        assert_eq!(decide(&mixed, Some(1)), decide(&mixed, None));
         let stormy_rise = [For, For, Against, Neutral];
-        assert_eq!(decide(&stormy_rise, Some(1)).0, Action::BuyNow);
+        assert_eq!(decide(&stormy_rise, Some(1)).0, Action::Wait);
         assert_eq!(decide(&[For, For, For, Neutral], Some(-1)).0, Action::Wait);
         assert!(decide(&[For, For, For, Neutral], Some(-1)).2);
         // Bad news on a share that was Wait or Avoid anyway changes nothing, so isn't marked.
