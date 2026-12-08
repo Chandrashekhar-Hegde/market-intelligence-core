@@ -53,6 +53,20 @@ pub const LAYERS: [(&str, &str); 16] = [
     ("volume", "Volume"),
     ("log", "Log scale"),
 ];
+/// The tools in groups, as the toggles show them (0.26).
+const TOOL_GROUPS: [(&str, &[&str]); 4] = [
+    (
+        "Averages",
+        &["avg5", "avg10", "avg20", "avg50", "avg200", "ema"],
+    ),
+    (
+        "Bands and levels",
+        &["bollinger", "vwap", "levels", "prev", "year", "boxes"],
+    ),
+    ("Under the chart", &["rsi", "macd", "volume"]),
+    ("Scale", &["log"]),
+];
+
 /// The averages offered, with the colour each is drawn in (`tokens::series`).
 const AVERAGES: [(&str, usize, usize); 5] = [
     ("avg5", 5, 9),
@@ -335,6 +349,9 @@ pub struct PriceChart {
     hover: Option<(f32, f32)>,
     /// "Draw a line" is on: dragging draws instead of moving through time.
     draw: bool,
+    /// The chart tools' toggles are open (0.26: folded by default, so the chart sits near its
+    /// ranges and the panes under it stay in view).
+    tools_open: bool,
     lines: Vec<Drawn>,
     drawing: Option<Drawn>,
 }
@@ -356,6 +373,7 @@ impl PriceChart {
             versus: None,
             hover: None,
             draw: false,
+            tools_open: false,
             lines: Vec::new(),
             drawing: None,
         }
@@ -781,9 +799,16 @@ impl Render for PriceChart {
                 .map(|i| ((i - from) as f64, v[i]))
                 .collect()
         };
-        if !intraday {
-            // Colours from `tokens::series` past the first five (one family of blues).
+        {
+            // Colours from `tokens::series` past the first five (one family of blues). On
+            // intraday bars the same tools average that many bars (0.26).
             let ema = self.has("ema");
+            let unit = if intraday { "bar" } else { "day" };
+            let kind = if ema {
+                "exponential average"
+            } else {
+                "average"
+            };
             for (k, days, ix) in AVERAGES {
                 if self.has(k) {
                     let v = if ema {
@@ -794,18 +819,11 @@ impl Render for PriceChart {
                     over.push((
                         window(&v),
                         crate::tokens::series(ix, cx),
-                        format!(
-                            "{days}-day {}",
-                            if ema {
-                                "exponential average"
-                            } else {
-                                "average"
-                            }
-                        ),
+                        format!("{days}-{unit} {kind}"),
                     ));
                 }
             }
-            if let Some((sym, other)) = &self.versus {
+            if let (false, Some((sym, other))) = (intraday, &self.versus) {
                 over.push((
                     versus(&shown, other),
                     crate::tokens::series(0, cx),
@@ -1018,14 +1036,22 @@ impl Render for PriceChart {
                     }))
             }))
             .child(div().w(crate::tokens::GAP))
-            .children(LAYERS.map(|(key, label)| {
-                Button::new(SharedString::from(format!("layer-{key}")))
-                    .label(label)
+            .child({
+                let on = self.layers.as_ref().map_or(0, Vec::len);
+                Button::new("chart-tools")
+                    .label(if on == 0 {
+                        "Chart tools".to_string()
+                    } else {
+                        format!("Chart tools ({on} on)")
+                    })
                     .ghost()
                     .compact()
-                    .selected(self.has(key))
-                    .on_click(cx.listener(move |c, _, _, cx| c.toggle(key, cx)))
-            }))
+                    .selected(self.tools_open)
+                    .on_click(cx.listener(|c, _, _, cx| {
+                        c.tools_open = !c.tools_open;
+                        cx.notify();
+                    }))
+            })
             .when_some(self.versus.as_ref(), |r, (sym, _)| {
                 r.child(
                     Button::new("versus-clear")
@@ -1363,6 +1389,55 @@ impl Render for PriceChart {
                 );
             }
         }
+        // The tools, in groups, when opened (0.26).
+        let tools = self.tools_open.then(|| {
+            v_flex()
+                .gap_1()
+                .children(TOOL_GROUPS.iter().map(|(group, keys)| {
+                    h_flex()
+                        .flex_wrap()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .w(crate::tokens::COL_LABEL)
+                                .text_xs()
+                                .text_color(muted)
+                                .child(*group),
+                        )
+                        .children(
+                            keys.iter()
+                                .filter_map(|k| LAYERS.iter().find(|(key, _)| key == k))
+                                .map(|&(key, label)| {
+                                    Button::new(SharedString::from(format!("layer-{key}")))
+                                        .label(label)
+                                        .ghost()
+                                        .compact()
+                                        .selected(self.has(key))
+                                        .on_click(cx.listener(move |c, _, _, cx| c.toggle(key, cx)))
+                                }),
+                        )
+                }))
+        });
+        // A tool that can't draw on these bars says so instead of doing nothing.
+        let tool_note: Vec<&str> = [
+            (
+                self.has("vwap") && !intraday,
+                "VWAP is today's average price by volume: it draws on 1D to 1M.",
+            ),
+            (
+                self.has("vwap") && intraday && !all.iter().any(|b| b.volume > 0.0),
+                "VWAP needs traded volume, which these bars don't carry.",
+            ),
+            (
+                self.versus.is_some() && intraday,
+                "Compare with… draws on the daily ranges (3M and longer).",
+            ),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, t)| t)
+        .collect();
         // Lower panes: RSI and MACD over the same bars (0.24).
         let mut panes: Vec<AnyElement> = Vec::new();
         if let Some(g) = geo {
@@ -1529,6 +1604,12 @@ impl Render for PriceChart {
                     .text_xs()
                     .flex_wrap()
                     .child(style_row),
+            )
+            .children(tools)
+            .children(
+                tool_note
+                    .into_iter()
+                    .map(|t| div().text_xs().text_color(muted).child(t)),
             )
             .child(legend)
             // One line each, kept the same height whatever they say, so nothing moves.
@@ -1905,6 +1986,10 @@ mod tests {
                 assert_eq!(chart.read(cx).style, Some(key));
                 assert!(window.find("price-chart").visible(), "{key} draws");
             }
+            // The tools are folded until asked for (0.26).
+            assert!(!chart.read(cx).tools_open);
+            window.click("chart-tools", cx);
+            window.render_frame(cx);
             // Every layer turns on, draws, and turns off again (0.23).
             for (key, _) in LAYERS {
                 window.click(SharedString::from(format!("layer-{key}")), cx);
