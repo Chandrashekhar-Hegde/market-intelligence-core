@@ -688,6 +688,10 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                     .child(words),
             )
         }))
+        .children(
+            crate::ui::today_odds(item, crate::ui::ist_minutes())
+                .map(|o| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(o)),
+        )
         .child(div().text_sm().text_color(muted).child(line))
         .children(record.map(|r| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(r)))
 }

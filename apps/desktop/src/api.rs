@@ -457,6 +457,9 @@ pub struct TodayItem {
     /// A year's swings, for a usual day's move (0.26: urgent sell).
     #[serde(default)]
     pub vol_annual: Option<f64>,
+    /// A usual open-to-close move, for today's likely close and chance of closing up (0.26).
+    #[serde(default)]
+    pub sigma_oc: Option<f64>,
     pub action: Option<Action>,
     pub headline: Option<String>,
     pub error: Option<String>,

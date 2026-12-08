@@ -148,6 +148,35 @@ pub fn sell_now_line(h: &Held) -> Option<(bool, String)> {
     })
 }
 
+/// Today's likely close and the chance it closes up (0.26), for an NSE or BSE share while the
+/// session is open: "Likely close today ₹1,331–₹1,346 (90%) · 72% chance it closes up". `now`:
+/// minutes after midnight IST.
+pub fn today_odds(item: &crate::api::TodayItem, now: u32) -> Option<String> {
+    use gm_domain::analysis::close_range::{chance_up_today, close_range_today};
+    if !(item.symbol.ends_with(".NS") || item.symbol.ends_with(".BO")) || !(555..930).contains(&now)
+    {
+        return None;
+    }
+    let (price, sigma) = (item.last_price?, item.sigma_oc?);
+    let prev = price / (1.0 + item.change_pct? / 100.0);
+    let elapsed = (now - 555) as f64 / 375.0;
+    let (lo, hi) = close_range_today(price, sigma, elapsed)?;
+    let up = chance_up_today(price, prev, sigma, elapsed)?;
+    Some(format!(
+        "Likely close today ₹{}–₹{} (90%) · {:.0}% chance it closes up",
+        crate::fmt::price(lo),
+        crate::fmt::price(hi),
+        up * 100.0
+    ))
+}
+
+/// Minutes after midnight in India now.
+pub fn ist_minutes() -> u32 {
+    use chrono::Timelike;
+    let t = crate::fmt::now() + chrono::Duration::minutes(330);
+    t.hour() * 60 + t.minute()
+}
+
 /// A solid red badge: "Urgent: sell now" or "Sell now", louder than any lean.
 pub fn sell_badge(urgent: bool, cx: &App) -> Div {
     let c = cx.theme().danger;
@@ -338,6 +367,35 @@ pub fn stat_tile(big: impl Into<SharedString>, caption: impl Into<SharedString>,
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn today_odds_say_the_likely_close_and_the_chance_of_closing_up() {
+        let item: crate::api::TodayItem = serde_json::from_value(serde_json::json!({
+            "symbol": "RELIANCE.NS", "group": "India", "last_price": 1339.0, "change_pct": 0.8,
+            "sigma_oc": 0.012,
+        }))
+        .unwrap();
+        // 12:00 IST: 165 minutes into the 375-minute session.
+        let line = today_odds(&item, 720).unwrap();
+        assert!(line.starts_with("Likely close today ₹"), "{line}");
+        assert!(line.ends_with("% chance it closes up"), "{line}");
+        let pct: f64 = line
+            .rsplit("· ")
+            .next()
+            .unwrap()
+            .split('%')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(pct > 70.0, "up 0.8% at noon: {line}");
+        // Before the open, after the close, or a US share: nothing.
+        assert!(today_odds(&item, 540).is_none() && today_odds(&item, 940).is_none());
+        let mut us = item.clone();
+        us.symbol = "AAPL".into();
+        assert!(today_odds(&us, 720).is_none());
+    }
+
     #[test]
     fn a_hard_fall_is_urgent_and_10pc_off_the_high_is_sell_now() {
         let urgent = Held {

@@ -336,6 +336,11 @@ async fn entry(
         "last_date": report.last_date,
         "return_1y": back(year),
         "vol_annual": report.distribution.vol_annual,
+        // A usual open-to-close move, for today's likely close and its chance of closing up,
+        // worked out live by the app on every tick (0.26).
+        "sigma_oc": gm_domain::analysis::close_range::open_to_close_vol(
+            &chart.bars.iter().map(|b| (b.open, b.close)).collect::<Vec<_>>()
+        ),
         "lead_model": report.lead_model,
         "prob_gain_1m": horizon(21).map(|h| h.prob_gain),
         "prob_gain_3m": horizon(63).map(|h| h.prob_gain),
