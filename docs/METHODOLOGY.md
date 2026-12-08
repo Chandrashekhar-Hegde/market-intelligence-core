@@ -568,6 +568,16 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
 
+## The most probable result (0.27, `plain::most_likely`)
+- **The most probable value** of a result after costs is the peak of a Gaussian kernel density
+  over its 1st–99th percentiles.
+  - Each percentile is an equal share of outcomes.
+  - Bandwidth by Silverman's rule of thumb: 0.9 · min(sd, IQR/1.34) · n^(−1/5).
+  - The density is read on 200 points.
+- **It is shown beside the median ("typical")** because for a skewed result the two differ: the
+  peak sits below the median when big gains are possible.
+- **Separate past periods** = stretches ÷ days held, because the stretches overlap.
+
 ## Charts vs maths (0.26, `indicators::chart_signals`, `bin/chart_vs_maths`)
 - **Signals:** 29 common chart signals, found with only the bars up to each day.
 - **Prices:** chained from NSE's previous close (splits and bonuses are not moves); the day's

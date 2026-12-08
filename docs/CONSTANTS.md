@@ -293,6 +293,11 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `URGENT_DAYS` | 2 usual days | Estimated | `bin/lean_study`: a one-session fall of 2+ usual days under the 200-day average lagged the average NSE share by 1.24% over 5 sessions (t −6.7) and 2.10% over 21 (t −4.5), in both 2016–20 and 2021–26 |
 | `TRAIL`, `TRAIL_DAYS` | 10%, 21 sessions | Estimated | `bin/lean_study`: 10% or more under the highest close of the last 21 sessions lagged the average share by 0.64% over 21 sessions (t −4.0), in both halves |
 
+## The most probable value (`plain.rs`, 0.27)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `PEAK_GRID` | 200 points | Numerical | Where the kernel density of a result is read to find its peak; the bandwidth is Silverman's rule of thumb (Silverman 1986, *Density Estimation*, eq. 3.31: 0.9 · min(sd, IQR/1.34) · n^(−1/5)) |
+
 ## Chart signals (`indicators.rs`, 0.26)
 | Name | Value | Kind | Source |
 |---|---|---|---|
