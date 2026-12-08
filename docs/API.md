@@ -281,6 +281,12 @@ returns `penny`:
 - `rule`;
 - `study`: bands, safer rule, baskets of 20, by cycle and the score test, from `bin/multibagger`.
 
+`GET /api/v1/suggest` (0.26) is "Buy today", rebuilt every 2 minutes. It returns:
+- `buy[]`, at most 10, each with `symbol`, `name`, `price`, `momentum`, `exit` (`stop`,
+  `sell_by`) and `sides[]`. Each side is `{side: Maths|News|Market|Company, direction, rung, text}`.
+- `held_back[]`: candidates left out for a company red flag, in the same shape.
+- `market`, `how` and `built_at`.
+
 `GET /api/v1/company?symbol=` (0.26) is what the company says. It returns:
 - `profile`: from Yahoo's quoteSummary;
   - `sector`, `industry`, `summary`, `officers`;

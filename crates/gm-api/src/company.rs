@@ -143,13 +143,36 @@ pub async fn route(
     Query(q): Query<CompanyQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let symbol = gm_integrations::yahoo::validate_symbol(&q.symbol).map_err(ApiError::provider)?;
+    let (profile, facts, events, view) = read(&state, &symbol).await;
+    Ok(Json(serde_json::json!({
+        "symbol": symbol,
+        "profile": profile.as_deref(),
+        "facts": facts,
+        "events": events.iter().take(30).collect::<Vec<_>>(),
+        "view": view,
+        "sources": {
+            "numbers": "Yahoo Finance (quoteSummary and statements)",
+            "announcements": "NSE corporate announcements, kept as they arrive",
+        },
+    })))
+}
+
+type Read = (
+    Option<Arc<gm_integrations::yahoo::CompanyProfile>>,
+    Facts,
+    Vec<Event>,
+    company_view::View,
+);
+
+/// A company's profile, numbers, announcements and view (the route and suggestions share it).
+pub async fn read(state: &AppState, symbol: &str) -> Read {
     let (profile, fundamentals) = tokio::join!(
-        state.yahoo.company(&symbol),
-        state.yahoo.fundamentals(&symbol)
+        state.yahoo.company(symbol),
+        state.yahoo.fundamentals(symbol)
     );
     let profile = profile.ok();
     let fundamentals = fundamentals.ok();
-    let events = events_for(&state, &symbol);
+    let events = events_for(state, symbol);
     let today = chrono::Utc::now().date_naive();
     let recent_trades = profile.as_ref().map_or(0, |p| {
         p.insider_trades
@@ -170,17 +193,8 @@ pub async fn route(
         debt_change: fundamentals.as_deref().and_then(debt_change),
         insiders_held: profile.as_ref().and_then(|p| p.insiders_held),
         insider_trades_90d: recent_trades,
+        financial: profile.as_ref().and_then(|p| p.sector.as_deref()) == Some("Financial Services"),
     };
     let view = company_view::view(&facts, &events);
-    Ok(Json(serde_json::json!({
-        "symbol": symbol,
-        "profile": profile.as_deref(),
-        "facts": facts,
-        "events": events.iter().take(30).collect::<Vec<_>>(),
-        "view": view,
-        "sources": {
-            "numbers": "Yahoo Finance (quoteSummary and statements)",
-            "announcements": "NSE corporate announcements, kept as they arrive",
-        },
-    })))
+    (profile, facts, events, view)
 }

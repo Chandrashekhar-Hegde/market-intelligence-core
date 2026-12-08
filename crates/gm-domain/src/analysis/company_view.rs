@@ -166,6 +166,9 @@ pub struct Facts {
     pub insiders_held: Option<f64>,
     /// Insider trades in the last 90 days (Yahoo gives no buy or sell side for India).
     pub insider_trades_90d: usize,
+    /// A bank, lender or insurer: borrowing is its business, so the debt rules don't apply.
+    #[serde(default)]
+    pub financial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -223,10 +226,10 @@ pub fn view(f: &Facts, events: &[Event]) -> View {
     if let Some(m) = f.profit_margin.filter(|m| *m < 0.0) {
         red.push(r(-1, format!("loss-making (margin {})", pct(m))));
     }
-    if let Some(d) = f.debt_to_equity.filter(|d| *d > HIGH_DEBT) {
+    if let Some(d) = f.debt_to_equity.filter(|d| *d > HIGH_DEBT && !f.financial) {
         red.push(r(-1, format!("debt is {d:.1} times its equity")));
     }
-    let geared = f.debt_to_equity.is_none_or(|d| d >= DEBT_MATTERS);
+    let geared = !f.financial && f.debt_to_equity.is_none_or(|d| d >= DEBT_MATTERS);
     match f.debt_change {
         Some(c) if c >= DEBT_JUMP && geared => {
             red.push(r(-1, format!("debt {} on a year", pct(c))))
@@ -344,6 +347,7 @@ mod tests {
             debt_change: Some(-0.25),
             insiders_held: Some(0.64),
             insider_trades_90d: 4,
+            financial: false,
         };
         let order = from_nse(
             "Cupid Limited",
@@ -386,5 +390,13 @@ mod tests {
             ..Facts::default()
         };
         assert_eq!(view(&weak, &[]).red_flags.len(), 2);
+        // A lender's debt is its business.
+        let lender = Facts {
+            debt_to_equity: Some(2.8),
+            debt_change: Some(0.4),
+            financial: true,
+            ..Facts::default()
+        };
+        assert!(view(&lender, &[]).red_flags.is_empty());
     }
 }

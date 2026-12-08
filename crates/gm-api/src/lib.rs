@@ -109,6 +109,7 @@ pub mod plan;
 mod portfolio;
 pub mod recorder;
 mod setup;
+mod suggest;
 mod today;
 
 #[derive(Clone)]
@@ -157,6 +158,8 @@ struct AppState {
     day_trades: day_trade::Shared,
     /// Every NSE announcement kept as it arrives (`company`, 0.26).
     company_events: company::Shared,
+    /// "Buy today" from the whole NSE with its four-sided reasons (`suggest`, 0.26).
+    suggest: suggest::Shared,
     access_token: Option<Arc<str>>,
 }
 
@@ -418,6 +421,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         data_dir: config.data_dir.clone(),
         day_trades: Arc::default(),
         company_events: Arc::default(),
+        suggest: Arc::default(),
         registry: Arc::new(RuleRegistry::builtin()),
         store,
         payment_provider: Arc::new(MockPaymentProvider::test_mode(
@@ -502,6 +506,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         funds::spawn(state.clone());
         day_trade::spawn(state.clone());
         company::spawn(state.clone());
+        suggest::spawn(state.clone());
     }
     if let Some(rec) = state.recorder.clone() {
         let state = state.clone();
@@ -636,6 +641,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/plan", get(plan::plan_route))
         .route("/api/v1/daytrade", get(day_trade::route))
         .route("/api/v1/company", get(company::route))
+        .route("/api/v1/suggest", get(suggest::route))
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))
