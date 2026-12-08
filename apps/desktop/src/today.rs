@@ -161,17 +161,16 @@ impl TodayView {
         let Some(Ok(items)) = &self.items else {
             return None;
         };
-        let rows: Vec<(String, String)> = items
+        let mut rows: Vec<(String, (bool, String))> = items
             .iter()
             .filter_map(|i| {
-                let line = crate::ui::sell_now_line(
-                    i.lean.as_ref()?,
-                    i.last_price,
-                    i.currency.as_deref().unwrap_or("INR"),
-                )?;
+                let line = crate::ui::sell_now_line(&crate::ui::Held::of(i))?;
                 Some((i.name.clone().unwrap_or_else(|| i.symbol.clone()), line))
             })
             .collect();
+        // Urgent first.
+        rows.sort_by_key(|r| !r.1.0);
+        let urgent = rows.iter().any(|r| r.1.0);
         if rows.is_empty() {
             return None;
         }
@@ -184,14 +183,14 @@ impl TodayView {
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child(crate::ui::sell_badge(cx))
+                        .child(crate::ui::sell_badge(urgent, cx))
                         .child(div().text_lg().font_weight(FontWeight::BOLD).child(format!(
                             "{} to sell now if you own {}",
                             rows.len(),
                             if rows.len() == 1 { "it" } else { "them" }
                         ))),
                 )
-                .children(rows.into_iter().map(|(name, line)| {
+                .children(rows.into_iter().map(|(name, (_, line))| {
                     v_flex()
                         .child(div().font_weight(FontWeight::BOLD).child(name))
                         .child(div().text_sm().child(line))
@@ -587,16 +586,9 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                 .gap_2()
                 .items_center()
                 .children(item.lean.as_ref().map(|l| {
-                    if crate::ui::sell_now_line(
-                        l,
-                        item.last_price,
-                        item.currency.as_deref().unwrap_or("INR"),
-                    )
-                    .is_some()
-                    {
-                        crate::ui::sell_badge(cx)
-                    } else {
-                        crate::ui::lean_badge(l.action, l.proven, cx)
+                    match crate::ui::sell_now_line(&crate::ui::Held::of(item)) {
+                        Some((urgent, _)) => crate::ui::sell_badge(urgent, cx),
+                        None => crate::ui::lean_badge(l.action, l.proven, cx),
                     }
                 }))
                 // Only selling some is about today; the 3-year answers are on Instrument.
@@ -607,18 +599,15 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                 ),
         )
         .children(item.lean.as_ref().and_then(|l| {
-            let words = crate::ui::sell_now_line(
-                l,
-                item.last_price,
-                item.currency.as_deref().unwrap_or("INR"),
-            )
-            .or_else(|| {
-                Some(crate::ui::exit_line(
-                    l.action,
-                    l.exit.as_ref()?,
-                    item.currency.as_deref().unwrap_or("INR"),
-                ))
-            })?;
+            let words = crate::ui::sell_now_line(&crate::ui::Held::of(item))
+                .map(|w| w.1)
+                .or_else(|| {
+                    Some(crate::ui::exit_line(
+                        l.action,
+                        l.exit.as_ref()?,
+                        item.currency.as_deref().unwrap_or("INR"),
+                    ))
+                })?;
             Some(
                 div()
                     .text_sm()

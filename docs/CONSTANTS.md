@@ -248,6 +248,7 @@ round trip is buy plus sell; GST is 18% on brokerage, exchange and SEBI fees.
 | `OPEN_MINUTE` | 09:15 | Market fact | NSE's continuous session opens at 09:15 IST |
 | `ENTRY_MINUTE` | 09:20 | Estimated | The earliest entry tested at a price you could get (5-minute bars); the official open is the skewed pre-open auction price |
 | `EXIT_MINUTE` | 15:20 | Market fact | Brokers square off intraday (MIS) positions from about 15:20 IST |
+| `BREADTH`, `BREADTH_GAP` | 30%, 1% | Estimated | A market-wide gap-down: 30% of the scanned shares opened 1% or more lower. On 2 years of hourly bars, 2% gap-downs on such days made +0.85% a trade at the first trade with the stop (24 days, t 1.6); on their own they kept falling (−0.10% by 10:15, t −5.3) (`bin/day_trade intraday 1h`) |
 | `UNIVERSE` | 150 | Display | The most traded NSE shares scanned at 09:21: one Yahoo request each, paced 4 at a time |
 
 ## Chart tools (`indicators.rs`, 0.24)
@@ -280,6 +281,12 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `GROWTH_REASON` | 30% | Convention | Profit up or down 30% on a year is named as a reason; a reason, not a tested edge |
 | `HIGH_DEBT` | 1.5× equity | Convention | A common lender's comfort line for non-financial companies; a red flag, not a tested edge |
 | `DEBT_JUMP`, `DEBT_MATTERS` | 30%, 0.5× equity | Convention | Debt up 30% on a year is a red flag when debt is already half of equity or more; from a smaller base it is noted, not flagged. Not a tested edge |
+
+## Sell now (`lean.rs`, 0.26)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `URGENT_DAYS` | 2 usual days | Estimated | `bin/lean_study`: a one-session fall of 2+ usual days under the 200-day average lagged the average NSE share by 1.24% over 5 sessions (t −6.7) and 2.10% over 21 (t −4.5), in both 2016–20 and 2021–26 |
+| `TRAIL`, `TRAIL_DAYS` | 10%, 21 sessions | Estimated | `bin/lean_study`: 10% or more under the highest close of the last 21 sessions lagged the average share by 0.64% over 21 sessions (t −4.0), in both halves |
 
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |

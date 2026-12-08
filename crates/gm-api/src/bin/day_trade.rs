@@ -402,6 +402,23 @@ fn intraday_check(hourly: bool) -> anyhow::Result<()> {
     let mut top: Vec<(String, f64)> = value.into_iter().collect();
     top.sort_by(|a, b| b.1.total_cmp(&a.1));
     top.truncate(TOP);
+    // Breadth each day: the share of the top shares whose official open was 1%+ lower.
+    let top_set: std::collections::HashSet<&String> = top.iter().map(|t| &t.0).collect();
+    let mut breadth: HashMap<NaiveDate, (usize, usize)> = HashMap::new();
+    for ((sym, d), b) in &official {
+        if top_set.contains(sym) {
+            let e = breadth.entry(*d).or_default();
+            e.1 += 1;
+            if b.open / b.prev_close - 1.0 <= -0.01 {
+                e.0 += 1;
+            }
+        }
+    }
+    let wide = |d: &NaiveDate| {
+        breadth
+            .get(d)
+            .is_some_and(|(n, all)| *all > 0 && *n as f64 / *all as f64 >= 0.3)
+    };
     let rt = tokio::runtime::Runtime::new()?;
     let http = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (compatible; market-intelligence-core)")
@@ -489,11 +506,14 @@ fn intraday_check(hourly: bool) -> anyhow::Result<()> {
                     prev_close: off.prev_close,
                     value: 0.0,
                 };
-                let rules: [(usize, Option<f64>); 4] = [
+                let market_wide = wide(date);
+                let rules: [(usize, Option<f64>); 6] = [
                     (0, Some(1.0)),
                     (1, (gap <= -0.02).then_some(1.0)),
                     (2, (gap >= 0.02).then_some(-1.0)),
                     (3, (gap >= 0.01).then_some(-1.0)),
+                    (4, (gap <= -0.02 && market_wide).then_some(1.0)),
+                    (5, (gap <= -0.02 && !market_wide).then_some(1.0)),
                 ];
                 for (rule, side) in rules {
                     if let Some(side) = side {
@@ -515,6 +535,8 @@ fn intraday_check(hourly: bool) -> anyhow::Result<()> {
         "Opened 2%+ lower (buy)",
         "Opened 2%+ higher (short)",
         "Opened 1%+ higher (short)",
+        "Opened 2%+ lower, market-wide gap-down (buy)",
+        "Opened 2%+ lower, on its own (buy)",
     ];
     let entries = [
         "official open",

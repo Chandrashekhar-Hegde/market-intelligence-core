@@ -43,6 +43,15 @@ pub struct Factors {
 pub struct Context {
     pub factors: Arc<Factors>,
     pub desk: Arc<DeskRead>,
+    /// NSE is in its session: overnight moves elsewhere are then already in the price (0.26).
+    pub in_session: bool,
+}
+
+/// 09:15–15:30 IST on the clock now.
+fn nse_session_now() -> bool {
+    let t = (chrono::Utc::now() + chrono::Duration::minutes(330)).time();
+    t >= chrono::NaiveTime::from_hms_opt(9, 15, 0).expect("time")
+        && t < chrono::NaiveTime::from_hms_opt(15, 30, 0).expect("time")
 }
 
 pub type Cache = Arc<std::sync::Mutex<Option<(Instant, Arc<Context>)>>>;
@@ -206,6 +215,7 @@ pub async fn context(state: &AppState) -> Arc<Context> {
     let c = Arc::new(Context {
         factors,
         desk: Arc::new(desk),
+        in_session: nse_session_now(),
     });
     *state.news_moves.context.lock().expect("context") = Some((Instant::now(), c.clone()));
     c
@@ -399,7 +409,10 @@ pub fn judge(
     let desk = &ctx.desk;
     let through: Vec<(f64, &Tie, &gm_domain::analysis::macro_news::AssetLean)> = ties
         .iter()
-        .filter(|t| t.beta.abs() >= MIN_TIE_BETA)
+        // Same-sign ties only (0.26): a share that moves against an asset beyond the market is
+        // usually the other side of a sector rotation, not a channel (an IT share "−1.2× banks"
+        // came from regressing on NIFTY and banks together, ROADMAP 22c).
+        .filter(|t| t.beta >= MIN_TIE_BETA)
         .filter_map(|t| {
             let l = desk
                 .leans
@@ -431,8 +444,9 @@ pub fn judge(
             url: story.map(|s| s.url.clone()),
         });
     }
-    // Moves since its last close in the assets that lead it.
-    if let Some(&(last, _)) = closes.last() {
+    // Moves since its last close in the assets that lead it: only before NSE opens. Once the
+    // session starts, the open has priced them in (0.26).
+    if let (false, Some(&(last, _))) = (ctx.in_session, closes.last()) {
         let typical = {
             let days = day_returns(&closes[closes.len().saturating_sub(251)..]);
             let r: Vec<f64> = days.iter().map(|d| d.2).collect();
@@ -514,6 +528,7 @@ mod tests {
         Context {
             factors: Arc::new(Factors { nifty, assets }),
             desk: Arc::new(desk),
+            in_session: false,
         }
     }
     use gm_domain::analysis::macro_news::AssetLean;
