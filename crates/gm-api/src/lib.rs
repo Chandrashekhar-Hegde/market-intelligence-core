@@ -775,6 +775,10 @@ struct SearchQuery {
     country: Option<String>,
     /// Keep only listings on this exchange ("NSE", "BSE", "NASDAQ", …); case-insensitive.
     exchange: Option<String>,
+    /// Typing: answer from the lists kept here only (NSE listings, the world boards, Today's
+    /// assets), with no call out, so suggestions appear as the user types (0.27).
+    #[serde(default)]
+    quick: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -799,6 +803,13 @@ async fn search_instruments(
         })
     };
     let india_ok = wants(&query.country, "India");
+    if query.quick {
+        let mut hits = local_listings(&state, &query.q);
+        hits.retain(|h| wants(&query.country, &h.country) && wants(&query.exchange, &h.exchange));
+        return Ok(Json(
+            serde_json::json!({ "results": hits, "markets": [], "sources": ["kept here"] }),
+        ));
+    }
     // Yahoo ranks by region; India first unless the user asked for another market.
     let region = if india_ok { "IN" } else { "US" };
     let (mut hits, sources) = search_with_backups(&state, &query.q, region).await?;
@@ -908,6 +919,72 @@ async fn search_with_backups(
     }
 }
 
+/// How many listings a quick (typing) search returns.
+const QUICK_MATCHES: usize = 12;
+
+/// Every listing kept here that matches: NSE's (all ~2,800), then the world boards' index
+/// members, currencies and metals; ranked exact symbol, symbol prefix, then name.
+fn local_listings(state: &AppState, q: &str) -> Vec<gm_integrations::yahoo::SearchHit> {
+    let wanted = q.trim().to_uppercase();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let mut hits: Vec<(u8, gm_integrations::yahoo::SearchHit)> = nse_listings(state, q)
+        .into_iter()
+        .map(|h| {
+            let code = h.symbol.trim_end_matches(".NS").to_string();
+            let rank = if code == wanted.trim_end_matches(".NS") {
+                0
+            } else if code.starts_with(wanted.trim_end_matches(".NS")) {
+                1
+            } else {
+                2
+            };
+            (rank, h)
+        })
+        .collect();
+    for (_, _, _, file) in boards::MARKETS {
+        for (symbol, name) in boards::members(file) {
+            let (s, n) = (symbol.to_uppercase(), name.to_uppercase());
+            let code = s.split(['.', '=']).next().unwrap_or(&s);
+            let rank = if s == wanted || code == wanted {
+                0
+            } else if s.starts_with(&wanted) {
+                1
+            } else if n.contains(&wanted) {
+                2
+            } else {
+                continue;
+            };
+            let (exchange, country) = markets::listing_market(symbol, None);
+            let quote_type = if symbol.ends_with("=X") {
+                "CURRENCY"
+            } else if symbol.ends_with("=F") {
+                "FUTURE"
+            } else {
+                "EQUITY"
+            };
+            hits.push((
+                rank,
+                gm_integrations::yahoo::SearchHit {
+                    symbol: symbol.to_string(),
+                    name: name.to_string(),
+                    exchange: exchange.to_string(),
+                    country: country.to_string(),
+                    quote_type: quote_type.into(),
+                },
+            ));
+        }
+    }
+    // Stable: within a rank NSE comes first, as listed.
+    hits.sort_by_key(|(rank, _)| *rank);
+    hits.dedup_by(|a, b| a.1.symbol == b.1.symbol);
+    hits.into_iter()
+        .take(QUICK_MATCHES)
+        .map(|(_, h)| h)
+        .collect()
+}
+
 /// How many NSE listings a backup search returns: an exact symbol first, then symbols that
 /// start with the text, then names that contain it.
 const NSE_MATCHES: usize = 15;
@@ -921,6 +998,11 @@ fn nse_listings(state: &AppState, q: &str) -> Vec<gm_integrations::yahoo::Search
     let guard = state.exchange.read().expect("exchange lock");
     let (store, screened) = &*guard;
     let etf = |s: &str| screened.iter().any(|x| x.symbol == s && x.etf);
+    // Within a rank, the most traded first (RELIANCE before RELIABLE).
+    let traded: std::collections::HashMap<&str, f64> = screened
+        .iter()
+        .map(|x| (x.symbol.as_str(), x.median_value))
+        .collect();
     let mut found: Vec<(u8, &String)> = store
         .series
         .keys()
@@ -938,7 +1020,14 @@ fn nse_listings(state: &AppState, q: &str) -> Vec<gm_integrations::yahoo::Search
             Some((rank, s))
         })
         .collect();
-    found.sort();
+    found.sort_by(|a, b| {
+        a.0.cmp(&b.0).then(
+            traded
+                .get(b.1.as_str())
+                .unwrap_or(&0.0)
+                .total_cmp(traded.get(a.1.as_str()).unwrap_or(&0.0)),
+        )
+    });
     found
         .into_iter()
         .take(NSE_MATCHES)
@@ -7102,6 +7191,51 @@ mod tests {
         assert!(body["error"].as_str().unwrap().contains("500"));
         let (status, _) = get_json(failing, "/api/v1/instruments/search?q=nifty").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    /// Typing answers from the lists kept here, even with Yahoo down (0.27).
+    #[tokio::test]
+    async fn quick_search_answers_from_local_lists_without_yahoo() {
+        let dir = std::env::temp_dir().join(format!("gm-quick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = serde_json::json!({
+            "days": ["2026-11-27"], "holidays": [],
+            "series": { "RELIANCE": [[0, 1382.6, 0.001, 1e9]], "RELINFRA": [[0, 300.0, 0.0, 1e8]] },
+            "names": { "RELIANCE": "RELIANCE INDUSTRIES LTD", "RELINFRA": "RELIANCE INFRASTRUCTURE LTD" },
+        });
+        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some(yahoo_stub(true).await),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let symbols = |body: &serde_json::Value| -> Vec<String> {
+            body["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|h| h["symbol"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let (status, body) =
+            get_json(app.clone(), "/api/v1/instruments/search?q=reli&quick=true").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let found = symbols(&body);
+        assert_eq!(found[..2], ["RELIANCE.NS", "RELINFRA.NS"], "{found:?}");
+        let (_, body) = get_json(app.clone(), "/api/v1/instruments/search?q=AAPL&quick=true").await;
+        assert_eq!(symbols(&body)[0], "AAPL");
+        let (_, body) = get_json(app.clone(), "/api/v1/instruments/search?q=gold&quick=true").await;
+        assert!(symbols(&body).contains(&"GC=F".to_string()), "{body}");
+        let (_, body) = get_json(
+            app,
+            "/api/v1/instruments/search?q=apple&quick=true&country=India",
+        )
+        .await;
+        assert!(symbols(&body).is_empty(), "{body}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
