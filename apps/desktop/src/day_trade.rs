@@ -57,6 +57,12 @@ pub fn headline(d: &api::DayTrade) -> String {
     let n = d.picks.len();
     let gap = format!("{:.0}%", d.rule.gap * 100.0);
     match d.status.as_str() {
+        "open" | "closed" if n == 0 && !d.solo.is_empty() => format!(
+            "No day trade today: {} opened 2% or more lower, but on their own. Only {:.0}% of the {} most traded shares opened 1% lower; a market-wide gap-down needs 30%. Shares that gapped down alone kept falling (by 0.10% more by 10:15, over 2 years).",
+            d.solo.iter().take(3).map(|s| format!("{} ({})", s.name, fmt::pct(s.gap))).collect::<Vec<_>>().join(", "),
+            d.breadth * 100.0,
+            d.scanned
+        ),
         "open" | "closed" if n == 0 => format!(
             "None of the {} most traded NSE shares opened {gap} or more below yesterday's close today, so there is no day trade. Keep the money for tomorrow.",
             d.scanned
@@ -143,7 +149,7 @@ pub fn how(d: &api::DayTrade) -> Vec<String> {
             f("t"),
         ));
     }
-    out.push("Why this one: of 13 day-trade rules tested on NSE's files since 2015, it is the only one that kept a profit at a price you could actually get. Shorting shares that opened higher lost money, so no short is offered. A share that falls on its own bad news often keeps falling: the stop is what limits that.".into());
+    out.push("Why this one: of 13 day-trade rules tested on NSE's files since 2015, it is the only one that kept a profit at a price you could actually get, and only when much of the market opened lower too: on 24 such days over 2 years it made +0.85% a trade at the first trade with the stop. A share that gaps down on its own kept falling, so it is shown but not picked. Shorting shares that opened higher lost money, so no short is offered.".into());
     out.push(if d.record.picks == 0 {
         "Its record here starts with the first session it runs: every pick is kept and scored after the close.".into()
     } else {
@@ -288,5 +294,15 @@ mod tests {
         // No picks today says so plainly.
         assert!(headline(&answer("open", vec![])).contains("so there is no day trade"));
         assert!(headline(&answer("no_session", vec![])).starts_with("NSE is closed today"));
+        // Gap-downs on their own are named, not picked.
+        let mut alone = answer("open", vec![]);
+        alone.breadth = 0.08;
+        alone.solo = vec![api::SoloGap {
+            symbol: "BEL".into(),
+            name: "Bharat Electronics".into(),
+            gap: -0.027,
+        }];
+        let h = headline(&alone);
+        assert!(h.starts_with("No day trade today: Bharat Electronics (−2.70%) opened 2% or more lower, but on their own. Only 8% of the 150"), "{h}");
     }
 }

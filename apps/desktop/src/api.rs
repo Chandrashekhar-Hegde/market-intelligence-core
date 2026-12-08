@@ -454,6 +454,9 @@ pub struct TodayItem {
     pub last_price: Option<f64>,
     pub change_pct: Option<f64>,
     pub vol_ratio: Option<f64>,
+    /// A year's swings, for a usual day's move (0.26: urgent sell).
+    #[serde(default)]
+    pub vol_annual: Option<f64>,
     pub action: Option<Action>,
     pub headline: Option<String>,
     pub error: Option<String>,
@@ -1289,6 +1292,12 @@ pub struct DayTrade {
     #[serde(default)]
     pub scanned: usize,
     pub picks: Vec<DayPick>,
+    /// The share of scanned shares that opened 1% or more lower, and those that gapped down on
+    /// their own (not picked: such shares kept falling) (0.26).
+    #[serde(default)]
+    pub breadth: f64,
+    #[serde(default)]
+    pub solo: Vec<SoloGap>,
     pub rule: DayRule,
     pub study: DayStudy,
     pub record: DayRecord,
@@ -1304,6 +1313,13 @@ pub struct DayPick {
     /// Set when the pick is from an earlier session.
     #[serde(default)]
     pub date: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SoloGap {
+    pub symbol: String,
+    pub name: String,
+    pub gap: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
