@@ -661,11 +661,105 @@ fn snippet(body: &str) -> String {
     body.chars().take(200).collect()
 }
 
+// ---- company (quoteSummary) -------------------------------------------------------------------
+
+/// What Yahoo says about a company (0.26): what it does, its debt, growth and margins, who holds
+/// it, and its insiders' trades. Yahoo gives no buy or sell side for Indian insider trades.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CompanyProfile {
+    pub sector: Option<String>,
+    pub industry: Option<String>,
+    pub summary: Option<String>,
+    pub officers: Vec<Officer>,
+    pub total_debt: Option<f64>,
+    pub total_cash: Option<f64>,
+    pub debt_to_equity: Option<f64>,
+    pub revenue: Option<f64>,
+    pub revenue_growth: Option<f64>,
+    pub earnings_growth: Option<f64>,
+    pub profit_margin: Option<f64>,
+    pub insiders_held: Option<f64>,
+    pub institutions_held: Option<f64>,
+    pub insider_trades: Vec<InsiderTrade>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Officer {
+    pub name: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InsiderTrade {
+    pub name: String,
+    pub relation: String,
+    pub shares: f64,
+    pub date: Option<String>,
+}
+
+pub fn parse_company(symbol: &str, body: &str) -> Result<CompanyProfile, ProviderError> {
+    let v: serde_json::Value = serde_json::from_str(body).map_err(|e| {
+        ProviderError::Unavailable(format!("quoteSummary {symbol}: {e}: {}", snippet(body)))
+    })?;
+    let r = &v["quoteSummary"]["result"][0];
+    if r.is_null() {
+        return Err(ProviderError::Unavailable(format!(
+            "quoteSummary {symbol}: no result: {}",
+            snippet(body)
+        )));
+    }
+    let raw = |x: &serde_json::Value| x["raw"].as_f64().or_else(|| x.as_f64());
+    let text = |x: &serde_json::Value| x.as_str().filter(|s| !s.is_empty()).map(String::from);
+    let p = &r["assetProfile"];
+    let f = &r["financialData"];
+    let h = &r["majorHoldersBreakdown"];
+    Ok(CompanyProfile {
+        sector: text(&p["sector"]),
+        industry: text(&p["industry"]),
+        summary: text(&p["longBusinessSummary"]),
+        officers: p["companyOfficers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| {
+                Some(Officer {
+                    name: text(&o["name"])?,
+                    title: text(&o["title"]).unwrap_or_default(),
+                })
+            })
+            .collect(),
+        total_debt: raw(&f["totalDebt"]),
+        total_cash: raw(&f["totalCash"]),
+        // Yahoo gives debt to equity in percent.
+        debt_to_equity: raw(&f["debtToEquity"]).map(|x| x / 100.0),
+        revenue: raw(&f["totalRevenue"]),
+        revenue_growth: raw(&f["revenueGrowth"]),
+        earnings_growth: raw(&f["earningsGrowth"]),
+        profit_margin: raw(&f["profitMargins"]),
+        insiders_held: raw(&h["insidersPercentHeld"]),
+        institutions_held: raw(&h["institutionsPercentHeld"]),
+        insider_trades: r["insiderTransactions"]["transactions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| {
+                Some(InsiderTrade {
+                    name: text(&t["filerName"])?,
+                    relation: text(&t["filerRelation"]).unwrap_or_default(),
+                    shares: raw(&t["shares"]).unwrap_or(0.0),
+                    date: t["startDate"]["fmt"].as_str().map(String::from),
+                })
+            })
+            .collect(),
+    })
+}
+
 // ---- client --------------------------------------------------------------------------------
 
 type ChartCache = HashMap<(String, &'static str), (Instant, Arc<ChartData>)>;
 type IntradayCache = HashMap<(String, &'static str), (Instant, Arc<IntradayData>)>;
 type FundamentalsCache = HashMap<String, (Instant, Arc<Fundamentals>)>;
+type CompanyCache = HashMap<String, (Instant, Arc<CompanyProfile>)>;
 
 #[derive(Clone)]
 pub struct YahooClient {
@@ -676,6 +770,9 @@ pub struct YahooClient {
     cache: Arc<Mutex<ChartCache>>,
     intraday_cache: Arc<Mutex<IntradayCache>>,
     fundamentals_cache: Arc<Mutex<FundamentalsCache>>,
+    company_cache: Arc<Mutex<CompanyCache>>,
+    /// Yahoo's session cookie and crumb for quoteSummary, kept 6 hours.
+    crumb: Arc<Mutex<Option<(Instant, String, String)>>>,
 }
 
 impl Default for YahooClient {
@@ -697,6 +794,8 @@ impl YahooClient {
             cache: Arc::default(),
             intraday_cache: Arc::default(),
             fundamentals_cache: Arc::default(),
+            company_cache: Arc::default(),
+            crumb: Arc::default(),
         }
     }
 
@@ -784,6 +883,107 @@ impl YahooClient {
             .expect("cache lock")
             .insert(key, (Instant::now(), Arc::clone(&data)));
         Ok(data)
+    }
+
+    /// Yahoo's session cookie and crumb, which quoteSummary needs (0.26). The cookie comes
+    /// from fc.yahoo.com for Yahoo itself, or `<base>/fc` for a test stub.
+    async fn crumb(&self, fresh: bool) -> Result<(String, String), ProviderError> {
+        if !fresh
+            && let Some((at, cookie, crumb)) = self.crumb.lock().expect("crumb lock").as_ref()
+            && at.elapsed() < Duration::from_secs(6 * 3600)
+        {
+            return Ok((cookie.clone(), crumb.clone()));
+        }
+        let cookie_url = if self.base_url == BASE_URL {
+            "https://fc.yahoo.com".to_string()
+        } else {
+            format!("{}/fc", self.base_url)
+        };
+        let resp = self
+            .http
+            .get(&cookie_url)
+            .send()
+            .await
+            .map_err(|e| ProviderError::Unavailable(format!("yahoo cookie: {e}")))?;
+        let cookie: String = resp
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok()?.split(';').next().map(String::from))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let crumb = self
+            .http
+            .get(format!("{}/v1/test/getcrumb", self.base_url))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .map_err(|e| ProviderError::Unavailable(format!("yahoo crumb: {e}")))?
+            .text()
+            .await
+            .map_err(|e| ProviderError::Unavailable(format!("yahoo crumb: {e}")))?;
+        if crumb.is_empty() || crumb.len() > 40 || crumb.contains('<') {
+            return Err(ProviderError::Unavailable(format!(
+                "yahoo crumb: {}",
+                snippet(&crumb)
+            )));
+        }
+        *self.crumb.lock().expect("crumb lock") =
+            Some((Instant::now(), cookie.clone(), crumb.clone()));
+        Ok((cookie, crumb))
+    }
+
+    /// What Yahoo says about a company (`CompanyProfile`). Kept a day.
+    pub async fn company(&self, symbol: &str) -> Result<Arc<CompanyProfile>, ProviderError> {
+        let symbol = validate_symbol(symbol)?;
+        if let Some((at, data)) = self.company_cache.lock().expect("cache lock").get(&symbol)
+            && at.elapsed() < Duration::from_secs(24 * 3600)
+        {
+            return Ok(Arc::clone(data));
+        }
+        let mut last = None;
+        for fresh in [false, true] {
+            let (cookie, crumb) = self.crumb(fresh).await?;
+            let mut url = reqwest::Url::parse(&self.base_url)
+                .map_err(|e| ProviderError::InvalidRequest(e.to_string()))?;
+            url.path_segments_mut()
+                .map_err(|_| {
+                    ProviderError::InvalidRequest("base url cannot be a base".to_string())
+                })?
+                .extend(["v10", "finance", "quoteSummary", &symbol]);
+            url.query_pairs_mut()
+                .append_pair(
+                    "modules",
+                    "assetProfile,financialData,majorHoldersBreakdown,insiderTransactions",
+                )
+                .append_pair("crumb", &crumb);
+            let resp = self
+                .http
+                .get(url)
+                .header(reqwest::header::COOKIE, cookie)
+                .send()
+                .await
+                .map_err(|e| ProviderError::Unavailable(format!("quoteSummary {symbol}: {e}")))?;
+            let status = resp.status();
+            let body = resp
+                .text()
+                .await
+                .map_err(|e| ProviderError::Unavailable(format!("quoteSummary {symbol}: {e}")))?;
+            // A stale crumb answers 401: fetch a new one once.
+            if status == reqwest::StatusCode::UNAUTHORIZED {
+                last = Some(ProviderError::Unavailable(format!(
+                    "quoteSummary {symbol}: 401"
+                )));
+                continue;
+            }
+            let data = Arc::new(parse_company(&symbol, &body)?);
+            self.company_cache
+                .lock()
+                .expect("cache lock")
+                .insert(symbol, (Instant::now(), Arc::clone(&data)));
+            return Ok(data);
+        }
+        Err(last.unwrap_or_else(|| ProviderError::Unavailable(format!("quoteSummary {symbol}"))))
     }
 
     /// Annual and quarterly statements. Kept a day: companies report quarterly.
@@ -886,6 +1086,31 @@ impl YahooClient {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_company_profile_reads_what_it_does_its_debt_growth_and_insiders() {
+        let body = include_str!("../tests/fixtures/yahoo_company_cupid.json");
+        let c = parse_company("CUPID.NS", body).unwrap();
+        assert_eq!(c.industry.as_deref(), Some("Household & Personal Products"));
+        assert!((c.revenue_growth.unwrap() - 1.225).abs() < 1e-9);
+        assert!(
+            (c.debt_to_equity.unwrap() - 0.20193).abs() < 1e-9,
+            "percent to a share"
+        );
+        assert!((c.insiders_held.unwrap() - 0.64426005).abs() < 1e-9);
+        assert_eq!(c.insider_trades.len(), 23);
+        assert_eq!(c.insider_trades[0].relation, "Promoter");
+        assert_eq!(c.insider_trades[0].date.as_deref(), Some("2026-09-28"));
+        assert!(c.officers[0].title.starts_with("MD"));
+        assert!(
+            parse_company(
+                "X.NS",
+                r#"{"quoteSummary":{"result":null,"error":{"code":"Not Found"}}}"#
+            )
+            .is_err()
+        );
+    }
+
     use super::*;
 
     const RELIANCE: &str = include_str!("../tests/fixtures/yahoo_chart_reliance_1y.json");

@@ -281,6 +281,18 @@ returns `penny`:
 - `rule`;
 - `study`: bands, safer rule, baskets of 20, by cycle and the score test, from `bin/multibagger`.
 
+`GET /api/v1/company?symbol=` (0.26) is what the company says. It returns:
+- `profile`: from Yahoo's quoteSummary;
+  - `sector`, `industry`, `summary`, `officers`;
+  - `total_debt`, `total_cash`, `debt_to_equity` (a share, not a percent);
+  - `revenue`, `revenue_growth`, `earnings_growth`, `profit_margin`;
+  - `insiders_held`, `institutions_held`;
+  - `insider_trades`: Yahoo gives no buy or sell side for India.
+- `facts`: what the view reads, including `debt_change` from the annual statements.
+- `events`: the share's NSE announcements, newest first, kept since the server started reading
+  them. Each has `symbol`, `company`, `subject`, `text`, `url`, `at`, `kind` and `direction`.
+- `view`: `direction`, `reasons[]` and `red_flags[]`, each `{direction, text, url}`.
+
 `GET /api/v1/daytrade` (0.24) is "Day trade today". It returns:
 - `status`: `open`, `closed`, `before` (no scan yet today; the last kept session is shown) or
   `no_session` (NSE closed).

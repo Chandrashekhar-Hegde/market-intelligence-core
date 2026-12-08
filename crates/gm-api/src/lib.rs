@@ -98,6 +98,7 @@ impl Default for ApiConfig {
 
 mod boards;
 mod brief;
+mod company;
 mod day_trade;
 mod exchange;
 mod explain;
@@ -154,6 +155,8 @@ struct AppState {
     data_dir: Option<PathBuf>,
     /// Today's day-trade picks (`day_trade`, 0.24).
     day_trades: day_trade::Shared,
+    /// Every NSE announcement kept as it arrives (`company`, 0.26).
+    company_events: company::Shared,
     access_token: Option<Arc<str>>,
 }
 
@@ -414,6 +417,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         funds: Arc::default(),
         data_dir: config.data_dir.clone(),
         day_trades: Arc::default(),
+        company_events: Arc::default(),
         registry: Arc::new(RuleRegistry::builtin()),
         store,
         payment_provider: Arc::new(MockPaymentProvider::test_mode(
@@ -469,6 +473,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
     exchange::load_snapshot(&state);
     boards::load_snapshot(&state);
     funds::load_snapshot(&state);
+    company::load(&state);
     // The model's readings from before the restart, so the desk doesn't wait ~30 minutes for
     // them again (0.22).
     if let (Some(llm), Some(rec)) = (state.llm.clone(), state.recorder.clone()) {
@@ -496,6 +501,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         boards::spawn(state.clone());
         funds::spawn(state.clone());
         day_trade::spawn(state.clone());
+        company::spawn(state.clone());
     }
     if let Some(rec) = state.recorder.clone() {
         let state = state.clone();
@@ -629,6 +635,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/funds", get(funds::funds))
         .route("/api/v1/plan", get(plan::plan_route))
         .route("/api/v1/daytrade", get(day_trade::route))
+        .route("/api/v1/company", get(company::route))
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))
@@ -5048,6 +5055,23 @@ mod tests {
             .route(
                 "/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}",
                 get(|| async { FUNDAMENTALS }),
+            )
+            // Yahoo's cookie, crumb and quoteSummary (0.26), with Cupid's real answer.
+            .route(
+                "/fc",
+                get(|| async {
+                    (
+                        [(axum::http::header::SET_COOKIE, "A3=test; Domain=.yahoo.com")],
+                        "",
+                    )
+                }),
+            )
+            .route("/v1/test/getcrumb", get(|| async { "abcDEF123" }))
+            .route(
+                "/v10/finance/quoteSummary/{symbol}",
+                get(|| async {
+                    include_str!("../../gm-integrations/tests/fixtures/yahoo_company_cupid.json")
+                }),
             );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -6204,6 +6228,54 @@ mod tests {
     }
 
     /// After a restart the last brief is served from the data volume at once, without a rescan.
+    /// The company side (0.26): Yahoo's numbers and the kept NSE announcements, read into reasons.
+    #[tokio::test]
+    async fn the_company_route_reads_numbers_and_announcements_into_reasons() {
+        let app_state_dir = std::env::temp_dir().join(format!("gm-company-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&app_state_dir);
+        std::fs::create_dir_all(&app_state_dir).unwrap();
+        let order = gm_domain::analysis::company_view::from_nse(
+            "Reliance Industries Limited",
+            "https://nsearchives.nseindia.com/corporate/RELIANCE_08122026101010_Order.pdf",
+            "Reliance Industries Limited has informed the Exchange about an order |SUBJECT: Bagging/Receiving of orders/contracts",
+            "2026-12-08T04:40:10Z",
+        )
+        .unwrap();
+        std::fs::write(
+            app_state_dir.join("company_events.jsonl"),
+            serde_json::to_string(&order).unwrap() + "\n",
+        )
+        .unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some(yahoo_stub(false).await),
+            data_dir: Some(app_state_dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, body) = get_json(app, "/api/v1/company?symbol=RELIANCE.NS").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["profile"]["industry"], "Household & Personal Products",
+            "the stub serves Cupid's profile"
+        );
+        assert_eq!(body["events"][0]["kind"], "order");
+        let reasons: Vec<&str> = body["view"]["reasons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["text"].as_str().unwrap())
+            .collect();
+        assert!(reasons.contains(&"profit +130% on a year"), "{reasons:?}");
+        assert!(
+            reasons
+                .iter()
+                .any(|r| r.starts_with("Bagging/Receiving of orders")),
+            "{reasons:?}"
+        );
+        let _ = std::fs::remove_dir_all(&app_state_dir);
+    }
+
     /// The penny view (0.25): tradeable shares under ₹20 only, the safer list first, each with
     /// why it is or isn't on it, the small-cap cycle from the stored index closes, the study.
     #[tokio::test]

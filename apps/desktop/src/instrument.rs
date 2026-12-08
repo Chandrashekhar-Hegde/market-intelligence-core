@@ -68,6 +68,9 @@ pub struct InstrumentView {
     /// The company's statements and yearly ratios (`/api/v1/fundamentals`): (symbol, answer).
     company: Option<(String, Result<serde_json::Value, String>)>,
     _company_task: Option<Task<()>>,
+    /// What the company says: numbers, announcements, reasons (0.26).
+    story: Option<(String, Result<serde_json::Value, String>)>,
+    _story_task: Option<Task<()>>,
     /// The partner's 5-Star Setup check for the instrument shown: (symbol, answer).
     setup: Option<(String, Result<serde_json::Value, String>)>,
     _setup_task: Option<Task<()>>,
@@ -175,6 +178,8 @@ impl InstrumentView {
             _setup_task: None,
             company: None,
             _company_task: None,
+            story: None,
+            _story_task: None,
             _goal_task: None,
             selected: 3,
             state: Load::Empty,
@@ -304,6 +309,15 @@ impl InstrumentView {
             return;
         }
         let s = symbol.clone();
+        let s2 = s.clone();
+        self._story_task = Some(cx.spawn(async move |this, cx| {
+            let got = api::company(&s2).await;
+            this.update(cx, |v, cx| {
+                v.story = Some((s2, got));
+                cx.notify();
+            })
+            .ok();
+        }));
         self._company_task = Some(cx.spawn(async move |this, cx| {
             let got = api::fundamentals(&s).await;
             this.update(cx, |v, cx| {
@@ -1549,6 +1563,7 @@ impl Render for InstrumentView {
                             .map(|(_, w, study)| warning_banner(w, study, cx)),
                     )
                     .children(crate::decision::decision_card(i, cx))
+                    .children(self.story.as_ref().filter(|(s, _)| *s == i.symbol && self.is_share()).and_then(|(_, r)| r.as_ref().ok()).map(|v| company_says(v, cx)))
                     // The trade above answers "should I buy now?"; this is the slower question.
                     .child(
                         div()
@@ -1869,8 +1884,147 @@ impl Render for InstrumentView {
 
 use gpui_kit::prelude::FluentBuilder as _;
 
+/// The headline and rows of "What the company says" (0.26): red flags first, then reasons for
+/// and against, each with its link when it is an announcement. Direction: +1 up, −1 down, 0 note.
+/// One line of the company card: direction, words, link.
+pub type CompanyRow = (i8, String, Option<String>);
+
+pub fn company_lines(v: &serde_json::Value) -> (String, String, Vec<CompanyRow>) {
+    let view = &v["view"];
+    let row = |r: &serde_json::Value| {
+        (
+            r["direction"].as_i64().unwrap_or(0) as i8,
+            r["text"].as_str().unwrap_or("").to_string(),
+            r["url"].as_str().map(String::from),
+        )
+    };
+    let red: Vec<_> = view["red_flags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(row)
+        .collect();
+    let reasons: Vec<_> = view["reasons"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(row)
+        .collect();
+    let head = match view["direction"].as_i64().unwrap_or(0) {
+        _ if !red.is_empty() => format!("Red flag: {}", red[0].1),
+        1 => format!(
+            "The company points up: {}",
+            reasons
+                .iter()
+                .filter(|r| r.0 > 0)
+                .take(2)
+                .map(|r| r.1.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        -1 => format!(
+            "The company points down: {}",
+            reasons
+                .iter()
+                .filter(|r| r.0 < 0)
+                .take(2)
+                .map(|r| r.1.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        _ if reasons.is_empty() => "Nothing notable from the company yet.".to_string(),
+        _ => "The company's news is mixed.".to_string(),
+    };
+    let f = &v["facts"];
+    let p = &v["profile"];
+    let mut facts = Vec::new();
+    if let Some(x) = p["industry"].as_str() {
+        facts.push(format!("What it does: {x}"));
+    }
+    if let Some(x) = f["profit_margin"].as_f64() {
+        facts.push(format!("keeps {:.0}% of sales as profit", x * 100.0));
+    }
+    if let Some(x) = f["debt_to_equity"].as_f64() {
+        facts.push(format!("debt {x:.1} times its equity"));
+    }
+    if let Some(x) = f["insiders_held"].as_f64() {
+        facts.push(format!("insiders hold {:.0}%", x * 100.0));
+    }
+    let facts = if facts.is_empty() {
+        String::new()
+    } else {
+        facts.join(" · ") + "."
+    };
+    (head, facts, red.into_iter().chain(reasons).collect())
+}
+
+fn company_says(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
+    let t = cx.theme();
+    let (head, facts, rows) = company_lines(v);
+    let pal = crate::tokens::palette(cx);
+    crate::ui::card(cx)
+        .mt_4()
+        .gap_1()
+        .child(div().font_weight(FontWeight::BOLD).child("What the company says"))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(head))
+        .when(!facts.is_empty(), |d| d.child(div().text_sm().text_color(t.muted_foreground).child(facts)))
+        .children(rows.into_iter().take(10).enumerate().map(|(k, (d, text, url))| {
+            let mark = match d {
+                1 => "↑ ",
+                -1 => "↓ ",
+                _ => "· ",
+            };
+            let color = match d {
+                1 => crate::tokens::ink(pal.up, cx),
+                -1 => crate::tokens::ink(pal.down, cx),
+                _ => t.muted_foreground,
+            };
+            h_flex()
+                .gap_1()
+                .text_sm()
+                .child(div().text_color(color).child(mark))
+                .child(match url {
+                    Some(u) => crate::ui::link(SharedString::from(format!("company-{k}")), text, &u, cx).into_any_element(),
+                    None => div().child(text).into_any_element(),
+                })
+        }))
+        .child(div().text_xs().text_color(t.muted_foreground).child(
+            "From the company's own announcements to NSE and Yahoo's figures. These are reasons, not a tested edge: they can hold a share back, never make it Buy now on their own.",
+        ))
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_company_card_leads_with_red_flags_then_reasons() {
+        let v = serde_json::json!({
+            "profile": {"industry": "Oil & Gas Refining & Marketing"},
+            "facts": {"profit_margin": 0.068, "debt_to_equity": 0.44, "insiders_held": 0.52},
+            "view": {"direction": 1, "red_flags": [], "reasons": [
+                {"direction": 1, "text": "profit +41% on a year"},
+                {"direction": 1, "text": "sales +30% on a year"},
+                {"direction": 1, "text": "Bagging/Receiving of orders: an order", "url": "https://x/a.pdf"}]},
+        });
+        let (head, facts, rows) = company_lines(&v);
+        assert_eq!(
+            head,
+            "The company points up: profit +41% on a year, sales +30% on a year"
+        );
+        assert_eq!(
+            facts,
+            "What it does: Oil & Gas Refining & Marketing · keeps 7% of sales as profit · debt 0.4 times its equity · insiders hold 52%."
+        );
+        assert_eq!(rows[2].2.as_deref(), Some("https://x/a.pdf"));
+        let mut red = v.clone();
+        red["view"]["red_flags"] =
+            serde_json::json!([{"direction": -1, "text": "Change in Auditors: resignation"}]);
+        red["view"]["direction"] = serde_json::json!(-1);
+        let (head, _, rows) = company_lines(&red);
+        assert_eq!(head, "Red flag: Change in Auditors: resignation");
+        assert_eq!(rows[0].0, -1, "red flags first");
+    }
+
     #[test]
     fn a_price_minutes_old_is_never_called_live() {
         use super::live_words;
