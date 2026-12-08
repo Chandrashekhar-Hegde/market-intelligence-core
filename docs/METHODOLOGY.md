@@ -520,6 +520,44 @@ entry that earned one. Parameters are in CONSTANTS.
   - The latest box says whether a close above its high would break out, or whether the price has
     already left it.
 
+## The lean, re-tested; Sell now; news only holds back (0.26, `bin/lean_study`)
+**The study.**
+- **Universe:** at each date, the NSE shares that traded ₹1 crore on a typical day of the 20
+  before it, so there is no survivorship from today's list.
+- **Starts:** the first session of each month from 2016.
+- **Outcomes:** crashes and delistings kept; a share that stops trading ends at its last trade.
+- **Score:** each result after 0.25% costs, measured against the average eligible share that
+  day; t is over months.
+
+| Group | Over the average share, a month | t | 2016–20 | 2021–26 |
+|---|---|---|---|---|
+| The lean's Buy now (rising and calm) | +0.55% | 2.2 | +0.79% | +0.36% |
+| Rising, any swings | +0.27% | 1.8 | +0.32% | +0.23% |
+| Rising but stormy or after a fall | +0.19% | 1.0 | +0.32% | +0.08% |
+| Calm (alone) | +0.16% | 2.7 | +0.26% | +0.07% |
+| A big fall this month (alone) | −0.45% | −3.0 | −0.56% | −0.35% |
+| The lean's Avoid (falling) | −0.71% | −4.7 | −0.50% | −0.88% |
+
+- **Calm earns its place:** rising and calm beat rising and stormy. The calm test stays.
+- **Avoid is the strongest finding:** shares the lean avoids lagged the average share by 0.71% a
+  month.
+
+**Sell now** (`lean::sell_now`) is two tested signals; the stop recomputed from each day's close
+is gone.
+- **Urgent:** a fall of 2 or more usual days in one session while under the 200-day average.
+  Such shares lagged the average share by 1.24% over 5 sessions (t −6.7) and 2.10% over 21
+  (t −4.5), in both halves.
+- **Sell now:** 10% or more under the highest close of the last 21 sessions. Such shares lagged
+  by 0.64% over 21 sessions (t −4.0), in both halves.
+
+**News only holds back.** On NSE, published news predicted nothing after its day, and
+news-driven Buy nows have no record. So news can turn a share to Wait, never to Buy now.
+- A share's market-news ties count only when it moves with the asset (same sign).
+- Overnight moves in copper, crude, the rupee or Wall Street count only before NSE opens: after
+  09:15 the open has priced them in.
+
+**The day trade needs a market-wide gap-down:** see "Day trades" (breadth 30%).
+
 ## Sell now (0.24, `lean::sell_now`)
 - A holding is **Sell now** when its price is at or under the lean's stop (`lean::stop_for`: the
   200-day average, or 4% under the price), or when today's news turned its lean to Avoid.

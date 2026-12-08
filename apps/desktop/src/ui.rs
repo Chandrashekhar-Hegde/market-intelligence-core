@@ -93,54 +93,63 @@ pub fn lean_label(action: LeanAction, proven: bool) -> &'static str {
     }
 }
 
-/// "Sell now" for a holding at risk now (0.24, #314): its price at or under the lean's stop, or
-/// a lean today's news turned to Avoid; None otherwise. Says what selling at the stop has done
-/// on days like today when the record has it.
-pub fn sell_now_line(
-    lean: &crate::api::LeanAnswer,
-    price: Option<f64>,
-    currency: &str,
-) -> Option<String> {
-    let money = |v: f64| match currency {
+/// What decides "Sell now" for one holding (0.26): its price now, today's move, a usual day's
+/// move, its 200-day average and the month's closes.
+pub struct Held<'a> {
+    pub price: Option<f64>,
+    pub change: f64,
+    pub usual: f64,
+    pub avg200: f64,
+    pub recent: &'a [f64],
+    pub currency: &'a str,
+}
+
+impl<'a> Held<'a> {
+    /// From a Today row: live price and move, its swings, its lean's 200-day average.
+    pub fn of(item: &'a crate::api::TodayItem) -> Self {
+        let n = item.spark.len();
+        Held {
+            price: item.last_price,
+            change: item.change_pct.unwrap_or(0.0) / 100.0,
+            usual: item.vol_annual.unwrap_or(0.0) / 252f64.sqrt(),
+            avg200: item.lean.as_ref().map_or(0.0, |l| l.flip_level),
+            recent: &item.spark[n.saturating_sub(gm_domain::analysis::lean::TRAIL_DAYS)..],
+            currency: item.currency.as_deref().unwrap_or("INR"),
+        }
+    }
+}
+
+/// "Sell now" for a holding (0.26): urgent after a hard fall under its 200-day average, or
+/// 10% under this month's high. Both lagged the average NSE share over the next month
+/// (`bin/lean_study`). `(urgent, words)`, or None.
+pub fn sell_now_line(h: &Held) -> Option<(bool, String)> {
+    use gm_domain::analysis::lean::{SellNow, sell_now};
+    let why = sell_now(h.price?, h.change, h.usual, h.avg200, h.recent)?;
+    let money = |v: f64| match h.currency {
         "INR" | "" => format!("₹{}", crate::fmt::price(v)),
         c => format!("{} {c}", crate::fmt::price(v)),
     };
-    use gm_domain::analysis::lean::{SellNow, sell_now};
-    let why = sell_now(
-        lean.action,
-        lean.news_driven,
-        price,
-        lean.exit.as_ref().map(|e| e.stop),
-    )?;
-    let record = lean
-        .todo
-        .as_ref()
-        .and_then(|t| t.record.as_ref())
-        .map(|r| {
-            format!(
-                " On days like the buy, selling at the stop made the worst 5% {} instead of {} held.",
-                crate::fmt::pct(r.with_stop.worst),
-                crate::fmt::pct(r.hold.worst)
-            )
-        })
-        .unwrap_or_default();
     Some(match why {
-        SellNow::BelowStop { price, stop } => format!(
-            "Sell now if you own it: {} is under its stop of {}. A stop-loss order would already have sold it.{record}",
-            money(price),
-            money(stop)
+        SellNow::Urgent { change, usual } => (
+            true,
+            format!(
+                "Urgent: sell now if you own it. Down {:.1}% today ({:.1} times a usual day) and under its 200-day average: on NSE, shares that did this lagged the average share by 2.1% over the next month.",
+                -change * 100.0,
+                -change / usual
+            ),
         ),
-        SellNow::NewsAvoid => format!(
-            "Sell now if you own it: today's news turned it to Avoid{}.",
-            lean.driver
-                .as_ref()
-                .map_or(String::new(), |d| format!(" ({})", d.words))
+        SellNow::BelowHigh { high, .. } => (
+            false,
+            format!(
+                "Sell now if you own it: 10% or more under its highest close this month ({}). On NSE, shares like this lagged the average share by 0.6% over the next month.",
+                money(high)
+            ),
         ),
     })
 }
 
-/// A solid red "Sell now" badge: louder than any lean.
-pub fn sell_badge(cx: &App) -> Div {
+/// A solid red badge: "Urgent: sell now" or "Sell now", louder than any lean.
+pub fn sell_badge(urgent: bool, cx: &App) -> Div {
     let c = cx.theme().danger;
     div()
         .px_3()
@@ -149,7 +158,11 @@ pub fn sell_badge(cx: &App) -> Div {
         .font_weight(FontWeight::BOLD)
         .bg(c)
         .text_color(tokens::text_on(c, cx))
-        .child("Sell now")
+        .child(if urgent {
+            "Urgent: sell now"
+        } else {
+            "Sell now"
+        })
 }
 
 /// What to do and when to sell, in one line (0.23): a lean never says "buy" without its exit.
@@ -326,36 +339,41 @@ pub fn stat_tile(big: impl Into<SharedString>, caption: impl Into<SharedString>,
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_holding_under_its_stop_says_sell_now_with_the_price() {
-        let lean = |action: &str, news: bool| -> crate::api::LeanAnswer {
-            serde_json::from_value(serde_json::json!({
-                "action": action, "headline": "h", "votes": [], "record": null, "flip_level": 0.0,
-                "proven": false, "news_driven": news,
-                "driver": {"words": "\"Results miss\" (Mint)", "url": null},
-                "exit": {"stop": 2444.1, "sell_by": "2027-01-06"},
-            }))
-            .unwrap()
+    fn a_hard_fall_is_urgent_and_10pc_off_the_high_is_sell_now() {
+        let urgent = Held {
+            price: Some(95.0),
+            change: -0.05,
+            usual: 0.02,
+            avg200: 100.0,
+            recent: &[100.0; 21],
+            currency: "INR",
         };
-        let l = sell_now_line(&lean("wait", false), Some(2400.0), "INR").unwrap();
+        let (u, words) = sell_now_line(&urgent).unwrap();
         assert!(
-            sell_now_line(&lean("wait", false), Some(2400.0), "USD")
-                .unwrap()
-                .contains("2,400.00 USD is under its stop of 2,444.10 USD")
+            u && words.starts_with(
+                "Urgent: sell now if you own it. Down 5.0% today (2.5 times a usual day)"
+            ),
+            "{words}"
         );
-        assert!(
-            l.starts_with("Sell now if you own it: ₹2,400.00 is under its stop of ₹2,444.10."),
-            "{l}"
-        );
-        assert_eq!(
-            sell_now_line(&lean("buy_now", false), Some(2500.0), "INR"),
-            None
-        );
-        assert_eq!(sell_now_line(&lean("wait", false), None, "INR"), None);
-        let n = sell_now_line(&lean("avoid", true), Some(2500.0), "INR").unwrap();
-        assert!(
-            n.contains("today's news turned it to Avoid (\"Results miss\" (Mint))"),
-            "{n}"
-        );
+        let off = Held {
+            price: Some(89.0),
+            change: -0.01,
+            usual: 0.02,
+            avg200: 80.0,
+            recent: &[99.0],
+            currency: "USD",
+        };
+        let (u, words) = sell_now_line(&off).unwrap();
+        assert!(!u && words.contains("(99.00 USD)"), "{words}");
+        let fine = Held {
+            price: Some(98.0),
+            change: 0.0,
+            usual: 0.02,
+            avg200: 90.0,
+            recent: &[99.0],
+            currency: "INR",
+        };
+        assert_eq!(sell_now_line(&fine), None);
     }
 
     use super::*;
