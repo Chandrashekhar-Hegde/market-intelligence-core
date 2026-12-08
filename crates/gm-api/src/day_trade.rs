@@ -45,6 +45,10 @@ pub struct Board {
     /// False on a weekday NSE didn't trade.
     session: bool,
     picks: Vec<Pick>,
+    /// Shares that gapped down on a day the market didn't: shown, not picked (0.26).
+    solo: Vec<Pick>,
+    /// The share of scanned shares that opened 1% or more lower.
+    breadth: f64,
     kept: bool,
 }
 
@@ -133,24 +137,44 @@ async fn scan(state: &AppState, today: NaiveDate) {
     // NIFTY's bars say whether NSE trades today (a holiday repeats the last session).
     let session = minutes(state, "^NSEI", today).await.is_some();
     let mut picks = Vec::new();
+    let mut gaps = Vec::new();
     if session {
         for chunk in universe.chunks(4) {
             let got =
                 futures_util::future::join_all(chunk.iter().map(|(sym, name, prev)| async move {
                     let (bars, yahoo_prev) = bars_today(state, &format!("{sym}.NS"), today).await?;
                     let prev = yahoo_prev.unwrap_or(*prev);
-                    let order = day_trade::order(prev, &bars, crate::lean::CAPITAL)?;
-                    Some(Pick {
-                        symbol: sym.clone(),
-                        name: name.clone(),
-                        order,
-                    })
+                    let gap = bars.first().map(|b| b.open / prev - 1.0);
+                    let order = day_trade::order(prev, &bars, crate::lean::CAPITAL);
+                    Some((
+                        gap,
+                        order.map(|order| Pick {
+                            symbol: sym.clone(),
+                            name: name.clone(),
+                            order,
+                        }),
+                    ))
                 }))
                 .await;
-            picks.extend(got.into_iter().flatten());
+            for (gap, pick) in got.into_iter().flatten() {
+                gaps.extend(gap);
+                picks.extend(pick);
+            }
         }
         picks.sort_by(|a, b| a.order.gap.total_cmp(&b.order.gap));
     }
+    // A share that gaps down on its own kept falling: picks only on a market-wide gap-down.
+    let market_wide = day_trade::market_wide(&gaps);
+    let breadth = gaps
+        .iter()
+        .filter(|g| **g <= -day_trade::BREADTH_GAP)
+        .count() as f64
+        / gaps.len().max(1) as f64;
+    let solo = if market_wide {
+        Vec::new()
+    } else {
+        std::mem::take(&mut picks)
+    };
     tracing::info!(
         scanned = universe.len(),
         picks = picks.len(),
@@ -163,6 +187,8 @@ async fn scan(state: &AppState, today: NaiveDate) {
         scanned: universe.len(),
         session,
         picks,
+        solo,
+        breadth,
         kept: false,
     };
 }
@@ -254,9 +280,17 @@ pub fn spawn(state: AppState) {
 pub async fn route(State(state): State<AppState>) -> Result<Json<serde_json::Value>, ApiError> {
     let now = ist_now();
     let today = now.date();
-    let (date, scanned_at, scanned, session, picks) = {
+    let (date, scanned_at, scanned, session, picks, solo, breadth) = {
         let b = state.day_trades.lock().expect("day trades lock");
-        (b.date, b.scanned_at, b.scanned, b.session, b.picks.clone())
+        (
+            b.date,
+            b.scanned_at,
+            b.scanned,
+            b.session,
+            b.picks.clone(),
+            b.solo.clone(),
+            b.breadth,
+        )
     };
     let history = kept(&state);
     let results: Vec<f64> = history.iter().map(|k| k.progress.result).collect();
@@ -311,8 +345,13 @@ pub async fn route(State(state): State<AppState>) -> Result<Json<serde_json::Val
         "scanned_at": scanned_at,
         "scanned": scanned,
         "picks": rows,
+        // A market-wide gap-down or not, and the shares that fell on their own (not picked).
+        "breadth": breadth,
+        "market_wide": breadth >= day_trade::BREADTH,
+        "solo": solo.iter().map(|p| serde_json::json!({"symbol": p.symbol, "name": p.name, "gap": p.order.gap})).collect::<Vec<_>>(),
         "rule": {
             "gap": day_trade::GAP, "stop": day_trade::STOP, "universe": day_trade::UNIVERSE,
+            "breadth": day_trade::BREADTH,
             "entry": "09:20", "exit": "15:20", "capital": crate::lean::CAPITAL,
             "risk": gm_domain::analysis::sizing::RISK_NORMAL, "cost": gm_domain::asset::EQUITY_INTRADAY.rate,
         },
