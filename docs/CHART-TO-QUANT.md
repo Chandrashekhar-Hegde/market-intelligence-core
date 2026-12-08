@@ -384,6 +384,61 @@ with numbers.
 
 ---
 
+## 16. "All the common chart tools, compared with the maths"
+
+1. **Original idea.** The owner's, 8 Dec 2026: every common chart tool should be on the chart
+   and comparable with the maths, to see which one is accurate.
+2. **What we did.**
+   - We took 29 signals people read off a chart (`indicators::chart_signals`):
+     - the close crossing the 5, 10, 20, 50 and 200-day averages;
+     - the 5/20 and 20/50 crosses, and the golden and death crosses (50/200);
+     - RSI 30 and 70;
+     - MACD crosses;
+     - closes outside the Bollinger bands;
+     - a new 52-week high;
+     - 20-day breakouts (resistance and support);
+     - consolidation breakouts;
+     - volume surges.
+   - Each signal was scored on every liquid NSE share, 2015–2026 (`bin/chart_vs_maths`). The
+     maths (the 10% of shares that rose most over the year to a month ago) was scored the same
+     way.
+3. **The maths.**
+   - **Edge:** the return after the signal minus the average liquid share's return over the same
+     days, for holds of 1, 5 and 21 sessions, averaged by month.
+   - **A pass needs all three:**
+     - a t from monthly means of at least 3.45 (Bonferroni over 90 tests);
+     - the same sign in both halves (to 2020, from 2021);
+     - an edge above the 0.25% round-trip cost.
+   - **"Works the other way"** is the same test with the sign flipped.
+4. **Who.**
+   - Wilder (1978) for RSI.
+   - Appel for MACD.
+   - Bollinger for the bands.
+   - Donchian for the 20-day breakout.
+   - The averages and crosses are folklore.
+   - Brock, Lakonishok & LeBaron (1992) tested moving-average rules on the Dow.
+
+   All are named here only, until their sources are checked.
+5. **References.** None added to REFERENCES.md yet, for the reason above.
+6. **Result on NSE (2015-01-01 to 2026-12-02).**
+   - **Held up:** one signal, a down day on 3 times the usual volume, read as sell. Shares then
+     trailed the average by 0.39% over a week (t −7.0) and 0.42% over a month (t −3.9), in both
+     halves.
+   - **Worked the other way:**
+     - an up day on 3 times the volume (−0.36% a week, t −7.6);
+     - a close back above the 200-day average (−0.55% a month, t −5.0);
+     - RSI falling below 30 (−0.85% a month, t −3.9).
+
+     Read as buys, all three were followed by below-average returns.
+   - **No edge:** every other signal (golden cross +0.25% a month, t 1.0; MACD, Bollinger, the
+     52-week high, breakouts and the short averages).
+   - **The maths:** +0.48% a month (t 2.4), positive in both halves. That is better than any
+     chart buy signal, but still under the bar: a lean.
+   - **In the app:** Instrument → "Charts vs maths" shows each share's signals of the last week
+     with these records.
+
+---
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.

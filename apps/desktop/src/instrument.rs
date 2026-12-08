@@ -71,6 +71,9 @@ pub struct InstrumentView {
     /// What the company says: numbers, announcements, reasons (0.26).
     story: Option<(String, Result<serde_json::Value, String>)>,
     _story_task: Option<Task<()>>,
+    /// Charts vs maths (0.26).
+    signals: Option<(String, Result<serde_json::Value, String>)>,
+    _signals_task: Option<Task<()>>,
     /// The partner's 5-Star Setup check for the instrument shown: (symbol, answer).
     setup: Option<(String, Result<serde_json::Value, String>)>,
     _setup_task: Option<Task<()>>,
@@ -180,6 +183,8 @@ impl InstrumentView {
             _company_task: None,
             story: None,
             _story_task: None,
+            signals: None,
+            _signals_task: None,
             _goal_task: None,
             selected: 3,
             state: Load::Empty,
@@ -310,6 +315,15 @@ impl InstrumentView {
         }
         let s = symbol.clone();
         let s2 = s.clone();
+        let s3 = s.clone();
+        self._signals_task = Some(cx.spawn(async move |this, cx| {
+            let got = api::chart_signals(&s3).await;
+            this.update(cx, |v, cx| {
+                v.signals = Some((s3, got));
+                cx.notify();
+            })
+            .ok();
+        }));
         self._story_task = Some(cx.spawn(async move |this, cx| {
             let got = api::company(&s2).await;
             this.update(cx, |v, cx| {
@@ -1497,6 +1511,7 @@ impl Render for InstrumentView {
                     Ok("futures") => true,
                     Ok("goal") => self.goals.is_none(),
                     Ok("setup") => !self.setup.as_ref().is_some_and(|(s, _)| *s == i.symbol),
+                    Ok("company") => !self.signals.as_ref().is_some_and(|(s, _)| *s == i.symbol),
                     // A short range asked for by GM_DESKTOP_RANGE: wait for its bars.
                     Ok("chart") => {
                         std::env::var("GM_DESKTOP_RANGE").is_ok()
@@ -1562,8 +1577,14 @@ impl Render for InstrumentView {
                             .filter(|(s, _, _)| *s == i.symbol)
                             .map(|(_, w, study)| warning_banner(w, study, cx)),
                     )
-                    .children(crate::decision::decision_card(i, cx))
+                    .children(crate::decision::decision_card(i, cx));
+                // GM_DESKTOP_SECTION=company starts at "What the company says".
+                if section.as_deref() == Ok("company") {
+                    body = v_flex();
+                }
+                body = body
                     .children(self.story.as_ref().filter(|(s, _)| *s == i.symbol && self.is_share()).and_then(|(_, r)| r.as_ref().ok()).map(|v| company_says(v, cx)))
+                    .children(self.signals.as_ref().filter(|(s, _)| *s == i.symbol).and_then(|(_, r)| r.as_ref().ok()).map(|v| charts_vs_maths(v, cx)))
                     // The trade above answers "should I buy now?"; this is the slower question.
                     .child(
                         div()
@@ -1956,6 +1977,33 @@ pub fn company_lines(v: &serde_json::Value) -> (String, String, Vec<CompanyRow>)
         facts.join(" · ") + "."
     };
     (head, facts, red.into_iter().chain(reasons).collect())
+}
+
+/// "Charts vs maths" (0.26): this share's chart signals of the last week, each with what it did
+/// across NSE, then the maths and which has been more accurate.
+fn charts_vs_maths(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
+    let muted = cx.theme().muted_foreground;
+    let lines: Vec<String> = v["signals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["line"].as_str().map(str::to_string))
+        .chain(v["none"].as_str().map(str::to_string))
+        .collect();
+    crate::ui::card(cx)
+        .mt_4()
+        .gap_1()
+        .child(div().font_weight(FontWeight::BOLD).child("Charts vs maths"))
+        .children(lines.into_iter().map(|l| div().text_sm().child(l)))
+        .children(v["maths"].as_str().map(|m| div().text_sm().child(m.to_string())))
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(v["which"].as_str().unwrap_or("").to_string()))
+        .child(div().text_xs().text_color(muted).child(format!(
+            "How: 29 common chart signals tested on every liquid NSE share, {} to {}, against the average share bought the same day; a signal passes only with a t of {:.1} or more across all {} tests, the same sign in both halves of the decade, and an edge above the 0.25% cost of a trade.",
+            v["study"]["from"].as_str().unwrap_or(""),
+            v["study"]["to"].as_str().unwrap_or(""),
+            v["study"]["bar_t"].as_f64().unwrap_or(0.0),
+            v["study"]["tests"].as_u64().unwrap_or(0)
+        )))
 }
 
 fn company_says(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {

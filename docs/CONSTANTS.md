@@ -293,6 +293,17 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `URGENT_DAYS` | 2 usual days | Estimated | `bin/lean_study`: a one-session fall of 2+ usual days under the 200-day average lagged the average NSE share by 1.24% over 5 sessions (t −6.7) and 2.10% over 21 (t −4.5), in both 2016–20 and 2021–26 |
 | `TRAIL`, `TRAIL_DAYS` | 10%, 21 sessions | Estimated | `bin/lean_study`: 10% or more under the highest close of the last 21 sessions lagged the average share by 0.64% over 21 sessions (t −4.0), in both halves |
 
+## Chart signals (`indicators.rs`, 0.26)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `RSI_LOW`, `RSI_HIGH` | 30, 70 | Convention | Wilder (1978)'s oversold and overbought levels; scored on NSE in `bin/chart_vs_maths` |
+| `BREAKOUT_DAYS` | 20 | Convention | Donchian's 20-day breakout; also the window for usual volume |
+| `VOLUME_SURGE` | 3× | Convention | A common "volume spike" reading; the one signal that held up on NSE (as sell) in `bin/chart_vs_maths` |
+| `HIGH_DAYS` | 252 | Convention | About a year of NSE sessions, for a 52-week high |
+| `SIGNAL_AVERAGES` | 5, 10, 20, 50, 200 | Convention | The averages chart users watch (0.24's chart tools) |
+| `AVERAGE_PAIRS` | 5/20, 20/50, 50/200 | Convention | The average crosses chart users watch; 50/200 is the golden and death cross |
+| `CHART_SIGNALS` | 29 signals | Convention | The list of chart signals scored on NSE (`bin/chart_vs_maths`, CHART-TO-QUANT §16) |
+
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

@@ -1197,6 +1197,11 @@ pub async fn suggest() -> Result<Value, String> {
 }
 
 /// What the company says (0.26): its numbers, its NSE announcements and the reasons they give.
+/// Today's chart signals on a share, each with its NSE record, beside the maths (0.26).
+pub async fn chart_signals(symbol: &str) -> Result<Value, String> {
+    get(&format!("/api/v1/chart_signals?symbol={}", enc(symbol))).await
+}
+
 pub async fn company(symbol: &str) -> Result<Value, String> {
     get(&format!("/api/v1/company?symbol={}", enc(symbol))).await
 }

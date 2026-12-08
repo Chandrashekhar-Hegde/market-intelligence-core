@@ -98,6 +98,7 @@ impl Default for ApiConfig {
 
 mod boards;
 mod brief;
+mod chart_signals;
 mod company;
 mod day_trade;
 mod exchange;
@@ -641,6 +642,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/plan", get(plan::plan_route))
         .route("/api/v1/daytrade", get(day_trade::route))
         .route("/api/v1/company", get(company::route))
+        .route("/api/v1/chart_signals", get(chart_signals::route))
         .route("/api/v1/suggest", get(suggest::route))
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/analyze", get(analyze_instrument))

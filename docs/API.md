@@ -281,6 +281,15 @@ returns `penny`:
 - `rule`;
 - `study`: bands, safer rule, baskets of 20, by cycle and the score test, from `bin/multibagger`.
 
+`GET /api/v1/chart_signals?symbol=` (0.26) returns:
+- `signals[]`: the share's chart signals of the last 5 sessions, each once at its latest, with
+  `id`, `side` (1 buy, −1 sell), `age`, a plain `line` and its NSE `record` from
+  `bin/chart_vs_maths`;
+- `none` when there are none;
+- `rise_12_1` and `maths`;
+- `which`: which has been more accurate;
+- `study`: the period, the t bar and the number of tests.
+
 `GET /api/v1/suggest` (0.26) is "Buy today", rebuilt every 2 minutes. It returns:
 - `buy[]`, at most 10, each with `symbol`, `name`, `price`, `momentum`, `exit` (`stop`,
   `sell_by`) and `sides[]`. Each side is `{side: Maths|News|Market|Company, direction, rung, text}`.
