@@ -22,7 +22,7 @@ pub struct HoldingsView {
     /// Each holding's lean and when to sell, from `/summary` as on every other screen.
     leans: std::collections::HashMap<String, api::LeanAnswer>,
     /// Each holding's last price, to check it against its stop ("Sell now", 0.24).
-    prices: std::collections::HashMap<String, (f64, String)>,
+    prices: std::collections::HashMap<String, (f64, String, Vec<f64>)>,
     busy: bool,
     _task: Option<Task<()>>,
     _leans: Vec<Task<()>>,
@@ -203,7 +203,10 @@ impl HoldingsView {
                             {
                                 this.update(cx, |v, cx| {
                                     if let Some(p) = sum.price {
-                                        v.prices.insert(s.clone(), (p, sum.currency.clone()));
+                                        v.prices.insert(
+                                            s.clone(),
+                                            (p, sum.currency.clone(), sum.spark.clone()),
+                                        );
                                     }
                                     v.leans.insert(s, l);
                                     cx.notify();
@@ -283,7 +286,10 @@ impl Render for HoldingsView {
                         let price = self.prices.get(symbol);
                         let todo = self.leans.get(symbol).map_or_else(
                             || "…".into(),
-                            |l| what_to_do(l, price.map(|p| p.0), price.map_or("INR", |p| p.1.as_str())),
+                            |l| {
+                                let recent = price.map_or(&[][..], |p| &p.2[p.2.len().saturating_sub(gm_domain::analysis::lean::TRAIL_DAYS)..]);
+                                what_to_do(l, price.map(|p| p.0), price.map_or("INR", |p| p.1.as_str()), recent)
+                            },
                         );
                         // What to do goes on its own line: the columns fill a narrow pane.
                         v_flex().py_1().border_b_1().border_color(border).child(h_flex()
@@ -322,9 +328,18 @@ impl Render for HoldingsView {
 }
 
 /// A holding's lean with when to sell, short: "Buy now · Sell by 6 Jan or below 1,317.35"; or
-/// "Sell now" when its price is under its stop or today's news turned it to Avoid.
-fn what_to_do(l: &api::LeanAnswer, price: Option<f64>, currency: &str) -> String {
-    if let Some(now) = crate::ui::sell_now_line(l, price, currency) {
+/// "Sell now" when it is 10% under this month's high (0.26; Holdings has no live move for the
+/// urgent rule).
+fn what_to_do(l: &api::LeanAnswer, price: Option<f64>, currency: &str, recent: &[f64]) -> String {
+    let held = crate::ui::Held {
+        price,
+        change: 0.0,
+        usual: 0.0,
+        avg200: l.flip_level,
+        recent,
+        currency,
+    };
+    if let Some((_, now)) = crate::ui::sell_now_line(&held) {
         return now;
     }
     let label = crate::ui::lean_label(l.action, l.proven);

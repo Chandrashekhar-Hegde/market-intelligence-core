@@ -22,6 +22,19 @@ pub const ENTRY_MINUTE: u32 = 9 * 60 + 20;
 pub const EXIT_MINUTE: u32 = 15 * 60 + 20;
 /// How many of the most traded NSE shares are scanned.
 pub const UNIVERSE: usize = 150;
+/// A market-wide gap-down (0.26): at least `BREADTH` of the scanned shares opened `BREADTH_GAP`
+/// or more lower. On 2 years of hourly bars, 2% gap-downs bought at the first trade with the
+/// stop made +0.85% a trade on such days (24 days, t 1.6) and fell on (−0.10% by 10:15, t −5.3)
+/// when the share gapped down on its own (`bin/day_trade intraday 1h`).
+pub const BREADTH: f64 = 0.30;
+pub const BREADTH_GAP: f64 = 0.01;
+
+/// Whether today's opening gaps (first trade over yesterday's close, minus 1) make a
+/// market-wide gap-down.
+pub fn market_wide(gaps: &[f64]) -> bool {
+    !gaps.is_empty()
+        && gaps.iter().filter(|g| **g <= -BREADTH_GAP).count() as f64 / gaps.len() as f64 >= BREADTH
+}
 
 /// One minute of trading: its start (minutes after midnight IST), open, high, low and close.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -214,5 +227,10 @@ mod tests {
         let p = progress(&o, &bars).unwrap();
         assert_eq!((p.state, p.price), (State::Closed, 99.5));
         assert_eq!(record(&[0.01, -0.005, 0.002]), (3, 2.0 / 3.0, 0.007 / 3.0));
+        // Three of ten opened 1% lower: market-wide. Two of ten: not.
+        let mut gaps = vec![0.0; 7];
+        gaps.extend([-0.02, -0.015, -0.01]);
+        assert!(market_wide(&gaps));
+        assert!(!market_wide(&gaps[1..9]));
     }
 }

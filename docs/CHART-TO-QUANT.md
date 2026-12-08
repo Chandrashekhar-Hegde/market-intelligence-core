@@ -301,6 +301,13 @@ with numbers.
    reaction with no track record. Every change is recorded and scored after 1 and 5 sessions
    against costs in `/calibration` → `news_flips`; the label stays until that record exists.
 
+7. **Changed on 8 Dec 2026 (0.26).**
+   - News now only holds a share back (Wait); it no longer makes Buy now. News-driven Buy nows
+     had no record, and published news predicted nothing after its day.
+   - Ties count only when the share moves with the asset. The "IT −1.2× banks" tie was a sector
+     rotation.
+   - Overnight moves count only before 09:15.
+
 ## 13. "Let me day trade": buy at the open, sell by the close
 
 1. **Original idea.** The owner's, 6 Dec 2026: Plan should offer intraday, 1-day and
