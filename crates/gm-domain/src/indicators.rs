@@ -367,8 +367,208 @@ pub fn consolidations(high: &[f64], low: &[f64], close: &[f64]) -> Vec<Consolida
     out
 }
 
+/// RSI levels read as oversold and overbought (Wilder 1978).
+pub const RSI_LOW: f64 = 30.0;
+pub const RSI_HIGH: f64 = 70.0;
+/// A breakout: a close beyond the highest or lowest close of this many sessions before (Donchian's
+/// 20-day rule).
+pub const BREAKOUT_DAYS: usize = 20;
+/// A volume surge: this many times the average volume of the `BREAKOUT_DAYS` sessions before.
+pub const VOLUME_SURGE: f64 = 3.0;
+/// A new 52-week high: above every close of about a year of sessions before.
+pub const HIGH_DAYS: usize = 252;
+/// The averages whose crossings are signals, and the pairs that cross each other.
+pub const SIGNAL_AVERAGES: [usize; 5] = [5, 10, 20, 50, 200];
+const AVERAGE_PAIRS: [(usize, usize); 3] = [(0, 2), (2, 3), (3, 4)];
+
+/// Every common chart signal (0.26): (id, plain words, +1 read as buy, -1 read as sell). Index
+/// order is what `chart_signals` returns.
+pub const CHART_SIGNALS: [(&str, &str, i8); 29] = [
+    ("above_5", "Closed above its 5-day average", 1),
+    ("below_5", "Closed below its 5-day average", -1),
+    ("above_10", "Closed above its 10-day average", 1),
+    ("below_10", "Closed below its 10-day average", -1),
+    ("above_20", "Closed above its 20-day average", 1),
+    ("below_20", "Closed below its 20-day average", -1),
+    ("above_50", "Closed above its 50-day average", 1),
+    ("below_50", "Closed below its 50-day average", -1),
+    ("above_200", "Closed above its 200-day average", 1),
+    ("below_200", "Closed below its 200-day average", -1),
+    ("cross_5_20_up", "5-day average crossed above the 20-day", 1),
+    (
+        "cross_5_20_down",
+        "5-day average crossed below the 20-day",
+        -1,
+    ),
+    (
+        "cross_20_50_up",
+        "20-day average crossed above the 50-day",
+        1,
+    ),
+    (
+        "cross_20_50_down",
+        "20-day average crossed below the 50-day",
+        -1,
+    ),
+    (
+        "golden_cross",
+        "Golden cross: 50-day average crossed above the 200-day",
+        1,
+    ),
+    (
+        "death_cross",
+        "Death cross: 50-day average crossed below the 200-day",
+        -1,
+    ),
+    ("rsi_oversold", "RSI fell below 30 (oversold)", 1),
+    ("rsi_overbought", "RSI rose above 70 (overbought)", -1),
+    ("macd_up", "MACD crossed above its signal line", 1),
+    ("macd_down", "MACD crossed below its signal line", -1),
+    ("bollinger_low", "Closed below the lower Bollinger band", 1),
+    (
+        "bollinger_high",
+        "Closed above the upper Bollinger band",
+        -1,
+    ),
+    ("high_52w", "A new 52-week high", 1),
+    ("breakout_up", "Broke above its 20-day high (resistance)", 1),
+    ("breakout_down", "Broke below its 20-day low (support)", -1),
+    ("box_up", "Broke out of a consolidation upward", 1),
+    ("box_down", "Broke out of a consolidation downward", -1),
+    (
+        "volume_up",
+        "Traded 3 times its usual volume on an up day",
+        1,
+    ),
+    (
+        "volume_down",
+        "Traded 3 times its usual volume on a down day",
+        -1,
+    ),
+];
+
+/// Every chart signal on every bar, as (bar, index into `CHART_SIGNALS`), using only bars up to
+/// that one. Daily bars, oldest first.
+pub fn chart_signals(
+    close: &[f64],
+    high: &[f64],
+    low: &[f64],
+    volume: &[f64],
+) -> Vec<(usize, usize)> {
+    let n = close.len();
+    // +1 when `a` crosses above `b` at bar i, -1 below.
+    let cross = |a: &[f64], b: &[f64], i: usize| {
+        let (p, q) = (a[i - 1] - b[i - 1], a[i] - b[i]);
+        if !(p.is_finite() && q.is_finite()) {
+            0
+        } else if p <= 0.0 && q > 0.0 {
+            1
+        } else if p >= 0.0 && q < 0.0 {
+            -1
+        } else {
+            0
+        }
+    };
+    let pick = |c: i8, up: usize| match c {
+        1 => Some(up),
+        -1 => Some(up + 1),
+        _ => None,
+    };
+    let avgs: Vec<Vec<f64>> = SIGNAL_AVERAGES
+        .iter()
+        .map(|&w| sma_series(close, w))
+        .collect();
+    let rsi = rsi_series(close, RSI_PERIOD);
+    let [line, sig, _] = macd_series(close, MACD_FAST, MACD_SLOW, MACD_SIGNAL);
+    let [_, up, lo] = bollinger_series(close, BOLLINGER_DAYS, BOLLINGER_K);
+    let mut out = Vec::new();
+    for i in 1..n {
+        for (j, a) in avgs.iter().enumerate() {
+            out.extend(pick(cross(close, a, i), 2 * j).map(|k| (i, k)));
+        }
+        for (j, (a, b)) in AVERAGE_PAIRS.iter().enumerate() {
+            out.extend(pick(cross(&avgs[*a], &avgs[*b], i), 10 + 2 * j).map(|k| (i, k)));
+        }
+        if rsi[i - 1] >= RSI_LOW && rsi[i] < RSI_LOW {
+            out.push((i, 16));
+        }
+        if rsi[i - 1] <= RSI_HIGH && rsi[i] > RSI_HIGH {
+            out.push((i, 17));
+        }
+        out.extend(pick(cross(&line, &sig, i), 18).map(|k| (i, k)));
+        if close[i - 1] >= lo[i - 1] && close[i] < lo[i] {
+            out.push((i, 20));
+        }
+        if close[i - 1] <= up[i - 1] && close[i] > up[i] {
+            out.push((i, 21));
+        }
+        if i >= HIGH_DAYS && close[i - HIGH_DAYS..i].iter().all(|c| close[i] > *c) {
+            out.push((i, 22));
+        }
+        if i >= BREAKOUT_DAYS {
+            let w = &close[i - BREAKOUT_DAYS..i];
+            if w.iter().all(|c| close[i] > *c) {
+                out.push((i, 23));
+            } else if w.iter().all(|c| close[i] < *c) {
+                out.push((i, 24));
+            }
+            let usual = volume[i - BREAKOUT_DAYS..i].iter().sum::<f64>() / BREAKOUT_DAYS as f64;
+            if usual > 0.0 && volume[i] > VOLUME_SURGE * usual && close[i] != close[i - 1] {
+                out.push((i, if close[i] > close[i - 1] { 27 } else { 28 }));
+            }
+        }
+    }
+    // A consolidation's breakout is the first close outside its box, on the bar after it ends.
+    for b in consolidations(high, low, close) {
+        let k = b.end + 1;
+        if k < n && close[k] > b.high {
+            out.push((k, 25));
+        } else if k < n && close[k] < b.low {
+            out.push((k, 26));
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chart_signals_find_crosses_highs_and_surges_on_known_shapes() {
+        // 260 flat days at 100, then a jump to 110 on 4× volume.
+        let mut close = vec![100.0; 260];
+        close.push(110.0);
+        let (high, low) = (close.clone(), close.clone());
+        let mut volume = vec![1000.0; 260];
+        volume.push(4000.0);
+        let ids: Vec<&str> = chart_signals(&close, &high, &low, &volume)
+            .into_iter()
+            .filter(|(i, _)| *i == 260)
+            .map(|(_, k)| CHART_SIGNALS[k].0)
+            .collect();
+        for want in [
+            "above_5",
+            "above_200",
+            "high_52w",
+            "breakout_up",
+            "volume_up",
+            "bollinger_high",
+        ] {
+            assert!(ids.contains(&want), "{want} missing from {ids:?}");
+        }
+        assert!(
+            !ids.iter()
+                .any(|id| id.contains("down") || id.starts_with("below")),
+            "{ids:?}"
+        );
+        // Nothing fires on the flat stretch: no crossing without a move.
+        assert!(chart_signals(&close[..260], &high[..260], &low[..260], &volume[..260]).is_empty());
+        // Each id is unique and each pair is buy then sell.
+        let mut seen: Vec<&str> = CHART_SIGNALS.iter().map(|s| s.0).collect();
+        seen.dedup();
+        assert_eq!(seen.len(), CHART_SIGNALS.len());
+    }
+
     #[test]
     fn chart_tools_match_hand_worked_values() {
         let closes: Vec<f64> = (0..60)

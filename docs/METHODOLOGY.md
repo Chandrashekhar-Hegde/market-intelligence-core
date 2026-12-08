@@ -568,6 +568,23 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
 
+## Charts vs maths (0.26, `indicators::chart_signals`, `bin/chart_vs_maths`)
+- **Signals:** 29 common chart signals, found with only the bars up to each day.
+- **Prices:** chained from NSE's previous close (splits and bonuses are not moves); the day's
+  high and low are scaled the same way.
+- **Universe, point in time:** shares (no ETFs) that traded ₹1 crore or more on an average day
+  of the 20 sessions before.
+- **Edge:** the return after the signal minus the average liquid share's, bought the same day,
+  held 1, 5 or 21 sessions, averaged by month so a crash month counts once.
+- **Missing holds:** a share that stops trading inside the hold is left out, because in the
+  daily files a rename looks like a failure.
+- **The bar:**
+  - |t| ≥ 3.45 from monthly means (Bonferroni over 90 tests);
+  - the same sign in both halves;
+  - an edge above the 0.25% cost.
+- **The maths** (the top 10% by 12-1 momentum, every day) is scored the same way.
+- **Results:** in CHART-TO-QUANT §16.
+
 ## Today's chance of closing up (0.26, `close_range::chance_up_today`, `bin/close_odds`)
 - **Formula:** chance = Φ(ln(price now / yesterday's close) / (σ_oc × √(variance left) × k)).
   - The variance still to come in the session is the fitted profile of "Today's close range".
