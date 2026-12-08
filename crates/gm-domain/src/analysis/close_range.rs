@@ -67,9 +67,44 @@ pub fn close_range_today(price: f64, sd_open_close: f64, elapsed: f64) -> Option
     Some((price * (-half).exp(), price * half.exp()))
 }
 
+/// The share of the random-walk spread the close actually showed (0.26, `bin/close_odds`): fitted
+/// on 300 shares' 5-minute bars before 21 Oct 2026 by the Brier score, then calibrated on the
+/// sessions after (said 70–80%, 74% closed up; said 20–30%, 27%). NSE's close is an average of
+/// the last half hour, which smooths the end of the day.
+pub const CLOSE_ODDS_SPREAD: f64 = 0.61;
+
+/// The chance today's close ends above yesterday's (0.26): the price now and the variance still
+/// to come in the session (the fitted profile), as a random walk from here. None once the session
+/// is over.
+pub fn chance_up_today(
+    price: f64,
+    prev_close: f64,
+    sd_open_close: f64,
+    elapsed: f64,
+) -> Option<f64> {
+    use statrs::distribution::{ContinuousCDF, Normal};
+    if !(price > 0.0 && prev_close > 0.0 && sd_open_close > 0.0 && elapsed < 1.0) {
+        return None;
+    }
+    let left = interpolate(elapsed.max(0.0) * SESSION_MINUTES, |r| r.1);
+    let sd = sd_open_close * left.max(1e-6).sqrt() * CLOSE_ODDS_SPREAD;
+    Some(Normal::standard().cdf((price / prev_close).ln() / sd))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chance_of_closing_up_follows_the_move_so_far_and_the_time_left() {
+        // Flat on the day: even. Up 1% with a 1% day's swing half-way through: likely up.
+        assert!((chance_up_today(100.0, 100.0, 0.01, 0.5).unwrap() - 0.5).abs() < 1e-12);
+        let half = chance_up_today(101.0, 100.0, 0.01, 0.5).unwrap();
+        let late = chance_up_today(101.0, 100.0, 0.01, 0.95).unwrap();
+        assert!(half > 0.8 && late > half, "{half} {late}");
+        assert!(chance_up_today(99.0, 100.0, 0.01, 0.5).unwrap() < 0.2);
+        assert!(chance_up_today(101.0, 100.0, 0.01, 1.0).is_none());
+    }
 
     #[test]
     fn half_way_through_the_fitted_band_covers_the_variance_still_to_come() {

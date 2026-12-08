@@ -281,6 +281,11 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `HIGH_DEBT` | 1.5× equity | Convention | A common lender's comfort line for non-financial companies; a red flag, not a tested edge |
 | `DEBT_JUMP`, `DEBT_MATTERS` | 30%, 0.5× equity | Convention | Debt up 30% on a year is a red flag when debt is already half of equity or more; from a smaller base it is noted, not flagged. Not a tested edge |
 
+## Today's close odds (`close_range.rs`, 0.26)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `CLOSE_ODDS_SPREAD` | 0.61 | Estimated | `bin/close_odds`: fitted by the Brier score on 300 NSE shares' 5-minute bars before 21 Oct 2026; on the sessions after, the chance was calibrated (said 70–80%, 74.4% closed up; said 20–30%, 27.1%) and beat a coin (Brier 0.25) and "stays as now" at 10:00, 12:00 and 14:00 |
+
 ## Mix (`mix.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

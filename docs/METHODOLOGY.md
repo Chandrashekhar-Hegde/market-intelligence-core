@@ -530,6 +530,25 @@ entry that earned one. Parameters are in CONSTANTS.
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
 
+## Today's chance of closing up (0.26, `close_range::chance_up_today`, `bin/close_odds`)
+- **Formula:** chance = Φ(ln(price now / yesterday's close) / (σ_oc × √(variance left) × k)).
+  - The variance still to come in the session is the fitted profile of "Today's close range".
+  - σ_oc is the share's usual open-to-close move over 250 sessions.
+  - k = `CLOSE_ODDS_SPREAD`.
+- **The check:** Yahoo's 5-minute bars for the 300 most traded NSE shares, about 55 sessions, at
+  10:00, 12:00 and 14:00, against whether NSE's official close ended above yesterday's.
+- **With k = 1** (a pure random walk) it beat a coin and "it stays as now" by the Brier score
+  (0.159, 0.120 and 0.085, against 0.25 for a coin and 0.223, 0.164 and 0.107 for "stays as
+  now") but was too modest: it said 70–80% when 84.8% closed up.
+- **k = 0.61,** fitted on the sessions before 21 Oct 2026, made the later sessions calibrated:
+  - said 20–30%: 27.1% closed up;
+  - said 50–60%: 58.2%;
+  - said 70–80%: 74.4%;
+  - said 80–90%: 84.7%.
+
+  The test-half Brier score was 0.117 against 0.120 at k = 1. NSE's close is an average of the
+  last half hour, which smooths the end of the day.
+
 ## Buy today (0.26, `gm-api/src/suggest.rs`)
 - **Candidates:** every NSE share that passes the safety checks (no ETFs) and whose lean is Buy
   now, with today's news applied.
