@@ -270,6 +270,16 @@ returns `penny`:
 
 `/api/v1/why` gains a fifth side, `Business`.
 
+`GET /api/v1/analyze` (0.28) adds two fields:
+- `price_check`: `{verified, compared, mismatches, note}`. For NSE and BSE listings, Yahoo's last 20
+  closes are set against NSE's own daily file; "Prices unverified: …" when they differ by more
+  than a tick and 0.1%.
+- `fallback_note`: set when Yahoo failed and NSE's own files were used. Those hold about two
+  years, split- and bonus-adjusted, with no dividends.
+
+`/bars` now falls back to NSE's files for any range, about two years at most; before 0.28 the
+limit was three months.
+
 `GET /api/v1/instruments/search?q=&quick=true` (0.27): typing suggestions from the lists the server
 keeps (NSE listings by traded value, the world boards' members, currencies and metals), with no call
 out; `sources` is `["kept here"]`. Without `quick`, Yahoo answers as before; its answers are now
