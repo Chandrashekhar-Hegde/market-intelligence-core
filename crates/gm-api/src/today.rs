@@ -78,7 +78,13 @@ async fn refresh_priors(state: &AppState) {
     }
     let symbols: Vec<String> = NIFTY50.iter().map(|(s, _)| s.to_string()).collect();
     let charts: Vec<_> = futures_util::stream::iter(symbols)
-        .map(|symbol| async move { state.yahoo.chart(&symbol, "10y").await.ok() })
+        // Yahoo, or NSE's own files for an Indian listing when Yahoo fails (0.28).
+        .map(|symbol| async move {
+            crate::chart_or_nse(state, &symbol, "10y")
+                .await
+                .ok()
+                .map(|(c, _)| c)
+        })
         .buffer_unordered(PARALLEL)
         .filter_map(|x| async move { x })
         .collect()

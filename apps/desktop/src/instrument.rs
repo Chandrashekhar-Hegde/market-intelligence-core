@@ -1741,6 +1741,24 @@ impl Render for InstrumentView {
                             .child(crate::ui::sparkline(&spark, false, cx)),
                     )
                     .children(when.map(|w| div().text_xs().text_color(muted).child(w)))
+                    // 0.28: prices checked against NSE's own file; NSE's files used when Yahoo fails.
+                    .children(
+                        i.analysis["price_check"]
+                            .as_object()
+                            .filter(|c| c["verified"] == false)
+                            .and_then(|c| c["note"].as_str())
+                            .map(|n| {
+                                div()
+                                    .text_sm()
+                                    .text_color(crate::tokens::palette(cx).down)
+                                    .child(n.to_string())
+                            }),
+                    )
+                    .children(
+                        i.analysis["fallback_note"]
+                            .as_str()
+                            .map(|n| div().text_sm().text_color(muted).child(n.to_string())),
+                    )
                     .children(
                         self.warned
                             .as_ref()

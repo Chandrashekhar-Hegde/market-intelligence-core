@@ -824,8 +824,8 @@ async fn bars(
     let chart = match state.yahoo.chart(&query.symbol, range).await {
         Ok(chart) => chart,
         Err(error) => {
-            // An NSE listing up to 3 months back can be served from NSE's own daily files.
-            let Some(fallback) = nse_bars(&state, &query.symbol, range) else {
+            // An NSE or BSE listing can be served from NSE's own daily files (about two years).
+            let Some(fallback) = nse_chart(&state, &query.symbol, range) else {
                 return Err(ApiError::provider(error));
             };
             tracing::warn!(symbol = %query.symbol, %error, "bars: Yahoo failed, serving NSE's daily files");
@@ -835,7 +835,7 @@ async fn bars(
                 "quality": quality,
                 "calendar_reference": null,
                 "source": "nse_bhavcopy",
-                "note": format!("Yahoo didn't answer ({error}), so these are NSE's own daily closes (unadjusted, close only; no intraday high or low)."),
+                "note": format!("Yahoo didn't answer ({error}), so these are NSE's own daily files: about two years, split- and bonus-adjusted, no dividends."),
             })));
         }
     };
@@ -881,60 +881,66 @@ fn nse_closes(state: &AppState, symbol: &str) -> Option<Vec<(chrono::NaiveDate, 
     )
 }
 
-/// Sessions served from NSE's files when Yahoo fails: ranges up to 3 months only (longer
-/// histories need the vendor's split adjustments, which NSE's files don't carry).
+/// Sessions in a range, for NSE's files (which hold about two years): None = all of them.
 fn nse_fallback_sessions(range: &str) -> Option<usize> {
     match range {
         "1d" => Some(1),
         "5d" => Some(5),
         "1mo" => Some(21),
         "3mo" => Some(63),
+        "6mo" => Some(126),
+        "1y" => Some(252),
         _ => None,
     }
 }
 
-/// Daily bars for an NSE listing built from NSE's own files (close only: open, high and low
-/// are set to the close), marked with their source.
-fn nse_bars(state: &AppState, symbol: &str, range: &str) -> Option<ChartData> {
-    let sessions = nse_fallback_sessions(range)?;
-    let closes = nse_closes(state, symbol)?;
-    let volumes: Vec<i64> = {
-        let code = symbol.strip_suffix(".NS")?;
-        let guard = state.exchange.read().expect("exchange lock");
-        guard
-            .0
-            .series
-            .get(code)?
-            .iter()
-            .map(|p| (f64::from(p.3) / f64::from(p.1).max(1e-9)) as i64)
-            .collect()
-    };
-    let start = closes.len().saturating_sub(sessions);
-    let bars: Vec<gm_domain::types::PriceBar> = closes[start..]
+/// Daily bars for an NSE or BSE listing (BSE read as its NSE twin) built from NSE's own files:
+/// split- and bonus-adjusted (`Store::ohlcv`), open, high and low where NSE's full file has them,
+/// about two years deep (0.28: Yahoo is no longer the only source). None for other symbols.
+fn nse_chart(state: &AppState, symbol: &str, range: &str) -> Option<ChartData> {
+    let code = symbol
+        .strip_suffix(".NS")
+        .or_else(|| symbol.strip_suffix(".BO"))?;
+    let guard = state.exchange.read().expect("exchange lock");
+    let store = &guard.0;
+    let points = store.series.get(code)?;
+    let ohlcv = store.ohlcv(code);
+    let start = nse_fallback_sessions(range).map_or(0, |n| points.len().saturating_sub(n));
+    let bars: Vec<gm_domain::types::PriceBar> = points[start..]
         .iter()
-        .zip(&volumes[start..])
-        .map(|(&(date, close), &volume)| gm_domain::types::PriceBar {
-            symbol: symbol.to_string(),
-            date,
-            open: close,
-            high: close,
-            low: close,
-            close,
-            adj_close: None,
-            volume,
-            source: "nse_bhavcopy".into(),
+        .zip(&ohlcv[start..])
+        .filter_map(|(p, o)| {
+            Some(gm_domain::types::PriceBar {
+                symbol: symbol.to_string(),
+                date: *store.days.get(p.0 as usize)?,
+                open: o.open,
+                high: o.high,
+                low: o.low,
+                close: o.close,
+                adj_close: None,
+                volume: o.volume as i64,
+                source: "nse_bhavcopy".into(),
+            })
         })
         .collect();
     if bars.is_empty() {
         return None;
     }
+    let etf = guard.1.iter().any(|x| x.symbol == code && x.etf);
     Some(ChartData {
         meta: gm_integrations::yahoo::InstrumentMeta {
             symbol: symbol.to_string(),
-            name: None,
+            name: store.names.get(code).cloned(),
             currency: Some("INR".into()),
-            exchange: Some("NSE".into()),
-            instrument_type: None,
+            exchange: Some(
+                if symbol.ends_with(".BO") {
+                    "BSE"
+                } else {
+                    "NSE"
+                }
+                .into(),
+            ),
+            instrument_type: Some(if etf { "ETF" } else { "EQUITY" }.into()),
             timezone: Some("Asia/Kolkata".into()),
             last_price: bars.last().map(|b| b.close),
             last_trade_at: None,
@@ -951,6 +957,54 @@ fn nse_bars(state: &AppState, symbol: &str, range: &str) -> Option<ChartData> {
         splits_inferred: Vec::new(),
         source: "nse_bhavcopy".into(),
         fetched_at: chrono::Utc::now(),
+    })
+}
+
+/// Yahoo's chart, or for an NSE or BSE listing NSE's own files when Yahoo fails (0.28). The
+/// second value says why the fallback was used.
+async fn chart_or_nse(
+    state: &AppState,
+    symbol: &str,
+    range: &str,
+) -> Result<(Arc<ChartData>, Option<String>), ApiError> {
+    match state.yahoo.chart(symbol, range).await {
+        Ok(c) => Ok((c, None)),
+        Err(error) => match nse_chart(state, symbol, range) {
+            Some(c) => {
+                tracing::warn!(symbol, %error, "Yahoo failed; using NSE's daily files");
+                Ok((
+                    Arc::new(c),
+                    Some(format!(
+                        "Yahoo didn't answer ({error}), so this uses NSE's own daily files: about two years, split- and bonus-adjusted, no dividends."
+                    )),
+                ))
+            }
+            None => Err(ApiError::provider(error)),
+        },
+    }
+}
+
+/// Yahoo's last 20 closes against NSE's own file (0.28: a mismatch is shown, not just logged).
+/// None for other symbols or when nothing could be compared.
+fn price_check(state: &AppState, chart: &ChartData) -> Option<serde_json::Value> {
+    let exchange = nse_closes(state, &chart.meta.symbol)?;
+    let actions: Vec<_> = chart.corporate_actions.iter().map(|a| a.date()).collect();
+    let c = gm_domain::quality::cross_check(&chart.bars, &exchange, &actions);
+    (c.compared > 0).then(|| {
+        serde_json::json!({
+            "verified": c.mismatches.is_empty(),
+            "compared": c.compared,
+            "mismatches": c.mismatches.len(),
+            "note": if c.mismatches.is_empty() {
+                format!("Checked against NSE's own daily file: the last {} closes agree.", c.compared)
+            } else {
+                format!(
+                    "Prices unverified: {} of the last {} closes differ from NSE's own daily file by more than a tick and 0.1%.",
+                    c.mismatches.len(),
+                    c.compared
+                )
+            },
+        })
     })
 }
 
@@ -1232,11 +1286,8 @@ async fn analyze_fresh(
             "paths must be 100-{MAX_PATHS}"
         )));
     }
-    let chart = state
-        .yahoo
-        .chart(&query.symbol, range)
-        .await
-        .map_err(ApiError::provider)?;
+    let (chart, fallback_note) = chart_or_nse(&state, &query.symbol, range).await?;
+    let price_check = price_check(&state, &chart);
     let meta = &chart.meta;
     let seed = match chart.bars.last() {
         Some(last) => seed_for(
@@ -1469,6 +1520,9 @@ async fn analyze_fresh(
         "signals_note": signals_note,
         "news_vote": news_vote,
         "news_weights": weights_summary(&state),
+        // 0.28: the prices checked against NSE's own file, and why NSE's files were used.
+        "price_check": price_check,
+        "fallback_note": fallback_note,
         "data": {
             "symbol": meta.symbol,
             "name": meta.name,
@@ -5636,7 +5690,22 @@ mod tests {
             body["quality"]
         );
 
-        // Yahoo down: a month is served from NSE's files, marked as such; a year is not.
+        // The analysis says whether its prices were verified against NSE's file (0.28).
+        let (status, body) = get_json(app(false).await, "/api/v1/analyze?symbol=RELIANCE.NS").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["price_check"]["verified"], false,
+            "{}",
+            body["price_check"]
+        );
+        assert!(
+            body["price_check"]["note"]
+                .as_str()
+                .unwrap()
+                .starts_with("Prices unverified: 1 of the last")
+        );
+
+        // Yahoo down: NSE's files answer for any range they hold, marked as such (0.28).
         let (status, body) =
             get_json(app(true).await, "/api/v1/bars?symbol=RELIANCE.NS&range=1mo").await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -5647,11 +5716,16 @@ mod tests {
             body["note"]
                 .as_str()
                 .unwrap()
-                .contains("NSE's own daily closes")
+                .contains("NSE's own daily files")
         );
-        let (status, _) =
+        let (status, body) =
             get_json(app(true).await, "/api/v1/bars?symbol=RELIANCE.NS&range=1y").await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["chart"]["bars"].as_array().unwrap().len(),
+            25,
+            "all the days held"
+        );
         let (status, _) = get_json(app(true).await, "/api/v1/bars?symbol=AAPL&range=1mo").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         std::fs::remove_dir_all(&dir).ok();
