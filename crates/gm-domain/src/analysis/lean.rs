@@ -450,6 +450,11 @@ fn pct(x: f64) -> String {
 /// The lean from the four historical votes and the news, with its reason. News works both ways
 /// (owner decision, 5 Dec 2026): strong good news buys a share that isn't falling, strong bad
 /// news holds back a rising one and sinks a falling one. The bool says the news decided it.
+/// The lean's action from a day's votes alone, no news (studies read it).
+pub fn action_of(p: &Pattern) -> Action {
+    decide(p, None).0
+}
+
 fn decide(p: &Pattern, news: Option<i8>) -> (Action, &'static str, bool) {
     let [trend, momentum, swings, fall] = *p;
     let up = trend == State::For && momentum == State::For;

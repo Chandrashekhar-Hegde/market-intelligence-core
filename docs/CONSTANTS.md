@@ -301,6 +301,8 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 ## The most probable value (`plain.rs`, 0.27)
 | Name | Value | Kind | Source |
 |---|---|---|---|
+| `LONG_HOLD` | `long_hold.json` | Estimated | `bin/long_hold`: ₹1 lakh in one NSE share vs the NIFTY 50 index fund (NIFTYBEES) over 1 and 3 years, monthly starts 2016–2023, delisted shares kept, after costs; four rules fixed in advance, none passed for 3 years (t ≥ 2.5 and both halves) |
+| `COIN_TOSS_LOW` | 45% | Convention | A few days' trade with under this chance of a profit after costs is "not worth it"; from it up, "a coin toss": no short-term rule passed on NSE (`bin/day_trade`, `bin/chart_vs_maths`) |
 | `PEAK_GRID` | 200 points | Numerical | Where the kernel density of a result is read to find its peak; the bandwidth is Silverman's rule of thumb (Silverman 1986, *Density Estimation*, eq. 3.31: 0.9 · min(sd, IQR/1.34) · n^(−1/5)) |
 
 ## Chart signals (`indicators.rs`, 0.26)

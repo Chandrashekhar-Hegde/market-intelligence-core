@@ -571,6 +571,30 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
 
+## A few days, a month or 3 years (0.27, `plain::horizons`, `bin/long_hold`)
+- **A few days and a month:** the share's own past stretches of 5 and 21 sessions, in rupees for
+  the amount entered, after costs:
+  - the most likely result, the typical one, the 90% range and the chance of a profit;
+  - a few days is "not worth it" under a 45% chance of a profit, otherwise "a coin toss" (no
+    short-term rule passed on NSE);
+  - a month takes its verdict from the lean.
+- **3 years, from the long-hold study:**
+  - **Data:** every month's start from 2016 on NSE's files, liquid shares only, delisted shares
+    kept and sold at their last trade, after costs.
+  - **Question:** what did ₹1 lakh in one share do against the NIFTY 50 index fund (NIFTYBEES)
+    bought the same day?
+  - **Rules, fixed in advance:** any share; the 10% that rose most; the lean's Buy now; the 30%
+    that swing least.
+  - **The bar:** t ≥ 2.5 over start years and a positive gap in both halves.
+- **Result for 3 years:**
+  - A typical share turned ₹1 lakh into ₹1.30 lakh; the index fund, ₹1.46 lakh.
+  - A share beat the fund 43% of the time and lost money 35% of the time; the worst 5% ended at
+    ₹29k.
+  - No rule passed. Their average gaps are negative before 2020 and positive after: that is the
+    2020–23 small-cap boom, not an edge.
+- **What the app says:** "the index fund has done better", with these rupee numbers, never as a
+  bare verdict.
+
 ## Splits and bonuses NSE didn't adjust (0.27, `quality::real_move`)
 - **The problem:** NSE's daily files usually adjust the previous close for a split or bonus, but
   about 1,100 days since 2015 don't. They are mostly 1:1 bonuses (÷2) and 1:5 or 1:10 splits, plus
