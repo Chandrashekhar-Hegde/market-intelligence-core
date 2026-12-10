@@ -6,22 +6,9 @@ decision path accepts explicit input facts and does not fetch data on its own.
 ## Operational Endpoints
 
 - `GET /health` returns a liveness response for the API process.
-- `GET /ready` reports service readiness and optional PostgreSQL status.
-- `GET /version` returns the API version and current model version.
+- `GET /ready` reports that the service is ready.
+- `GET /version` returns the API version.
 - `GET /openapi.json` returns the OpenAPI 3.1 contract.
-- `GET /events` returns fixture-backed normalized event review summaries.
-- `GET /events/{event_id}` returns raw metadata, normalized facts, entity
-  mappings, and source reliability for one fixture event.
-- `GET /payments/state` returns Razorpay test-mode state and recent verified
-  payment events.
-- `POST /payments/orders` creates a deterministic test-mode order.
-- `POST /payments/verify` verifies a checkout signature.
-- `POST /payments/webhooks/razorpay` verifies a signed raw webhook body.
-
-When `DATABASE_URL` is unset, `/ready` still returns ready because persistence is
-optional for local domain and smoke-test workflows. When `DATABASE_URL` is set,
-the API connects to PostgreSQL at startup, applies migrations by default, and
-`/ready` verifies that the database remains reachable.
 
 ## Market Data Endpoints
 
@@ -81,20 +68,6 @@ endpoints). Responses are cached in-process for 60 s (`5d`/`1mo`) or 15 min.
   - **`reading`** (per story): `{kind, direction, materiality, reason, reader}`.
   - **`vote`** is the news score. **`reader`** is `built-in` or the configured model
     (`GM_LLM_BASE_URL`, `GM_LLM_MODEL`, `GM_LLM_API_KEY`; any OpenAI-compatible endpoint).
-- `GET /api/v1/stream?symbols=A,B` is a Server-Sent Events stream of `tick` events
-  `{symbol, price, change, change_pct, day_high, day_low, day_volume, currency, exchange,
-  tick_time, source}` from Yahoo's live streamer. It takes 1–20 symbols. The last known
-  tick per symbol is sent first, and keep-alive comments are sent while idle.
-  - NSE ticks carry no day high, low or currency. Those come from today's minute bars and are
-    widened by each tick (#252).
-  - The server reconnects upstream after 60 s without any frame (#286); `/health/detail`'s
-    "Live prices" row is the time the last real tick arrived.
-
-Symbols use Yahoo suffixes: `RELIANCE.NS`, `RELIANCE.BO`, `^NSEI`, `^BSESN`, `INR=X` (FX), `GC=F` (futures).
-Invalid input returns `400`, an unknown symbol `404`, and an upstream failure `503`.
-
-`GET /api/v1/fundamentals?symbol=…` (0.16, #86): a company's statements from Yahoo's
-fundamentals time series, served in the company's own currency as reported.
 - `annual` and `quarterly` are lists of `{end, values}`, oldest first.
   - `values` maps a line to its number. The lines are TotalRevenue, GrossProfit,
     OperatingIncome, EBIT, NetIncome, InterestExpense, DepreciationAndAmortization, TotalAssets,
@@ -471,67 +444,17 @@ common days returns `400`. An unknown symbol returns `404`, and the message name
 
 ## Access Gate
 
-When `GM_ACCESS_TOKEN` is set, every route except `GET /health`, `POST /access`
-and the signed Razorpay webhook requires the token. Send it as
+When `GM_ACCESS_TOKEN` is set, every route except `GET /health` and `POST /access`
+requires the token. Send it as
 `Authorization: Bearer <token>` or as the `gm_access` cookie. Browsers without the
 token get a `401` login form, which posts to `/access`. Calls under `/api/` get a `401` with
 JSON instead, `{"error": "An access token is required."}` or `"That access token was refused."`,
 so programs can read it (#250). A correct token sets an
 `HttpOnly; Secure; SameSite=Lax` cookie that lasts 30 days.
 
-CORS is off unless `GM_CORS_ORIGINS` lists origins. It defaults to the local Vite dev
-origins, and the Dockerfile sets it to `none` because the deployed bundle is
-same-origin. The server listens on `PORT` when it is set (Railway), otherwise on
+CORS is off unless `GM_CORS_ORIGINS` lists origins; the Dockerfile sets it to `none`
+because the deployed app is same-origin. The server listens on `PORT` when it is set (Railway), otherwise on
 `GM_PORT`.
-
-## Decision Endpoint (retired)
-
-`POST /decide` answers `410 Gone` since 26 Nov 2026 (#65). It turned events into BUY/SELL calls with
-about 40 hand-picked, uncalibrated constants. Advice now comes from `GET /api/v1/analyze` →
-`advice`, built only from trading rules validated walk-forward on that instrument.
-
-## Event Review Endpoints
-
-`GET /events` is the release fixture feed for the Event Inbox. Each summary
-includes:
-
-- event ID and version
-- headline and occurrence time
-- source, region, sector, symbol, and event class
-- confidence and severity
-- entity mapping status
-- source reliability score and tier
-
-`GET /events/{event_id}` returns the selected review context:
-
-- normalized event payload
-- raw source metadata
-- normalized facts
-- entity mappings with entity type and confidence
-- source reliability rationale
-
-These endpoints are fixture-backed until live ingestion is enabled.
-
-## Payment Endpoints
-
-The payment endpoints are test-mode only. They do not enable live billing,
-refunds, payouts, subscriptions, or entitlement enforcement.
-
-`POST /payments/orders` accepts:
-
-- `account_id`
-- `amount_paise`
-- `currency`
-- `description`
-- `success_url`
-
-The response includes a public key ID, test order ID, test payment ID, and test
-signature fixture for local smoke workflows. `POST /payments/verify` validates
-the checkout signature using HMAC-SHA256 over `order_id|payment_id`.
-
-`POST /payments/webhooks/razorpay` requires `X-Razorpay-Signature` and validates
-the raw body with HMAC-SHA256 before accepting the event. If persistence is
-configured, order and verification events are stored in PostgreSQL.
 
 ## Local Contract Check
 
@@ -540,10 +463,9 @@ make run-api
 make smoke-api
 ```
 
-The smoke script checks `/health`, `/ready`, `/version`, `/openapi.json`, the
-payment test-mode order and signature flow, signed webhook verification, that `/decide`
-answers 410, intraday bars, and news (a GDELT 503 is tolerated). API unit tests also cover `/events`,
-`/events/{event_id}`, and payment bad-signature paths.
+The smoke script checks `/health`, `/ready`, `/version`, `/openapi.json` (and that the routes
+retired in 0.28 are gone), search, bars, intraday bars, analysis, news (a GDELT 503 is tolerated)
+and live prices.
 
 ## The web app
 

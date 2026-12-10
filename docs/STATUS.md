@@ -86,7 +86,7 @@ GPUI UI tests and a browser smoke test, and the maths behind it by the domain an
 | Your mix (0.11, desktop) | Pick up to 10 of the 66 instruments and an amount: equal-risk weights with correlations (Ledoit–Wolf), bought in whole shares at today's price, cash left over, holdings the amount can't buy listed, the mix's swing against the holdings alone, and its bad day (the worst 5%) in ₹ | ERC contributions equal within 1%; whole-share test at ₹10,000 vs ₹10 lakh; desktop screenshot against the local API |
 | Search | Any listing on any exchange, **Indian listings first**, with **Market and Exchange filters** (India → NSE / BSE, USA → NASDAQ / NYSE, …). BSE twins of NSE stocks and typed tickers (`500325.BO`) are resolved, because Yahoo's search rarely returns BSE | Mapping on a recorded Yahoo search; API stub tests (filters, twin found, missing twin dropped, typed ticker); Vitest; Playwright; smoke test |
 | Market data | **Any exchange** via Yahoo: stocks, ETFs, indices, funds, crypto, FX, futures. Split- and dividend-adjusted daily bars (up to `max`), splits/dividends, delayed last price | Rust tests on recorded responses; API tests on in-process stubs; `scripts/smoke_api.sh`; live check |
-| Live prices | `GET /api/v1/stream` pushes ticks from Yahoo's streamer over Server-Sent Events (one shared upstream connection, reconnects, last tick replayed). The app itself polls `/quote` (Instrument, every 2 s) and `/live` (Today and Explore, every 2 s) and shows the time of the last trade; no client reads the stream since the React site was retired (0.13) | Stub WebSocket test with a forced reconnect; live test (BTC-USD tick, 2 s lag) |
+| Live prices | `GET /api/v1/live` serves the latest tick per symbol from Yahoo's streamer (one shared upstream connection, reconnects); the app polls it every 2 s. The SSE `/api/v1/stream` was removed in 0.28 (no client read it) | API tests; production smoke |
 | Intraday | `GET /api/v1/intraday` (1-minute today, 5-minute for 5 days), used for today's session times. The minute chart and the live watchlist were React-only and were retired with it (0.13) | Parser on recorded 1-minute responses; API stub test |
 | Market state | `market_open` from Yahoo's own trading period, so weekends **and exchange holidays** show CLOSED without a holiday calendar | Unit test; confirmed on the 24 Nov 2026 NSE holiday |
 | Data quality | Vendor bad prints (a price that halves or doubles and comes straight back, e.g. GOLDBEES on 19–20 Dec 2019 at 1/100) are removed before anything is computed and listed in the report, and splits or bonus issues Yahoo left unadjusted (TECHM.NS, 19 Nov 2026; TRENT.NS, 1 Jan 2026) are adjusted. Every bar series is checked: impossible prices, gaps vs the home-market index's trading days (34 exchanges + US), stale data, extreme returns (robust z > 8) | Unit tests; shown in the UI |
@@ -135,8 +135,9 @@ Cached for 30 minutes and kept warm in the background | Vitest (quiet day, calls
 ## Retired from the UI
 
 The **Event lab** fixture tab (5 hard-coded events, the `/decide` workbench, Razorpay test mode) was
-removed from the app on 26 Nov 2026; validated advice replaces it. `POST /decide` now answers
-410 Gone (#65). The payment test-mode and `/events` fixture routes remain in the API only.
+removed from the app on 26 Nov 2026. In 0.28 its API routes went too (`/decide`, `/events`, `/rules`,
+`/score`, `/quant/features`, `/predict/gbm`, `/macro/context`, payments), with the old decision
+engine, Postgres (`gm-persistence`, `gm-worker`, migrations) and the SSE stream.
 
 ## Doesn't work yet / limits to know
 

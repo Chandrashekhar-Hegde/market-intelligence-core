@@ -22,7 +22,14 @@ explain the *why* and the *order*.
 | [Phase 1: real events and fundamentals](phase-1-events-and-fundamentals.md) | 2026-11-25 | Planned | #64, #67, #80–#88, #13, #17, #65, #66 |
 | [Phase 2: portfolio, accounts, broker data](phase-2-portfolio.md) | 2026-11-25 | Planned | #91–#93, #89, #90, #18, #68, #69, #70 |
 | [Phase 0.16: live prices fixed, plain wording, the 5-Star Setup in numbers](phase-0.16.md) | 2026-12-03 | Approved | see ROADMAP |
-| [Phase 0.20: when to buy (graded leans), and a UI as good as the maths](phase-0.20.md) | 2026-12-04 | Approved | #275–#280 |
+| [Phase 0.20: when to buy (graded leans), and a UI as good as the maths](phase-0.20.md) | 2026-12-04 | Shipped | #275–#284 |
+| [Phase 0.21: news and market moves change the lean](phase-0.21.md) | 2026-12-05 | Superseded (news only holds a lean back since 0.26) | #285–#291 |
+| [Phase 0.22: bug hunt](phase-0.22.md) | 2026-12-05 | Shipped | #292–#298 |
+| [Phase 0.23: the owner's 15 points](phase-0.23.md) | 2026-12-06 | Shipped | #301–#312 |
+| [Phase 0.24: day trades, Sell now, chart tools](phase-0.24.md) | 2026-12-07 | Shipped | #316, #317, #319 |
+| [Phase 0.25: penny shares and multibaggers](phase-0.25.md) | 2026-12-07 | Shipped; its "next 10×" score failed | #321 |
+| [Phase 0.26: reasoned suggestions](phase-0.26.md) | 2026-12-08 | Shipped | #322–#330 |
+| [Phase 0.27: honest numbers, the business, every market](phase-0.27.md) | 2026-12-10 | Shipped | #331–#337 |
 
 Decision documents (`decision-*.md`) are added here by the research issues (#83, #85, #89, #65).
 

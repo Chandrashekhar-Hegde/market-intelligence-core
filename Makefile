@@ -1,4 +1,4 @@
-.PHONY: gate gate-live fmt fmt-check clippy test audit check web browser-smoke perf-check check-all run-api run-worker app app-local app-bundle docker-build docker-up docker-down migrate smoke-api verify-postgres release-check
+.PHONY: gate gate-live fmt fmt-check clippy test audit check web browser-smoke check-all run-api app app-local app-bundle docker-build smoke-api release-check
 
 gate:
 	scripts/check.sh
@@ -31,9 +31,6 @@ web:
 browser-smoke:
 	cd tests/browser && npm ci && node smoke.mjs $${URL:-http://127.0.0.1:8000/}
 
-perf-check:
-	cargo test -p gm-domain --test decision_perf --all-features
-
 check-all: gate
 
 run-api:
@@ -57,25 +54,10 @@ app-local:
 app-bundle:
 	cd apps/desktop && cargo build --release
 
-run-worker:
-	cargo run -p gm-worker -- check
-
-docker-up:
-	docker compose -f infra/docker-compose.yml up -d
-
-docker-down:
-	docker compose -f infra/docker-compose.yml down
-
 docker-build:
 	docker build -t market-intelligence-core:local .
-
-migrate:
-	cargo run -p gm-worker -- migrate --database-url $${DATABASE_URL:-postgres://gm:gm@localhost:5432/gm} --migrations migrations
 
 smoke-api:
 	scripts/smoke_api.sh
 
-verify-postgres:
-	scripts/verify_postgres.sh
-
-release-check: check-all perf-check verify-postgres docker-build
+release-check: check-all docker-build

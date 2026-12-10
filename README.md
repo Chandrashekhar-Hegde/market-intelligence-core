@@ -29,9 +29,6 @@ known limits. Planned work, in order: [docs/ROADMAP.md](docs/ROADMAP.md).
   presented as useful.
 - **How it works:** a plain-language guide in the app covering data sources, what is stored, and
   how to read each number.
-- **Event lab (fixtures, experimental):** the original deterministic event scoring and decision
-  workbench. Its BUY/SELL/HOLD output uses uncalibrated constants and is labelled as such in the
-  app; #65 decides whether to calibrate it or retire it.
 
 ## Release Status
 
@@ -55,8 +52,6 @@ see [docs/ROADMAP.md](docs/ROADMAP.md). There is no live broker order placement,
 | `gm-domain` | Pure domain logic: rules, classification, scoring, indicators, features, predictions, event studies, risk checks. |
 | `gm-integrations` | Provider traits and deterministic adapters for market data, events, filings, entity mapping, payments, and paper execution. |
 | `gm-api` | HTTP API over the domain core. |
-| `gm-persistence` | PostgreSQL repository and migration helpers. |
-| `gm-worker` | Operational commands such as migration checks and future batch jobs. |
 
 ## Quick Start
 
@@ -106,9 +101,8 @@ Run it locally without PostgreSQL persistence:
 docker run --rm -p 8000:8000 market-intelligence-core:local
 ```
 
-The image serves API routes and the built web app from the same process. Set
-`DATABASE_URL` to enable PostgreSQL persistence and `GM_MIGRATIONS` if the
-migration directory is mounted somewhere other than `/app/migrations`.
+The image serves API routes and the built web app from the same process. It keeps its files
+(news, the NSE store, company data) in `GM_DATA_DIR`; there is no database.
 
 ## API
 
@@ -119,26 +113,15 @@ Market data and analysis (behind the access gate):
 - `GET /api/v1/instruments/search?q=`
 - `GET /api/v1/bars?symbol=&range=`
 - `GET /api/v1/quote?symbol=`
-- `GET /api/v1/stream?symbols=` (Server-Sent Events)
 - `GET /api/v1/analyze?symbol=&range=&benchmark=`
 - `GET /api/v1/compare?symbols=&range=`
 
-Operational and Event lab (fixtures):
+Operational:
 
 - `GET /health`
 - `GET /ready`
 - `GET /version`
 - `GET /openapi.json`
-- `GET /rules`
-- `POST /score`
-- `POST /decide` (retired: 410 Gone)
-- `POST /quant/features`
-- `POST /predict/gbm`
-- `POST /macro/context`
-- `GET /payments/state`
-- `POST /payments/orders`
-- `POST /payments/verify`
-- `POST /payments/webhooks/razorpay`
 
 ## Documentation
 
@@ -148,15 +131,6 @@ Operational and Event lab (fixtures):
 - [Methodology](docs/METHODOLOGY.md)
 - [API](docs/API.md)
 - [Architecture](docs/ARCHITECTURE.md)
-- [Algorithm](docs/ALGORITHM.md)
-- [Decision Model](docs/MODEL.md)
-- [UI/UX](docs/UI_UX.md)
-- [Knowledge Base](docs/KNOWLEDGE_BASE.md)
 - [Integrations](docs/INTEGRATIONS.md)
-- [Payments](docs/PAYMENTS.md)
 - [Testing](docs/TESTING.md)
-- [Debugging](docs/DEBUGGING.md)
-- [Release Plan](docs/RELEASE_PLAN.md)
-- [Release Checklist](docs/RELEASE_CHECKLIST.md)
-- [Public Readiness](docs/PUBLIC_READINESS.md)
 - [Roadmap](docs/ROADMAP.md)
