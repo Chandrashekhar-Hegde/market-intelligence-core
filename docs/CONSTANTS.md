@@ -293,6 +293,14 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `URGENT_DAYS` | 2 usual days | Estimated | `bin/lean_study`: a one-session fall of 2+ usual days under the 200-day average lagged the average NSE share by 1.24% over 5 sessions (t −6.7) and 2.10% over 21 (t −4.5), in both 2016–20 and 2021–26 |
 | `TRAIL`, `TRAIL_DAYS` | 10%, 21 sessions | Estimated | `bin/lean_study`: 10% or more under the highest close of the last 21 sessions lagged the average share by 0.64% over 21 sessions (t −4.0), in both halves |
 
+## The business against its industry (`business.rs`, 0.27)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `MIN_PEERS` | 5 companies | Convention | Fewer in an industry and its median is too thin to compare with |
+| `MARGIN_GAP` | 5 points | Convention | An EBITDA margin or return on equity this far from the industry median is named; a reason, not a tested edge |
+| `GROWTH_GAP` | 10 points | Convention | Sales growth this far from the industry's is named as demand rising or losing ground; a reason, not a tested edge |
+| `PRICEY`, `CHEAP` | 2×, 0.7× the industry's EV/EBITDA | Convention | Priced at twice its peers' multiple or more, "much is already in the price"; at 0.7× or less, "cheaper than its peers"; reasons, not a tested edge |
+
 ## Corporate actions in NSE's files (`quality.rs`, 0.27)
 | Name | Value | Kind | Source |
 |---|---|---|---|

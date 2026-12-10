@@ -477,6 +477,30 @@ with numbers.
 
 ---
 
+## 18. "Research each company: what it does, EBITDA, how it compares, demand"
+
+1. **Original idea.** The owner's, 8 Dec 2026: research each company. What it does, its market,
+   its EBITDA, how much it makes compared with its market, its potential, whether there is
+   demand. Basic common sense, as a fifth angle.
+2. **What we did.**
+   - Yahoo's latest business numbers for every screened NSE company, kept in a book on the data
+     volume (`company.rs`).
+   - Each company is read against its industry's medians (`analysis/business.rs`).
+   - Its own description is worded by Gemini, numbers checked.
+3. **The maths.** The industry median of EBITDA margin, sales growth, return on equity and
+   EV/EBITDA, from at least 5 other companies. Gaps of 5 points (margins, returns) and 10 points
+   (growth), and 2× or 0.7× (valuation), are named as reasons.
+4. **Who.** Comparing a company with its peers on margins, returns and multiples is standard
+   equity analysis. It is named here only, until a source is checked.
+5. **References.** None added to REFERENCES.md yet.
+6. **Result on NSE.**
+   - Not tested yet: Yahoo keeps only about 4 years of statements, and the book starts now.
+   - These are reasons on the untested rung: they can hold a share back, never make it Buy now.
+   - **Next:** once the book holds a year of readings, test whether "margin above the industry
+     and growing faster" beat the average share.
+
+---
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.

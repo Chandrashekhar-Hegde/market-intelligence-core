@@ -1,5 +1,5 @@
-//! Why, from four sides (0.26): what the maths, the news, the market and the company say about
-//! one NSE share. `GET /api/v1/why?symbol=`; "Buy today" (`suggest`) uses the same sides.
+//! Why, from five sides (0.26, the business added in 0.27): what the maths, the news, the market,
+//! the company and its business against its industry say about one NSE share. `GET /api/v1/why?symbol=`; "Buy today" (`suggest`) uses the same sides.
 //!
 //! Only the maths side is tested (the lean's NSE record); the news and company sides are reasons
 //! that can hold a share back, never make it Buy now on their own (the evidence ladder).
@@ -105,6 +105,21 @@ pub async fn read(
         ),
         None => (0, "No news moving it today.".to_string(), None),
     };
+    // The business against its industry (0.27): its strongest reason, up or down first.
+    let biz = profile
+        .as_deref()
+        .map(|p| crate::company::business_of(state, &bare, p).2);
+    let biz_side = biz.as_ref().map(|b| {
+        let top = b
+            .reasons
+            .iter()
+            .find(|r| r.direction != 0)
+            .or_else(|| b.reasons.first())
+            .map_or("Its numbers aren't out yet.".to_string(), |r| {
+                r.text.clone()
+            });
+        (b.direction, top)
+    });
     let company = view
         .red_flags
         .first()
@@ -118,6 +133,8 @@ pub async fn read(
          "text": company.map_or("Nothing notable in its numbers or announcements.".to_string(), |r| r.text.clone()),
          "url": company.and_then(|r| r.url.clone()),
          "industry": profile.as_ref().and_then(|p| p.industry.clone())},
+        {"side": "Business", "direction": biz_side.as_ref().map_or(0, |b| b.0), "rung": "untested",
+         "text": biz_side.map_or("Its numbers aren't out yet.".to_string(), |b| b.1)},
     ]);
     Some(Why {
         symbol: bare,
@@ -161,7 +178,7 @@ pub async fn route(State(state): State<AppState>, Query(q): Query<Q>) -> Json<se
             "red_flag": w.red_flag,
             "verdict": verdict(w.action, w.red_flag, w.sides[1]["direction"] == -1),
             "sides": w.sides,
-            "how": "Only the maths side is tested on NSE; news and the company are reasons that can hold a share back, never make it Buy now on their own.",
+            "how": "Only the maths side is tested on NSE; the news, the company and its business are reasons that can hold a share back, never make it Buy now on their own.",
         }),
         None => serde_json::json!({"available": false, "symbol": q.symbol}),
     })
