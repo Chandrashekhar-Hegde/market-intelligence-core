@@ -70,4 +70,13 @@ if [ "$live" = true ]; then
   cargo test --workspace -- --ignored live
 fi
 
+# A build that rewrote a lockfile means the commit's lockfile is stale: CI and Docker build with
+# --locked and would fail (0.28: the app's Cargo.lock still named removed dependencies).
+step "Lockfiles match what was built"
+if ! git diff --quiet -- Cargo.lock apps/desktop/Cargo.lock; then
+  printf '  A lockfile changed during this run; commit it:\n'
+  git diff --stat -- Cargo.lock apps/desktop/Cargo.lock
+  exit 1
+fi
+
 printf '\n\033[1;32mAll checks passed.\033[0m\n'
