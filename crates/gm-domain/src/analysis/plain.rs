@@ -115,6 +115,136 @@ pub struct Pnl {
     pub median: f64,
 }
 
+/// Below this chance of a profit after costs, a few days' trade is called "not worth it"; from
+/// it up, "a coin toss" (no short-term rule passed on NSE: `bin/day_trade`, `bin/chart_vs_maths`).
+pub const COIN_TOSS_LOW: f64 = 0.45;
+
+/// What ₹1 lakh in one NSE share did over 1 and 3 years against the index fund (`bin/long_hold`,
+/// 0.27): monthly starts 2016–2023, delisted shares kept, after costs.
+pub const LONG_HOLD: &str = include_str!("long_hold.json");
+
+/// One horizon's answer for a share (0.27): what to do over a few days, a month or 3 years, and
+/// the numbers behind it, in rupees for the amount entered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Horizon {
+    pub label: &'static str,
+    pub verdict: String,
+    pub line: String,
+}
+
+/// The three horizons for a share: a few days and a month from its own past stretches (`rows`),
+/// the month's verdict from the lean, and 3 years from the NSE long-hold study (NSE shares only).
+pub fn horizons(
+    rows: &[RangeRow],
+    amount: f64,
+    costs: crate::asset::Costs,
+    lean: Option<super::lean::Action>,
+    nse: bool,
+) -> Vec<Horizon> {
+    use super::lean::Action as L;
+    let rs = |v: f64| {
+        format!(
+            "{}₹{}",
+            if v >= 0.0 { "+" } else { "−" },
+            group(v.abs().round())
+        )
+    };
+    let numbers = |p: &Pnl| {
+        format!(
+            "Most likely about {}, typical {}, 90% between {} and {}; {:.0}% chance of a profit after costs.",
+            rs(p.most_likely),
+            rs(p.median),
+            rs(p.low),
+            rs(p.high),
+            p.profit_chance * 100.0
+        )
+    };
+    let mut out = Vec::new();
+    if let Some(row) = rows.iter().find(|r| r.horizon_days == 5) {
+        let p = pnl(row, amount, costs);
+        out.push(Horizon {
+            label: "Trade it for a few days (a week)",
+            // Under 45% the costs tip it to a loss; around half it is a coin toss.
+            verdict: if p.profit_chance < COIN_TOSS_LOW {
+                "Not worth it: after costs a loss is more likely than a profit".into()
+            } else {
+                "A coin toss after costs: no edge in a few days".into()
+            },
+            line: numbers(&p),
+        });
+    }
+    if let Some(row) = rows.iter().find(|r| r.horizon_days == 21) {
+        let p = pnl(row, amount, costs);
+        out.push(Horizon {
+            label: "Hold it a month",
+            verdict: match lean {
+                Some(L::BuyNow) => "Leans buy: on NSE, shares rising and calm like this beat the average share by 0.84% a month (t 2.9)".into(),
+                Some(L::Avoid) => "Leans against: on NSE, falling shares like this lagged the average share by 1.00% a month (t −5.6)".into(),
+                _ => "No lean either way: no tested pattern today".into(),
+            },
+            line: numbers(&p),
+        });
+    }
+    let study: serde_json::Value = serde_json::from_str(LONG_HOLD).unwrap_or_default();
+    let rule = if lean == Some(L::BuyNow) {
+        "the lean's Buy now"
+    } else {
+        "any share"
+    };
+    let found = study["rules"].as_array().and_then(|r| {
+        r.iter()
+            .find(|x| x["rule"] == rule && x["hold_days"] == 756)
+    });
+    out.push(match (nse, found) {
+        (true, Some(r)) => {
+            let f = |k: &str| r[k].as_f64().unwrap_or(f64::NAN);
+            let worth = |x: f64| format!("₹{}", group((amount * (1.0 + x)).round()));
+            Horizon {
+                label: "Hold it 3 years",
+                verdict: if r["passes"] == true {
+                    "Hold it (a lean): shares like this beat the index fund over 3 years".into()
+                } else {
+                    "The index fund has done better".into()
+                },
+                line: format!(
+                    "On NSE since 2016, {} in a typical share {} became {} after 3 years; in the NIFTY 50 index fund, {}. The share beat the fund {:.0}% of the time and lost money {:.0}% of the time; the worst 5% ended at {}.",
+                    worth(0.0),
+                    if rule == "any share" { "like this" } else { "rising and calm like this" },
+                    worth(f("share_median")),
+                    worth(f("fund_median")),
+                    f("beat_fund") * 100.0,
+                    f("lost_money") * 100.0,
+                    worth(f("share_p5"))
+                ),
+            }
+        }
+        _ => Horizon {
+            label: "Hold it 3 years",
+            verdict: "Not tested on this market".into(),
+            line: "The 3-year study covers NSE shares only; the answer below comes from its own swings.".into(),
+        },
+    });
+    out
+}
+
+/// Indian digit grouping for a whole number of rupees: 1,23,456.
+fn group(v: f64) -> String {
+    let s = format!("{}", v as i64);
+    if s.len() <= 3 {
+        return s;
+    }
+    let (head, tail) = s.split_at(s.len() - 3);
+    let mut parts: Vec<&str> = Vec::new();
+    let mut h = head;
+    while h.len() > 2 {
+        parts.push(&h[h.len() - 2..]);
+        h = &h[..h.len() - 2];
+    }
+    parts.push(h);
+    parts.reverse();
+    format!("{},{tail}", parts.join(","))
+}
+
 /// Points on which the spread's density is read when looking for its peak.
 pub const PEAK_GRID: usize = 200;
 
@@ -827,6 +957,48 @@ pub fn scoreboard(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn three_horizons_answer_in_rupees_and_the_3_year_one_comes_from_the_study() {
+        let pct: Vec<f64> = (0..=100).map(|i| (i as f64 - 50.0) / 1000.0).collect();
+        let row = |h: usize| RangeRow {
+            horizon_days: h,
+            label: String::new(),
+            returns: [0.0; 5],
+            held: 0.9,
+            n_tested: 100,
+            n_stretches: 2_000,
+            percentiles: pct.clone(),
+            dip_percentiles: vec![0.0; 101],
+            peak_percentiles: vec![],
+            model: String::new(),
+        };
+        let costs = crate::asset::costs("RELIANCE.NS", crate::asset::AssetClass::Share);
+        // A week that drifts 3% down: after costs a loss is more likely.
+        let mut five = row(5);
+        five.percentiles = pct.iter().map(|r| r - 0.03).collect();
+        let h = horizons(
+            &[five, row(21)],
+            100_000.0,
+            costs,
+            Some(super::super::lean::Action::BuyNow),
+            true,
+        );
+        assert_eq!(h.len(), 3);
+        assert!(h[0].verdict.starts_with("Not worth it"), "{h:?}");
+        assert!(h[1].verdict.starts_with("Leans buy"), "{h:?}");
+        assert_eq!(h[2].label, "Hold it 3 years");
+        assert!(
+            h[2].line
+                .starts_with("On NSE since 2016, ₹1,00,000 in a typical share rising and calm"),
+            "{}",
+            h[2].line
+        );
+        let us = horizons(&[row(5)], 10_000.0, costs, None, false);
+        assert_eq!(us.last().unwrap().verdict, "Not tested on this market");
+        assert_eq!(group(1_234_567.0), "12,34,567");
+        assert_eq!(group(999.0), "999");
+    }
 
     #[test]
     fn the_most_likely_value_is_the_peak_of_the_spread() {

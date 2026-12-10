@@ -1859,6 +1859,11 @@ impl Render for InstrumentView {
                                 .text_color(muted)
                                 .child(n.to_string())
                         }))
+                        // A few days, a month or 3 years, in rupees (0.27).
+                        .children(
+                            self.is_share()
+                                .then(|| horizons_card(i, amount.max(1.0), cx)),
+                        )
                         .child(pnl_rows(
                             &p.ranges,
                             amount.max(1.0),
@@ -2190,6 +2195,31 @@ fn why_card(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
                 .text_color(t.muted_foreground)
                 .child(v["how"].as_str().unwrap_or("").to_string()),
         )
+}
+
+/// "A few days, a month or 3 years?" (0.27): each horizon's plain answer and its numbers, for
+/// the amount entered under "Profit or loss".
+fn horizons_card(i: &crate::api::Instrument, amount: f64, cx: &App) -> gpui_kit::Div {
+    let muted = cx.theme().muted_foreground;
+    let lean = serde_json::from_value(i.analysis["lean"]["action"].clone()).ok();
+    let nse = i.symbol.ends_with(".NS") || i.symbol.ends_with(".BO");
+    let rows = gm_domain::analysis::plain::horizons(&i.plain.ranges, amount, i.costs(), lean, nse);
+    crate::ui::card(cx)
+        .mt_4()
+        .gap_2()
+        .child(div().font_weight(FontWeight::BOLD).child(format!(
+            "A few days, a month or 3 years? For ₹{}",
+            fmt::count(amount.round() as usize)
+        )))
+        .children(rows.into_iter().map(|h| {
+            v_flex()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{}: {}", h.label, h.verdict)),
+                )
+                .child(div().text_sm().text_color(muted).child(h.line))
+        }))
 }
 
 /// "Charts vs maths" (0.26): this share's chart signals of the last week, each with what it did

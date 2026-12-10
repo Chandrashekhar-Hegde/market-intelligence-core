@@ -442,6 +442,41 @@ with numbers.
 
 ---
 
+## 17. "Buy the index fund instead? Do the real numbers"
+
+1. **Original idea.** The owner's, 8 Dec 2026: is "buy the index fund instead" honest, or should
+   a share be held for 3 years to make money? "Do the real numbers."
+2. **What we did.** We bought ₹1 lakh of every liquid NSE share at every month's start from 2016
+   and held it 1 and 3 years (`bin/long_hold`). Each was compared with the NIFTY 50 index fund
+   (NIFTYBEES) bought the same day. Four rules were fixed in advance: any share, the top 10% by
+   12-1 momentum, the lean's Buy now, and the lowest 30% of swings.
+3. **The maths.**
+   - Prices are chained from NSE's previous close, with corporate actions removed
+     (`quality::real_move`).
+   - Delisted shares end at their last trade; 0.25% costs on each side.
+   - The gap is the rule's average share minus the fund, as a yearly rate, averaged by start
+     year.
+   - t over those years (3-year holds overlap, so a year is the unit), plus both halves.
+4. **Who.** That a single share's past growth doesn't predict its future growth beyond its
+   market's is the long-standing finding behind index funds. It is named here only, until its
+   sources are checked.
+5. **References.** None added to REFERENCES.md yet, for the reason above.
+6. **Result on NSE (starts 2016–2023).**
+
+   | ₹1 lakh held 3 years | Typical result |
+   |---|---|
+   | One share | ₹1.30 lakh |
+   | The index fund | ₹1.46 lakh |
+
+   - **A share beat the fund** 43% of the time and lost money 35% of the time.
+   - **No rule passed.** The lean's Buy now and the momentum leaders did no better over 3 years,
+     though both work over a month.
+   - **Over a year:** a typical share ₹1.05 lakh, against ₹1.10 lakh for the fund.
+   - **In the app:** Instrument → "A few days, a month or 3 years?" shows these numbers for the
+     amount entered.
+
+---
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.
