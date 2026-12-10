@@ -60,6 +60,18 @@ pub struct Store {
 pub struct Extra(pub u32, pub f32, pub f32, pub f32, pub Option<f32>);
 
 impl Store {
+    /// Days saved before 0.27 kept unadjusted splits and bonuses as moves; they become none, so
+    /// `ohlcv` and `closes_of` rescale the bars before them.
+    fn clean_moves(&mut self) {
+        for p in self.series.values_mut() {
+            for x in p.iter_mut() {
+                if (x.2 as f64).abs() > gm_domain::quality::MAX_REAL_MOVE {
+                    x.2 = 0.0;
+                }
+            }
+        }
+    }
+
     fn add(&mut self, day: NaiveDate, rows: &[gm_integrations::bhavcopy::Row]) {
         if rows.is_empty() {
             self.holidays.insert(day);
@@ -71,7 +83,8 @@ impl Store {
             if let Some(name) = &r.name {
                 self.names.insert(r.symbol.clone(), name.clone());
             }
-            let ret = (r.close / r.prev_close).ln();
+            // A split or bonus NSE didn't adjust is not a move (`quality::real_move`).
+            let ret = gm_domain::quality::real_move(r.close, r.prev_close);
             self.series.entry(r.symbol.clone()).or_default().push(Point(
                 idx,
                 r.close as f32,
@@ -283,7 +296,8 @@ pub fn load_snapshot(state: &AppState) {
         return;
     };
     match serde_json::from_slice::<Store>(&bytes) {
-        Ok(store) => {
+        Ok(mut store) => {
+            store.clean_moves();
             let screened = store.screen();
             *state.exchange.write().expect("exchange lock") = (store, screened);
         }
@@ -1287,6 +1301,35 @@ mod tests {
             volume: vol,
             name: None,
         }
+    }
+
+    /// A 1:5 split whose previous close NSE didn't adjust is not an 80% fall (0.27).
+    #[test]
+    fn an_unadjusted_split_is_not_a_fall() {
+        let mut s = Store::default();
+        for (k, (c, p)) in [(100.0, 99.0), (102.0, 100.0), (20.6, 102.0), (21.0, 20.6)]
+            .into_iter()
+            .enumerate()
+        {
+            s.add(
+                NaiveDate::from_ymd_opt(2026, 11, 23 + k as u32).unwrap(),
+                &[row("AAA", c, p, 1e6)],
+            );
+        }
+        let closes = closes_of(&s.series["AAA"]);
+        // Rescaled to the new share count: no day falls more than a few percent.
+        assert!(
+            closes.windows(2).all(|w| (w[1] / w[0] - 1.0).abs() < 0.05),
+            "{closes:?}"
+        );
+        assert!(
+            (closes[3] - 21.0).abs() < 1e-3 && (closes[1] - 20.6).abs() < 1e-3,
+            "{closes:?}"
+        );
+        // A saved store from before is cleaned when read.
+        s.series.get_mut("AAA").unwrap()[2].2 = (20.6f32 / 102.0).ln();
+        s.clean_moves();
+        assert_eq!(s.series["AAA"][2].2, 0.0);
     }
 
     #[test]

@@ -429,8 +429,15 @@ fn build_series(days: &[Day]) -> Vec<Listing> {
             let mut factor = vec![1.0; v.len()];
             for i in (1..v.len()).rev() {
                 let ratio = v[i].1.prev_close / v[i - 1].1.close;
+                // NSE adjusted the previous close (a split it recorded), or didn't and the day's
+                // move is beyond any price band (`quality::real_move`): either way, rescale.
                 let step = if (ratio - 1.0).abs() > 0.001 && ratio > 0.0 {
                     ratio
+                } else if gm_domain::quality::real_move(v[i].1.close, v[i].1.prev_close) == 0.0
+                    && v[i].1.close > 0.0
+                    && v[i].1.prev_close > 0.0
+                {
+                    v[i].1.close / v[i].1.prev_close
                 } else {
                     1.0
                 };

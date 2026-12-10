@@ -219,7 +219,8 @@ fn main() -> anyhow::Result<()> {
         // Adjusted closes: each day's close over its previous close, chained.
         let mut level = vec![1.0f64; rows.len()];
         for k in 1..rows.len() {
-            level[k] = level[k - 1] * rows[k].1.close / rows[k].1.prev_close;
+            level[k] = level[k - 1]
+                * gm_domain::quality::real_move(rows[k].1.close, rows[k].1.prev_close).exp();
         }
         for k in 51..rows.len() {
             let (date, today) = (&rows[k].0, &rows[k].1);
@@ -409,7 +410,10 @@ fn intraday_check(hourly: bool) -> anyhow::Result<()> {
         if top_set.contains(sym) {
             let e = breadth.entry(*d).or_default();
             e.1 += 1;
-            if b.open / b.prev_close - 1.0 <= -0.01 {
+            // An unadjusted split or bonus is not a gap (`quality::real_move`).
+            if b.open / b.prev_close - 1.0 <= -0.01
+                && gm_domain::quality::real_move(b.open, b.prev_close) != 0.0
+            {
                 e.0 += 1;
             }
         }
@@ -491,7 +495,11 @@ fn intraday_check(hourly: bool) -> anyhow::Result<()> {
             if (close / off.close - 1.0).abs() > 0.01 {
                 continue;
             }
-            // The gap is measured at the official open, as it is known at 09:15.
+            // The gap is measured at the official open, as it is known at 09:15; an unadjusted
+            // split or bonus is not one.
+            if gm_domain::quality::real_move(off.open, off.prev_close) == 0.0 {
+                continue;
+            }
             let gap = off.open / off.prev_close - 1.0;
             for (e, entry) in [off.open, bars[0].1, bars[0].4].into_iter().enumerate() {
                 // Bars after the entry decide the stop: all of them for the opens, from 09:20 on.

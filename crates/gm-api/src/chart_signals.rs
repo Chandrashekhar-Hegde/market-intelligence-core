@@ -131,12 +131,49 @@ pub async fn route(
         .filter_map(|r| Some((r["words"].as_str()?.to_string(), edge21(r)?)))
         .max_by(|a, b| a.1.total_cmp(&b.1));
     let rise = (n > 252).then(|| close[n - 22] / close[n - 253] - 1.0);
+    // Read from the study, so the sentence follows whatever it found.
+    let passes = |r: &serde_json::Value| {
+        r["holds"]
+            .as_array()
+            .is_some_and(|h| h.iter().any(|x| x["hold"] == 21 && x["passes"] == true))
+    };
+    let warnings: Vec<String> = records
+        .iter()
+        .filter(|r| {
+            r["side"] == -1
+                && r["holds"]
+                    .as_array()
+                    .is_some_and(|h| h.iter().any(|x| x["passes"] == true))
+        })
+        .filter_map(|r| r["words"].as_str().map(|w| w.to_lowercase()))
+        .collect();
     let which = match (edge21(&maths), &best_chart) {
         (Some(m), Some((w, c))) => format!(
-            "Which has been more accurate on NSE: the maths. The 10% of shares that rose most over the year to a month ago made {:.2}% more than the average share over a month; the best chart buy signal ({}) made {:+.2}%, and none passed the test. Down days on 3 times the usual volume are the one chart signal that held up, as a warning.",
+            "Which has been more accurate on NSE: the maths. The 10% of shares that rose most over the year to a month ago made {:.2}% more than the average share over a month{}; the best chart buy signal ({}) made {:+.2}%{}.{}",
             m * 100.0,
+            if passes(&maths) {
+                ", and it passed the test"
+            } else {
+                ""
+            },
             w.to_lowercase(),
-            c * 100.0
+            c * 100.0,
+            if records
+                .iter()
+                .any(|r| r["side"] == 1 && r["id"] != "momentum_top10" && passes(r))
+            {
+                ""
+            } else {
+                ", and no chart buy signal passed"
+            },
+            if warnings.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Chart signals that held up as warnings: {}.",
+                    warnings.join("; ")
+                )
+            }
         ),
         _ => "The study is missing.".to_string(),
     };

@@ -8,7 +8,7 @@
 //! - What held in both halves of the decade: leaving out the cheapest fifth, the wildest swings
 //!   and the most collapsed halved the wipe-outs (22% to 14% in 2020–23) without lowering the
 //!   median; and penny shares bought after small caps fell 30% or more did far better
-//!   (a basket of 20: median 1.80× in 2016–19 and 4.14× in 2020–23, against 0.86× and 2.56×).
+//!   (a basket of 20: median 1.78× in 2016–19 and 4.18× in 2020–23, against 0.83× and 2.57×).
 //! - That last finding rests on few small-cap crashes (2018–19, 2020): a lean, not a proof.
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +20,7 @@ pub const MIN_TRADED: f64 = 1e6;
 /// cheapest fifth, swings in the calmer three fifths, not the fifth furthest below its high.
 pub const SAFER_MIN_PRICE: f64 = 5.2;
 pub const SAFER_MAX_SWING: f64 = 0.62;
-pub const SAFER_MAX_FALL: f64 = 0.78;
+pub const SAFER_MAX_FALL: f64 = 0.76;
 /// Small caps this far under their 2-year high open the window.
 pub const WINDOW_FALL: f64 = 0.30;
 /// Shares in a basket, equal money each.
@@ -35,7 +35,7 @@ pub fn not_safer(price: f64, swing_a_year: f64, fall_from_high: f64) -> Option<&
     } else if swing_a_year >= SAFER_MAX_SWING {
         Some("swings 62% a year or more: the wildest were wiped out most")
     } else if fall_from_high < -SAFER_MAX_FALL {
-        Some("78% or more under its 2-year high: the most collapsed rarely came back")
+        Some("76% or more under its 2-year high: the most collapsed rarely came back")
     } else {
         None
     }
@@ -88,7 +88,7 @@ mod tests {
         assert!(
             not_safer(12.0, 0.45, -0.85)
                 .unwrap()
-                .starts_with("78% or more")
+                .starts_with("76% or more")
         );
     }
 

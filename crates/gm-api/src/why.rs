@@ -12,8 +12,8 @@ use gm_domain::analysis::lean::Action;
 use crate::AppState;
 
 /// The lean's NSE records (`bin/lean_study`, 0.26).
-const BUY_RECORD: &str = "On NSE since 2016, shares rising and calm like this beat the average share by 0.55% a month (t 2.2), in both halves of the decade. A lean, not a proven edge.";
-const AVOID_RECORD: &str = "On NSE since 2016, shares the lean said to avoid trailed the average share by 0.71% a month (t −4.7).";
+const BUY_RECORD: &str = "On NSE since 2016, shares rising and calm like this beat the average share by 0.84% a month (t 2.9), in both halves of the decade. A lean, not a proven edge.";
+const AVOID_RECORD: &str = "On NSE since 2016, shares the lean said to avoid trailed the average share by 1.00% a month (t −5.6).";
 
 /// NIFTY 50 against its 200-day average, and the small-cap cycle, from the stored index closes.
 pub fn market(store: &crate::exchange::Store) -> (i8, String) {

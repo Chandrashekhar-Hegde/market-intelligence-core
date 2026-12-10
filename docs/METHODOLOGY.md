@@ -475,19 +475,19 @@ The app's standing advice to a holder is "hold less when it moves more than usua
   - ₹100 and more: 0.7%, 0.2% and 10.0%.
 - **A multibagger score** (the sum of each feature's quintile, in its 2016–19 direction) failed
   in 2020–23. Its top 20 a month:
-  - touched 10× 2.2% of the time, against 3.8% for every penny share;
-  - were wiped out 38.7%, against 22.4%;
-  - ended at a median 1.34×, against 1.80×.
+  - touched 10× 2.7% of the time, against 4.0% for every penny share;
+  - were wiped out 40.7%, against 22.3%;
+  - ended at a median 1.34×, against 1.82×.
 - **The safer list** (fixed on 2016–19; constants in `penny.rs`): price ≥ ₹5.20, swings under
-  62% a year, not 78% or more under the 2-year high. In 2020–23: wiped out 13.8% (against 22.4%),
-  median 2.01× (against 1.80×), touched 10× 3.4% (against 3.8%).
+  62% a year, not 76% or more under the 2-year high. In 2020–23: wiped out 12.8% (against 22.3%),
+  median 1.95× (against 1.82×), touched 10× 3.6% (against 4.0%).
 - **The small-cap window:**
   - **Measure:** NIFTY Smallcap 100 at least 30% under its 2-year high, from NSE's daily index
     file.
-  - **Penny shares bought then:** median 1.43× in 2016–19 (against 0.47× within 10% of the
-    high) and 2.51× in 2020–23 (against 1.79×).
+  - **Penny shares bought then:** median 1.44× in 2016–19 (against 0.47× within 10% of the
+    high) and 2.52× in 2020–23 (against 1.90×).
   - **Baskets of 20 safer shares bought the same month** (200 random baskets a month): median
-    1.80× and 4.14×, with 0.1% and 0% of baskets losing money. At other times in 2016–19, 55% of
+    1.78× and 4.18×, with 0.1% and 0% of baskets losing money. At other times in 2016–19, 56% of
     baskets lost money.
   - **Caveat:** the window months come from few crashes (2018–19 and 2020), so this is a lean.
 
@@ -531,24 +531,27 @@ entry that earned one. Parameters are in CONSTANTS.
 
 | Group | Over the average share, a month | t | 2016–20 | 2021–26 |
 |---|---|---|---|---|
-| The lean's Buy now (rising and calm) | +0.55% | 2.2 | +0.79% | +0.36% |
-| Rising, any swings | +0.27% | 1.8 | +0.32% | +0.23% |
-| Rising but stormy or after a fall | +0.19% | 1.0 | +0.32% | +0.08% |
-| Calm (alone) | +0.16% | 2.7 | +0.26% | +0.07% |
-| A big fall this month (alone) | −0.45% | −3.0 | −0.56% | −0.35% |
-| The lean's Avoid (falling) | −0.71% | −4.7 | −0.50% | −0.88% |
+| The lean's Buy now (rising and calm) | +0.84% | 2.9 | +1.27% | +0.48% |
+| Rising, any swings | +0.38% | 2.7 | +0.41% | +0.36% |
+| Rising but stormy or after a fall | +0.24% | 1.3 | +0.30% | +0.20% |
+| Calm (alone) | +0.27% | 1.6 | +0.52% | +0.06% |
+| A big fall this month (alone) | −0.45% | −3.1 | −0.53% | −0.38% |
+| The lean's Avoid (falling) | −1.00% | −5.6 | −0.67% | −1.27% |
+
+These are the 0.27 figures, after unadjusted splits and bonuses stopped counting as moves
+(`quality::real_move`); before, Buy now read +0.55% (t 2.2) and Avoid −0.71% (t −4.7).
 
 - **Calm earns its place:** rising and calm beat rising and stormy. The calm test stays.
-- **Avoid is the strongest finding:** shares the lean avoids lagged the average share by 0.71% a
+- **Avoid is the strongest finding:** shares the lean avoids lagged the average share by 1.00% a
   month.
 
 **Sell now** (`lean::sell_now`) is two tested signals; the stop recomputed from each day's close
 is gone.
 - **Urgent:** a fall of 2 or more usual days in one session while under the 200-day average.
-  Such shares lagged the average share by 1.24% over 5 sessions (t −6.7) and 2.10% over 21
-  (t −4.5), in both halves.
+  Such shares lagged the average share by 1.12% over 5 sessions (t −6.1) and 2.19% over 21
+  (t −6.1), in both halves.
 - **Sell now:** 10% or more under the highest close of the last 21 sessions. Such shares lagged
-  by 0.64% over 21 sessions (t −4.0), in both halves.
+  by 0.73% over 21 sessions (t −4.6), in both halves.
 
 **News only holds back.** On NSE, published news predicted nothing after its day, and
 news-driven Buy nows have no record. So news can turn a share to Wait, never to Buy now.
@@ -567,6 +570,24 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   is what a broker's stop-loss (GTT) order does the moment it trades, so the app says "now", not
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
+
+## Splits and bonuses NSE didn't adjust (0.27, `quality::real_move`)
+- **The problem:** NSE's daily files usually adjust the previous close for a split or bonus, but
+  about 1,100 days since 2015 don't. They are mostly 1:1 bonuses (÷2) and 1:5 or 1:10 splits, plus
+  a few bad prints. Chained as moves, they read as 50–90% crashes or jumps.
+- **The rule:** a close more than about +50% or −33% from the previous close (|log return| >
+  0.405) is not a move. NSE's price bands cap most shares at 20% a day.
+- **Where it applies:** the exchange store, which rescales the bars before such a day, and every
+  study.
+- **What it changed:**
+
+  | Finding | Before | After |
+  |---|---|---|
+  | Lean, Buy now | +0.55% a month (t 2.2) | +0.84% (t 2.9) |
+  | Lean, Avoid | −0.71% (t −4.7) | −1.00% (t −5.6) |
+  | Momentum's monthly edge | +0.48% (t 2.4), under the bar | +0.71% (t 3.6), passes |
+
+  Two more chart warnings held up. The penny and day-trade figures moved slightly.
 
 ## The most probable result (0.27, `plain::most_likely`)
 - **The most probable value** of a result after costs is the peak of a Gaussian kernel density
@@ -616,7 +637,7 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
 
 ## Why, from four sides (0.26, `gm-api/src/why.rs`)
 - **The sides:**
-  - **Maths:** the lean and its NSE record (Buy now +0.55% a month, Avoid −0.71%).
+  - **Maths:** the lean and its NSE record (Buy now +0.84% a month, Avoid −1.00%).
   - **News:** a story moving the lean today.
   - **Market:** NIFTY 50 against its 200-day average, and small caps against their 2-year high.
   - **Company:** its strongest reason or red flag.
@@ -633,7 +654,7 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   held back; for the rest, the strongest reason is shown.
 - **Banks, lenders and insurers** (Yahoo sector "Financial Services") are spared the debt rules.
 - **The sides:**
-  - **Maths:** the lean and its NSE record, +0.55% a month over the average share, t 2.2.
+  - **Maths:** the lean and its NSE record, +0.84% a month over the average share, t 2.9.
   - **News:** a driver against it, if any.
   - **Market:** NIFTY 50 against its 200-day average, and the small caps against their 2-year
     high.

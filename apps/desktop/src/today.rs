@@ -155,7 +155,7 @@ impl TodayView {
                     d.child(div().text_sm().text_color(muted).child(format!("Held back for a red flag in the company: {}.", held.join(", "))))
                 })
                 .child(div().text_xs().text_color(muted).child(
-                    "How: every liquid NSE share rising and calm, ranked by the year's rise; each company read for red flags. On NSE since 2016, shares like these beat the average share by 0.55% a month. Click one for the full reasons.",
+                    "How: every liquid NSE share rising and calm, ranked by the year's rise; each company read for red flags. On NSE since 2016, shares like these beat the average share by 0.84% a month. Click one for the full reasons.",
                 )),
         )
     }
