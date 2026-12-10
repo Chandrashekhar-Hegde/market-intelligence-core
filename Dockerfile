@@ -27,12 +27,10 @@ WORKDIR /app
 COPY --from=api-builder /workspace/target/release/gm-api /usr/local/bin/gm-api
 # The one app, at /: the same GPUI code as the desktop app, compiled to WebAssembly.
 COPY --from=app-web-builder /out /app/web
-COPY migrations /app/migrations
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV GM_HOST=0.0.0.0 \
     GM_PORT=8000 \
     GM_CORS_ORIGINS=none \
-    GM_MIGRATIONS=/app/migrations \
     WEB_ASSETS_DIR=/app/web
 USER gm
 EXPOSE 8000

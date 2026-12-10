@@ -24,23 +24,19 @@ out of sample on that instrument (Phase 0.6).
 ## Principles (non-negotiable)
 
 1. **Calls only when proven.** Every forecast is quantiles or a fan with a horizon. A Buy/Sell call
-   comes only from a signal that passed walk-forward validation on that instrument, and is always
-   shown with its evidence (hit rate, sample size, horizon). Otherwise the app says "Hold: no proven
-   edge". Changed by the owner on 2026-11-26; see `docs/plans/phase-0.6-advice.md`.
-   Since 2026-11-27 (owner decision, `docs/plans/phase-0.7.md`) strong news may also produce a
-   call. Such a call is always labelled "based on today's news; no track record yet", its
-   thresholds are documented as uncalibrated, and a proven rule pointing the other way turns it
-   into Hold. The app advises; it never decides or places orders for the user.
-   Since 2026-12-04 (owner decision, `docs/plans/phase-0.20.md`) every instrument also shows a
-   **lean**: Buy now, Wait or Avoid, from trend, momentum, swings, a recent big fall, news and
-   the 5-Star check (`analysis/lean.rs`). A lean is not a call. It is drawn outlined (a proven
-   call is solid), always carries its record on that instrument ("On N days like today, X% rose
-   more than costs within a month (any day: Y%)") and says "Not a proven edge".
-   Since 2026-12-05 (owner decision, `docs/plans/phase-0.21.md`) today's news and market moves
-   change the lean **both ways**: strong good news, or a move in an asset the share is measured
-   to follow (copper, crude, banks, the rupee, ...), can make it Buy now; bad news makes it Wait
-   or Avoid. Such a lean says "Changed by today's news (no track record yet)", links to the
-   story, and is recorded in `news_flips.jsonl` to be scored (`/calibration` `news_flips`).
+   comes only from a rule that passed an out-of-sample test, shown with its evidence (record,
+   sample size, horizon); otherwise the app says so. The app advises; it never decides or places
+   orders. **Frozen by the owner on 2026-12-10** (`docs/plans/phase-0.27.md` review):
+   - Today and Instrument show only tested answers: proven calls, the **lean** (Buy now / Wait /
+     Avoid, from trend, momentum, swings and a recent big fall, `analysis/lean.rs`, tested on NSE:
+     Buy now +0.84% a month over the average share, t 2.9), the tested Sell now rules, and Buy
+     today as a basket. A lean is drawn outlined and says "Not a proven edge".
+   - News and company facts can only **hold a lean back** (Wait/Avoid), never make it Buy now
+     (0.26: news had no edge after its day). The 5-Star check is not part of the lean (0.26).
+   - Anything untested (day trades, news-moved leans, business reasons, multibagger candidates)
+     belongs in an Experimental area with a forward scoreboard until it earns its place.
+   - Records name the market they were tested on; elsewhere the app says "not tested on this
+     market".
 2. **A model earns its place.** It must beat historical simulation out of sample (Diebold–Mariano)
    and pass VaR backtests (Kupiec, Christoffersen). Otherwise the app says "no evidence".
 3. **Cite or calibrate.** Every constant is estimated from data or cites a source, and is listed
@@ -88,23 +84,21 @@ crates/
     src/analysis/setup.rs   the partner's 5-Star Setup: checklist, honest fills, exits, deflated Sharpe
     src/analysis/sizing.rs  position size, target-before-stop odds, Kelly, chance of a fall
     src/quality.rs    data-quality report for bar series
-    src/{features,stochastic,indicators,event_study,model,...}.rs   older decision path (its /decide route is retired: 410)
+    src/indicators.rs  chart indicators and the chart signals scored in bin/chart_vs_maths
     tests/fixtures/   5y real adjusted closes (AAPL, ^GSPC, ^NSEI) + reference.json
   gm-integrations/    providers
     src/yahoo.rs        Yahoo chart/search client (retries, TTL cache), parsing, validation
     src/yahoo_stream.rs Yahoo live WebSocket → protobuf ticks → broadcast (shared upstream)
     src/markets.rs      suffix → home-market benchmark + TradingView name (34 exchanges + US)
-    src/lib.rs          provider traits, mock providers, Razorpay test mode
+    src/{bhavcopy,news,amfi,openfigi,llm}.rs   NSE files, news feeds, funds, search backup, the model
     tests/fixtures/     recorded Yahoo responses and stream frames
-  gm-api/             Axum HTTP: /api/v1/{instruments/search,bars,quote,stream,analyze,compare},
-                      access gate, CORS, legacy fixture routes (/events, /payments/*; /decide answers 410)
+  gm-api/             Axum HTTP: /api/v1/{instruments/search,bars,quote,live,analyze,compare,why,...},
+                      access gate, CORS
     src/setup.rs        /api/v1/setup: the 5-Star check on one share (record: five_star.json)
     src/explain.rs      /api/v1/explain: Gemini words an answer; numbers checked, template fallback
     src/exchange.rs     NSE daily-file store, the screen, the momentum lean and the 5-Star watch
     src/bin/            physics (markets as a physical system, on NSE), five_star (the setup study), audit_live (recompute production),
                         wording_review (Gemini reads the UI's sentences), backfill_news, replay_plan
-  gm-persistence/     Postgres (optional; nothing in the market path needs it yet)
-  gm-worker/          migration CLI
 apps/desktop/         THE app, desktop and web (Rust, GPUI via gpui-kit 0.11, Longbridge's
                       gpui-component): one library for the desktop (src/main.rs) and the browser
                       (wasm, `run` in src/lib.rs, web/index.html, fonts/); its own workspace and
@@ -252,9 +246,10 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 
 ## Gotchas we already paid for
 
-- **rustls provider.** Both rustls backends are linked (sqlx brings ring, reqwest brings
-  aws-lc-rs). `yahoo_stream::install_crypto_provider()` must run before any `wss://` connect, or
-  the stream task panics. A regression test exists.
+- **rustls provider.** When two rustls backends are linked (sqlx brought ring until 0.28),
+  `yahoo_stream::install_crypto_provider()` must run before any `wss://` connect, or the stream
+  task panics. It is still called, and a regression test exists, in case a new dependency brings
+  ring back.
 - **statrs Student-t quantile.** It never returns for huge ν (from near-normal data).
   `risk.rs` and `validation.rs` switch to the normal above ν = 200. Keep that guard on any new
   t-quantile call.

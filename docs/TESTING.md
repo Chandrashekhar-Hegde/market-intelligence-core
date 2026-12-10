@@ -61,15 +61,10 @@ make smoke-api
 The smoke test verifies:
 
 - `GET /health` returns `ok`.
-- `GET /ready` returns readiness and persistence status.
-- `GET /version` returns service and model versions.
+- `GET /ready` returns ready.
+- `GET /version` returns the service version.
 - `GET /openapi.json` exposes the contract paths.
-- Payment state reports Razorpay test mode with live billing disabled.
-- Payment order creation returns a deterministic test order and checkout
-  signature fixture.
-- Checkout signature verification succeeds for the fixture and webhook
-  verification succeeds for a signed raw body.
-- `POST /decide` answers 410 Gone and points to `/api/v1/analyze` (retired, #65).
+- The routes retired in 0.28 (`/decide`, `/events`, payments, `/api/v1/stream`) are gone.
 
 ## Browser Smoke Test
 
@@ -121,57 +116,12 @@ Rule: a screen never removes content while it loads. The old content stays dimme
 | Compare 1y and 10y | change the table (246 vs 2,467 shared days, different growth and falls) |
 | News desk dock scrolls under a plain wheel | works |
 
-## Performance Gates
-
-```bash
-make perf-check
-```
-
-This runs:
-
-- `cargo test -p gm-domain --test decision_perf --all-features`
-
-The Rust decision-path check measures score plus decision generation over a
-deterministic fixture. Default budget: `DECISION_P95_MAX_MICROS=25000`.
-
-The browser p95 check of the old `/decide` workflow was removed with the Event lab (#100).
-
-## PostgreSQL Migration Check
-
-```bash
-make verify-postgres
-```
-
-This starts local PostgreSQL through Docker Compose when Docker is available.
-When Docker is not installed and `DATABASE_URL` is not set, it starts a
-temporary local PostgreSQL cluster, applies SQLx migrations through `gm-worker`,
-and checks that the expected schema exists.
-
 ## Domain Coverage
 
-Current unit tests cover:
-
-- keyword word-boundary matching
-- event classification
-- macro normalization and sector weighting
-- indicators and feature as-of cutoffs
-- GBM quantile determinism
-- flow adjustment caps
-- event-study forward-return math
-- BUY/SELL/HOLD decision behavior
-- deterministic decision IDs
-- provider adapter fixtures for market data, events, filings, entity mapping,
-  payments, and paper execution
-- payment API state, order, checkout verification, signed webhook, and
-  bad-signature contracts
-- Event Inbox API list/detail contracts and component filtering
-- Decision Workbench component and browser smoke coverage
-- primary-screen accessibility scan
-- pure decision-path and UI decision-flow p95 performance gates
+Current unit tests cover the analysis maths against an independent implementation
+(`reference.json`), behaviour on simulated data, determinism, the API against in-process stubs,
+and the app's screens (GPUI tests) and logic.
 
 ## What Still Needs Coverage
 
-- repository read integration tests against PostgreSQL
-- replay tests that rebuild projections from append-only facts
-- live broker execution state-machine tests
 - NSE tick coverage and lag of the Yahoo stream in market hours (#44)

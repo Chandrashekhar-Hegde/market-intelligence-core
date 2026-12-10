@@ -10,28 +10,8 @@ struct Args {
     host: String,
     #[arg(long, env = "GM_PORT", default_value_t = 8000)]
     port: u16,
-    #[arg(long, env = "DATABASE_URL")]
-    database_url: Option<String>,
-    #[arg(long, env = "GM_MIGRATIONS", default_value = "migrations")]
-    migrations: PathBuf,
-    #[arg(long, env = "GM_SKIP_MIGRATIONS", default_value_t = false)]
-    skip_migrations: bool,
     #[arg(long, env = "WEB_ASSETS_DIR")]
     web_assets: Option<PathBuf>,
-    #[arg(long, env = "RAZORPAY_KEY_ID", default_value = "rzp_test_local")]
-    razorpay_key_id: String,
-    #[arg(
-        long,
-        env = "RAZORPAY_KEY_SECRET",
-        default_value = "local_checkout_signing_key"
-    )]
-    razorpay_key_secret: String,
-    #[arg(
-        long,
-        env = "RAZORPAY_WEBHOOK_SECRET",
-        default_value = "local_webhook_signing_key"
-    )]
-    razorpay_webhook_secret: String,
     /// Shared private-beta token. Unset = open (local dev).
     #[arg(long, env = "GM_ACCESS_TOKEN", hide_env_values = true)]
     access_token: Option<String>,
@@ -49,13 +29,7 @@ async fn main() -> anyhow::Result<()> {
     init_tracing();
     let args = Args::parse();
     let app = build_app(ApiConfig {
-        database_url: args.database_url,
-        migrations: args.migrations,
-        run_migrations: !args.skip_migrations,
         web_assets: args.web_assets,
-        payment_key_id: args.razorpay_key_id,
-        payment_checkout_secret: args.razorpay_key_secret,
-        payment_webhook_secret: args.razorpay_webhook_secret,
         access_token: args.access_token,
         cors_origins: args
             .cors_origins

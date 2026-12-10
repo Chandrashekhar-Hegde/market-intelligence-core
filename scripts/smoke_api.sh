@@ -32,7 +32,6 @@ import sys
 payload = json.loads(sys.argv[1])
 assert payload["status"] == "ready", payload
 assert payload["service"] == "gm-api", payload
-assert "persistence" in payload, payload
 PY
 
 version="$(curl -fsS "$BASE_URL/version")"
@@ -53,102 +52,10 @@ import sys
 
 payload = json.loads(sys.argv[1])
 assert payload["openapi"] == "3.1.0", payload
-assert "/decide" in payload["paths"], payload
 assert "/ready" in payload["paths"], payload
-assert "/payments/state" in payload["paths"], payload
-assert "/payments/orders" in payload["paths"], payload
-assert "/payments/verify" in payload["paths"], payload
-assert "/payments/webhooks/razorpay" in payload["paths"], payload
+for gone in ("/decide", "/events", "/payments/state", "/api/v1/stream"):
+    assert gone not in payload["paths"], gone
 PY
-
-payment_state="$(curl -fsS "$BASE_URL/payments/state")"
-python3 - "$payment_state" <<'PY'
-import json
-import sys
-
-payload = json.loads(sys.argv[1])
-assert payload["mode"] == "TEST_MODE", payload
-assert payload["live_billing_enabled"] is False, payload
-assert payload["provider"]["name"] == "razorpay-test", payload
-assert payload["provider"]["mode"] == "TEST_MODE", payload
-PY
-
-payment_order_request='{
-  "account_id": "acct_release_smoke",
-  "amount_paise": 49900,
-  "currency": "INR",
-  "description": "MV access",
-  "success_url": "https://example.test/payments/success"
-}'
-
-payment_order="$(curl -fsS -X POST "$BASE_URL/payments/orders" -H "Content-Type: application/json" -d "$payment_order_request")"
-python3 - "$payment_order" <<'PY'
-import json
-import sys
-
-payload = json.loads(sys.argv[1])
-assert payload["provider"] == "razorpay-test", payload
-assert payload["key_id"], payload
-assert payload["order_id"].startswith("order_test_"), payload
-assert payload["test_payment_id"].startswith("pay_test_"), payload
-assert payload["test_signature"], payload
-PY
-
-payment_verify_request="$(python3 - "$payment_order" <<'PY'
-import json
-import sys
-
-order = json.loads(sys.argv[1])
-print(json.dumps({
-    "order_id": order["order_id"],
-    "payment_id": order["test_payment_id"],
-    "signature": order["test_signature"],
-}))
-PY
-)"
-
-payment_verification="$(curl -fsS -X POST "$BASE_URL/payments/verify" -H "Content-Type: application/json" -d "$payment_verify_request")"
-python3 - "$payment_verification" "$payment_order" <<'PY'
-import json
-import sys
-
-payload = json.loads(sys.argv[1])
-order = json.loads(sys.argv[2])
-assert payload["verified"] is True, payload
-assert payload["order_id"] == order["order_id"], payload
-assert payload["payment_id"] == order["test_payment_id"], payload
-PY
-
-webhook_body='{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_test_webhook","order_id":"order_test_webhook","amount":49900,"currency":"INR","captured":true}}}}'
-webhook_signature="$(RAZORPAY_WEBHOOK_SECRET="${RAZORPAY_WEBHOOK_SECRET:-local_webhook_signing_key}" RAW_BODY="$webhook_body" python3 - <<'PY'
-import hashlib
-import hmac
-import os
-
-print(hmac.new(
-    os.environ["RAZORPAY_WEBHOOK_SECRET"].encode(),
-    os.environ["RAW_BODY"].encode(),
-    hashlib.sha256,
-).hexdigest())
-PY
-)"
-
-webhook_verification="$(curl -fsS -X POST "$BASE_URL/payments/webhooks/razorpay" -H "Content-Type: application/json" -H "x-razorpay-signature: $webhook_signature" -d "$webhook_body")"
-python3 - "$webhook_verification" <<'PY'
-import json
-import sys
-
-payload = json.loads(sys.argv[1])
-assert payload["verification"]["verified"] is True, payload
-assert payload["verification"]["event"] == "payment.captured", payload
-assert payload["event"]["provider_order_id"] == "order_test_webhook", payload
-assert payload["event"]["provider_payment_id"] == "pay_test_webhook", payload
-PY
-
-# /decide is retired (#65): it must answer 410 and point to validated advice.
-decide_code="$(curl -s -o /tmp/gm_decide.json -w '%{http_code}' -X POST "$BASE_URL/decide" -H "Content-Type: application/json" -d '{}')"
-test "$decide_code" = "410" || { echo "/decide returned $decide_code, expected 410"; exit 1; }
-grep -q "/api/v1/analyze" /tmp/gm_decide.json
 
 if [ "${SMOKE_MARKET_DATA:-1}" = "1" ]; then
   search="$(curl -fsS "$BASE_URL/api/v1/instruments/search?q=reliance")"
@@ -409,11 +316,16 @@ PY
   code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/quote?symbol=NOTAREALTICKER.NS")"
   [ "$code" = "404" ] || { echo "unknown symbol returned $code, expected 404" >&2; exit 1; }
 
-  # The stream must answer with an event-stream; BTC trades 24/7 so a tick is expected.
-  stream="$(curl -sN --max-time 15 "$BASE_URL/api/v1/stream?symbols=BTC-USD" | head -c 2000 || true)"
-  case "$stream" in
-    *"event: tick"*) ;;
-    *) echo "no tick on /api/v1/stream within 15 s: ${stream:0:200}" >&2; exit 1 ;;
+  # Live prices (the app's /live): BTC trades 24/7, so a tick is expected within a few polls.
+  live=""
+  for _ in 1 2 3 4 5; do
+    live="$(curl -fsS "$BASE_URL/api/v1/live?symbols=BTC-USD" || true)"
+    case "$live" in *BTC-USD*) break ;; esac
+    sleep 3
+  done
+  case "$live" in
+    *BTC-USD*) ;;
+    *) echo "no live BTC-USD price from /api/v1/live: ${live:0:200}" >&2; exit 1 ;;
   esac
 fi
 

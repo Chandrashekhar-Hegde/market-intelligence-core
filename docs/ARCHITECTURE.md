@@ -34,7 +34,7 @@ flowchart LR
     Streamer["Yahoo streamer (WebSocket, protobuf)"] --> Hub["gm-integrations::yahoo_stream\none shared upstream · broadcast"]
     Markets["gm-integrations::markets\nsuffix → home benchmark · TradingView name"] --> API
     Client --> API["gm-api /api/v1\nsearch · bars · quote · analyze\naccess gate · CORS"]
-    Hub --> SSE["gm-api /api/v1/stream (SSE)"]
+    Hub --> Live["gm-api /api/v1/live"]
     API -->|"prices in, report out"| Engine["gm-domain::analysis (pure)\ndistribution · predictability · volatility\nmontecarlo · risk · validation"]
     API --> Quality["gm-domain::quality (pure)"]
     API --> App["apps/desktop: the GPUI app\n(native on the desktop, WebAssembly at /)"]
@@ -54,33 +54,18 @@ The older event and decision path below still powers the "Event lab (fixtures)" 
 ## Boundaries
 
 - `gm-domain` contains pure functions and serializable data types.
-- `gm-integrations` defines provider traits, the Yahoo chart/search client, the live stream, the
-  market table, and deterministic provider fixtures.
+- `gm-integrations` holds the providers: the Yahoo chart/search/company client, the live stream,
+  NSE's daily files and feeds, AMFI, news, OpenFIGI, the language model and the market table.
 - `gm-api` converts HTTP requests into domain inputs and returns domain outputs.
-- `gm-api` also performs optional audit persistence when `DATABASE_URL` is set.
-- `gm-persistence` owns database connection, migration helpers, and append-only
-  audit writes.
-- `gm-worker` owns operational commands and future batch jobs.
+- There is no database: state lives in files on the data volume (`GM_DATA_DIR`).
 
 ## Invariants
 
-- Scoring and decision functions do not call networks, providers, or databases.
-- Scoring and decision functions do not read wall-clock time.
-- Decision IDs are deterministic for the same event, facts, score, and action.
-- Price is always an injected as-of fact.
-- Derived facts are written upstream, then passed into the decision path.
-- Database tables that represent facts are append-only by design.
+- The domain (`gm-domain`) never touches the network, the clock or unseeded randomness.
+- Prices and facts are passed in as of a date; Monte Carlo is seeded (same seed, same output).
 
 ## Minimal Runtime
 
-Development requires Rust and Cargo. PostgreSQL is only required for migration
-and persistence checks; the domain and API smoke tests can run without a
-database.
+Rust and Cargo. No database; the API keeps its files in `GM_DATA_DIR` when set.
 
-When `DATABASE_URL` is configured for `gm-api`, startup applies migrations by
-default. The retired `POST /decide` used to store the normalized event, rule traces,
-decision and replay input snapshot; the tables remain for history. The domain crate remains database-free.
-
-Provider adapters live outside the domain. They normalize external market,
-filing, payment, event, entity, and broker surfaces into explicit inputs that
-can be reviewed, persisted, and replayed.
+Provider adapters live outside the domain and turn each source into explicit inputs.

@@ -652,3 +652,21 @@ The owner: "The compare feature is broken."
   instrument gets Buy now, Wait or Avoid with its record. On NSE the lean is small but steady
   (53% against 51% for any day), so it is shown as a lean, never as a proven call. Principle 1
   amended.
+
+## 5–10 Dec: from leans to honest numbers (0.21–0.28)
+Each phase has its plan in `docs/plans/` (why, what shipped, what was left and why). In short:
+- **0.21–0.23 (5–6 Dec):** news moved the lean both ways; a bug hunt; the owner's 15 points.
+- **0.24–0.25 (7 Dec):** day trades (only the market-wide gap-down held up), Sell now, chart tools;
+  penny shares, where picking the next 10× failed out of sample.
+- **0.26 (8 Dec):** a logic review: news now only holds a lean back, the 5-Star vote left the
+  lean, Sell now became two tested rules; company facts, Buy today with reasons, today's close
+  odds, charts vs maths.
+- **0.27 (9–10 Dec):** instant search, the most likely result, **about 1,100 unadjusted splits and
+  bonuses fixed** (every study rerun: the lean and momentum got stronger), the 3-year comparison
+  with the index fund (it did better than a typical share), the business against its industry,
+  and every market by what it is (the trend has no edge in FX, metals, energy or crypto).
+- **0.28 (10 Dec):** a review of the whole project: Yahoo is a single point of failure, the
+  proof rule had loosened four times, and about 6,000 lines of retired code still shipped.
+  Housekeeping first: payments, Postgres, the old decision engine, the fixture routes and the
+  SSE stream were removed; the proof rule was frozen (AGENTS.md principle 1).
+

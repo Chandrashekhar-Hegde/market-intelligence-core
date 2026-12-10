@@ -12,3 +12,4 @@ lcov.info
 .refenv/
 /apps/desktop/target/
 tests/browser/node_modules/
+__pycache__/

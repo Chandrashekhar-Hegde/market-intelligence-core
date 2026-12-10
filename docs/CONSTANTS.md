@@ -381,7 +381,6 @@ study reports how much each choice matters.
 ## Legacy and numerical
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
-| `DECISION_MODEL_VERSION` | rules-impact-v1 | Engineering | The retired `/decide` path |
 | `A`, `B`, `C`, `D` (`stochastic.rs`) | coefficients | Literature | Acklam's rational approximation to the normal quantile |
 
 ## Outside the domain crate
