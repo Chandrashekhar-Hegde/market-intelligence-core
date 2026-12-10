@@ -1860,7 +1860,10 @@ impl Render for InstrumentView {
                                 .child(n.to_string())
                         }))
                         // A few days, a month or 3 years, in rupees (0.27).
-                        .children(self.is_share().then(|| horizons_card(i, amount.max(1.0), cx)))
+                        .children(
+                            self.is_share()
+                                .then(|| horizons_card(i, amount.max(1.0), cx)),
+                        )
                         .child(pnl_rows(
                             &p.ranges,
                             amount.max(1.0),
@@ -2210,7 +2213,11 @@ fn horizons_card(i: &crate::api::Instrument, amount: f64, cx: &App) -> gpui_kit:
         )))
         .children(rows.into_iter().map(|h| {
             v_flex()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{}: {}", h.label, h.verdict)))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{}: {}", h.label, h.verdict)),
+                )
                 .child(div().text_sm().text_color(muted).child(h.line))
         }))
 }
