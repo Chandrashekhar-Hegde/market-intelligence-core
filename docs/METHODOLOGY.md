@@ -571,6 +571,31 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
 
+## The business against its industry (0.27, `analysis/business.rs`, `company.rs`)
+- **Numbers (Yahoo's latest):**
+  - EBITDA margin (how much of its sales it keeps);
+  - sales growth over a year (demand);
+  - return on equity;
+  - profit margin and free cash flow (does profit turn into cash);
+  - EV/EBITDA (what the market already pays).
+- **Its industry:**
+  - Yahoo's industry key, with the median of every other NSE company in it.
+  - A background sweep reads every screened NSE company, one every 4 s, and rereads each after a
+    week. Any page opened or suggestion made adds its company too.
+  - With fewer than 5 companies in the industry, no comparison is made.
+- **Reasons:**
+  - **Margin or return on equity:** 5 points or more above or below the median.
+  - **Sales growth:** 10 points or more faster ("demand is growing faster than its peers'") or
+    slower.
+  - **EV/EBITDA:** 2× the median or more ("much is already in the price") or 0.7× or less.
+  - **Cash:** profit that isn't turning into cash.
+- **The rung:** reasons only, not tested, so they never make a share Buy now. They are the fifth
+  side of Why, beside the maths, the news, the market and the company's announcements.
+- **What it does** comes from the company's own description, worded by Gemini through
+  `/api/v1/explain`: every number checked against the facts, with the description's first two
+  sentences as the fallback. Market-size figures are not given, because there is no free, citable
+  source for them.
+
 ## A few days, a month or 3 years (0.27, `plain::horizons`, `bin/long_hold`)
 - **A few days and a month:** the share's own past stretches of 5 and 21 sessions, in rupees for
   the amount entered, after costs:

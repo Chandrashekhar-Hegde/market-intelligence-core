@@ -1,13 +1,14 @@
 //! The company side (0.26): every NSE announcement kept as it arrives (NSE's feed holds about ten
 //! hours), and `/api/v1/company`, which puts a company's numbers (Yahoo) beside its
 //! announcements and reads them into reasons for and against (`analysis::company_view`).
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use axum::{
     Json,
     extract::{Query, State},
 };
+use gm_domain::analysis::business;
 use gm_domain::analysis::company_view::{self, Event, Facts};
 use serde::Deserialize;
 
@@ -26,6 +27,123 @@ pub struct Store {
 }
 
 pub type Shared = Arc<Mutex<Store>>;
+
+/// Every company's business numbers read so far, by NSE symbol: (industry, numbers, read at in
+/// seconds since the epoch). Its industries' medians are the yardstick for each company (0.27).
+pub type Book = Arc<Mutex<HashMap<String, (String, business::Numbers, i64)>>>;
+const BOOK_FILE: &str = "companies.json";
+/// The sweep reads one company this often, and rereads one after a week.
+const SWEEP_PACE: std::time::Duration = std::time::Duration::from_secs(4);
+const STALE_SECS: i64 = 7 * 24 * 3600;
+
+fn numbers_of(p: &gm_integrations::yahoo::CompanyProfile) -> business::Numbers {
+    business::Numbers {
+        ebitda_margin: p.business.ebitda_margin,
+        revenue_growth: p.revenue_growth,
+        roe: p.business.roe,
+        ev_to_ebitda: p.business.ev_to_ebitda,
+        profit_margin: p.profit_margin,
+        free_cash_flow: p.business.free_cash_flow,
+    }
+}
+
+/// Adds a company read from Yahoo to the book (any read: a page opened, a suggestion, the sweep).
+fn remember(state: &AppState, symbol: &str, p: &gm_integrations::yahoo::CompanyProfile) {
+    let Some(key) = p.business.industry_key.clone() else {
+        return;
+    };
+    state.business_book.lock().expect("book lock").insert(
+        symbol.trim_end_matches(".NS").to_string(),
+        (key, numbers_of(p), chrono::Utc::now().timestamp()),
+    );
+}
+
+/// The business side: its numbers, its industry's medians (others only) and their reading.
+pub fn business_of(
+    state: &AppState,
+    symbol: &str,
+    p: &gm_integrations::yahoo::CompanyProfile,
+) -> (business::Numbers, business::Peers, company_view::View) {
+    let me = numbers_of(p);
+    let bare = symbol.trim_end_matches(".NS").trim_end_matches(".BO");
+    let others: Vec<business::Numbers> =
+        p.business
+            .industry_key
+            .as_ref()
+            .map_or_else(Vec::new, |key| {
+                state
+                    .business_book
+                    .lock()
+                    .expect("book lock")
+                    .iter()
+                    .filter(|(s, (k, _, _))| k == key && s.as_str() != bare)
+                    .map(|(_, (_, n, _))| n.clone())
+                    .collect()
+            });
+    let peers = business::peers(&others);
+    let view = business::view(&me, &peers);
+    (me, peers, view)
+}
+
+/// The book from the data volume.
+pub fn load_book(state: &AppState) {
+    let Some(dir) = &state.data_dir else { return };
+    if let Ok(text) = std::fs::read_to_string(dir.join(BOOK_FILE))
+        && let Ok(book) = serde_json::from_str(&text)
+    {
+        *state.business_book.lock().expect("book lock") = book;
+    }
+}
+
+fn save_book(state: &AppState) {
+    let Some(dir) = &state.data_dir else { return };
+    let text =
+        serde_json::to_string(&*state.business_book.lock().expect("book lock")).unwrap_or_default();
+    if let Err(error) = std::fs::write(dir.join(BOOK_FILE), text) {
+        tracing::warn!(%error, "company book not saved");
+    }
+}
+
+/// Reads every screened NSE company's numbers at a polite pace, rereading each after a week, so
+/// every industry has its medians.
+pub fn spawn_sweep(state: AppState) {
+    tokio::spawn(async move {
+        loop {
+            let due: Vec<String> = {
+                let now = chrono::Utc::now().timestamp();
+                let book = state.business_book.lock().expect("book lock");
+                let guard = state.exchange.read().expect("exchange lock");
+                guard
+                    .1
+                    .iter()
+                    .filter(|s| !s.etf)
+                    .map(|s| s.symbol.clone())
+                    .filter(|s| book.get(s).is_none_or(|(_, _, at)| now - at > STALE_SECS))
+                    .collect()
+            };
+            tracing::info!(due = due.len(), "company sweep starting");
+            let mut failed = 0usize;
+            for (k, sym) in due.iter().enumerate() {
+                match state.yahoo.company(&format!("{sym}.NS")).await {
+                    Ok(p) => remember(&state, sym, &p),
+                    Err(error) => {
+                        failed += 1;
+                        if failed <= 3 {
+                            tracing::warn!(%error, sym, "company sweep: read failed");
+                        }
+                    }
+                }
+                if k % 50 == 49 {
+                    save_book(&state);
+                    tracing::info!(read = k + 1, failed, "company sweep");
+                }
+                tokio::time::sleep(SWEEP_PACE).await;
+            }
+            save_book(&state);
+            tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
+        }
+    });
+}
 
 /// The kept announcements, from the data volume.
 pub fn load(state: &AppState) {
@@ -144,8 +262,13 @@ pub async fn route(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let symbol = gm_integrations::yahoo::validate_symbol(&q.symbol).map_err(ApiError::provider)?;
     let (profile, facts, events, view) = read(&state, &symbol).await;
+    let business = profile.as_deref().map(|p| {
+        let (numbers, peers, view) = business_of(&state, &symbol, p);
+        serde_json::json!({"numbers": numbers, "peers": peers, "view": view, "industry": p.industry})
+    });
     Ok(Json(serde_json::json!({
         "symbol": symbol,
+        "business": business,
         "profile": profile.as_deref(),
         "facts": facts,
         "events": events.iter().take(30).collect::<Vec<_>>(),
@@ -171,6 +294,9 @@ pub async fn read(state: &AppState, symbol: &str) -> Read {
         state.yahoo.fundamentals(symbol)
     );
     let profile = profile.ok();
+    if let Some(p) = &profile {
+        remember(state, symbol, p);
+    }
     let fundamentals = fundamentals.ok();
     let events = events_for(state, symbol);
     let today = chrono::Utc::now().date_naive();

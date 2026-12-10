@@ -281,6 +281,15 @@ returns `penny`:
 - `rule`;
 - `study`: bands, safer rule, baskets of 20, by cycle and the score test, from `bin/multibagger`.
 
+`GET /api/v1/company` (0.27) adds `business`:
+- `numbers`: EBITDA margin, sales growth, return on equity, EV/EBITDA, profit margin, free cash
+  flow;
+- `peers`: the industry medians and `n`, the number of companies;
+- `view`: reasons against the industry;
+- `industry`.
+
+`/api/v1/why` gains a fifth side, `Business`.
+
 `GET /api/v1/instruments/search?q=&quick=true` (0.27): typing suggestions from the lists the server
 keeps (NSE listings by traded value, the world boards' members, currencies and metals), with no call
 out; `sources` is `["kept here"]`. Without `quick`, Yahoo answers as before; its answers are now

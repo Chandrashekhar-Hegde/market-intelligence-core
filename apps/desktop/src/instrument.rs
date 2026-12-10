@@ -71,6 +71,8 @@ pub struct InstrumentView {
     /// What the company says: numbers, announcements, reasons (0.26).
     story: Option<(String, Result<serde_json::Value, String>)>,
     _story_task: Option<Task<()>>,
+    /// The business in plain words (0.27).
+    business_brief: Option<(String, String)>,
     /// Suggestions while typing (0.27).
     hits: Vec<api::Hit>,
     _hits_task: Option<Task<()>>,
@@ -203,6 +205,7 @@ impl InstrumentView {
             _company_task: None,
             story: None,
             _story_task: None,
+            business_brief: None,
             hits: Vec::new(),
             _hits_task: None,
             signals: None,
@@ -401,11 +404,26 @@ impl InstrumentView {
         }));
         self._story_task = Some(cx.spawn(async move |this, cx| {
             let got = api::company(&s2).await;
+            let facts = got.as_ref().ok().map(business_facts);
             this.update(cx, |v, cx| {
-                v.story = Some((s2, got));
+                v.story = Some((s2.clone(), got));
                 cx.notify();
             })
             .ok();
+            // What it does and what drives its demand, in plain words (Gemini, numbers checked).
+            if let Some(facts) = facts
+                && let Ok(Some((text, _))) = api::explain(
+                    "what this company does, who buys from it and what drives its demand",
+                    &facts,
+                )
+                .await
+            {
+                this.update(cx, |v, cx| {
+                    v.business_brief = Some((s2, text));
+                    cx.notify();
+                })
+                .ok();
+            }
         }));
         self._company_task = Some(cx.spawn(async move |this, cx| {
             let got = api::fundamentals(&s).await;
@@ -1735,6 +1753,10 @@ impl Render for InstrumentView {
                             .filter(|v| v["available"] == true)
                             .map(|v| why_card(v, cx)),
                     )
+                    .children(self.story.as_ref().filter(|(s, _)| *s == i.symbol && self.is_share()).and_then(|(_, r)| r.as_ref().ok()).map(|v| {
+                        let brief = self.business_brief.as_ref().filter(|(s, _)| *s == i.symbol).map(|(_, t)| t.as_str());
+                        business_card(v, brief, cx)
+                    }))
                     .children(self.story.as_ref().filter(|(s, _)| *s == i.symbol && self.is_share()).and_then(|(_, r)| r.as_ref().ok()).map(|v| company_says(v, cx)))
                     .children(self.signals.as_ref().filter(|(s, _)| *s == i.symbol).and_then(|(_, r)| r.as_ref().ok()).map(|v| charts_vs_maths(v, cx)))
                     // The trade above answers "should I buy now?"; this is the slower question.
@@ -2136,6 +2158,92 @@ pub fn company_lines(v: &serde_json::Value) -> (String, String, Vec<CompanyRow>)
     (head, facts, red.into_iter().chain(reasons).collect())
 }
 
+/// What Gemini may use to describe the business: its own summary and its numbers' reasons.
+fn business_facts(v: &serde_json::Value) -> serde_json::Value {
+    let summary: String = v["profile"]["summary"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .take(1500)
+        .collect();
+    serde_json::json!({
+        "company": v["symbol"],
+        "industry": v["business"]["industry"],
+        "what_the_company_says_it_does": summary,
+        "its_numbers_against_its_industry": v["business"]["view"]["reasons"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r["text"].as_str())
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// "The business" (0.27): what it does (Gemini's words, else the summary's first two sentences),
+/// then its numbers against its industry, each a reason with its yardstick.
+pub fn business_lines(
+    v: &serde_json::Value,
+    brief: Option<&str>,
+) -> (String, Vec<(i64, String)>, String) {
+    let what = brief.map(str::to_string).unwrap_or_else(|| {
+        let s = v["profile"]["summary"].as_str().unwrap_or("");
+        let two: Vec<&str> = s.split_inclusive(". ").take(2).collect();
+        let t = two.concat().trim().to_string();
+        if t.is_empty() {
+            "Yahoo has no description of this company.".to_string()
+        } else {
+            t
+        }
+    });
+    let b = &v["business"];
+    let rows = b["view"]["reasons"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            (
+                r["direction"].as_i64().unwrap_or(0),
+                r["text"].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect();
+    let n = b["peers"]["n"].as_u64().unwrap_or(0);
+    let note = if n >= gm_domain::analysis::business::MIN_PEERS as u64 {
+        format!(
+            "Against {} other companies in {} on NSE, from Yahoo's latest figures. Reasons, not a tested edge: they can hold a share back, never make it Buy now on their own.",
+            n,
+            b["industry"].as_str().unwrap_or("its industry")
+        )
+    } else {
+        "Too few companies in its industry read yet to compare with, so these are its own numbers. From Yahoo's latest figures; reasons, not a tested edge.".to_string()
+    };
+    (what, rows, note)
+}
+
+fn business_card(v: &serde_json::Value, brief: Option<&str>, cx: &App) -> gpui_kit::Div {
+    let t = cx.theme();
+    let pal = crate::tokens::palette(cx);
+    let (what, rows, note) = business_lines(v, brief);
+    crate::ui::card(cx)
+        .mt_4()
+        .gap_1()
+        .child(div().font_weight(FontWeight::BOLD).child("The business"))
+        .child(div().text_sm().child(what))
+        .children(rows.into_iter().map(|(d, text)| {
+            let (mark, color) = match d {
+                1 => ("↑ ", pal.up),
+                -1 => ("↓ ", pal.down),
+                _ => ("· ", t.muted_foreground),
+            };
+            h_flex()
+                .gap_1()
+                .text_sm()
+                .child(div().text_color(color).child(mark))
+                .child(div().flex_1().min_w_0().child(text))
+        }))
+        .child(div().text_xs().text_color(t.muted_foreground).child(note))
+}
+
 /// One side of "Why": its mark, its words and its rung on the evidence ladder.
 pub fn why_rows(v: &serde_json::Value) -> Vec<(i64, String)> {
     v["sides"]
@@ -2165,7 +2273,7 @@ pub fn why_rows(v: &serde_json::Value) -> Vec<(i64, String)> {
         .collect()
 }
 
-/// "Why, from four sides" (0.26): what the maths, the news, the market and the company say.
+/// "Why, from five sides" (0.26; the business added in 0.27): the maths, the news, the market, the company and its business.
 fn why_card(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
     let t = cx.theme();
     let pal = crate::tokens::palette(cx);
@@ -2175,7 +2283,7 @@ fn why_card(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
         .child(
             div()
                 .font_weight(FontWeight::BOLD)
-                .child("Why, from four sides"),
+                .child("Why, from five sides"),
         )
         .children(
             v["verdict"]
@@ -2286,6 +2394,28 @@ fn company_says(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_business_says_what_it_does_and_how_it_compares() {
+        let v = serde_json::json!({
+            "symbol": "CUPID.NS",
+            "profile": {"summary": "Cupid Limited makes male and female condoms. It sells to governments and NGOs. It was founded in 1993."},
+            "business": {"industry": "Household & Personal Products", "peers": {"n": 9},
+                "view": {"reasons": [{"direction": 1, "text": "keeps more of its sales than its peers: EBITDA margin 33%, its industry's 14%"}]}},
+        });
+        let (what, rows, note) = super::business_lines(&v, None);
+        assert_eq!(
+            what,
+            "Cupid Limited makes male and female condoms. It sells to governments and NGOs."
+        );
+        assert_eq!(rows[0].0, 1);
+        assert!(
+            note.starts_with("Against 9 other companies in Household & Personal Products"),
+            "{note}"
+        );
+        let (what, _, _) = super::business_lines(&v, Some("Gemini's words."));
+        assert_eq!(what, "Gemini's words.");
+    }
 
     #[test]
     fn a_period_says_its_most_likely_and_typical_result() {

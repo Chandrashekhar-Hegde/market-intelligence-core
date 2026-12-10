@@ -681,6 +681,27 @@ pub struct CompanyProfile {
     pub insiders_held: Option<f64>,
     pub institutions_held: Option<f64>,
     pub insider_trades: Vec<InsiderTrade>,
+    /// The business's numbers (0.27): what it keeps, what it earns, what the market pays.
+    #[serde(default)]
+    pub business: Business,
+}
+
+/// Yahoo's latest business numbers (fractions; multiples as they are). Analyst figures are often
+/// missing for small companies.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Business {
+    pub industry_key: Option<String>,
+    pub employees: Option<f64>,
+    pub ebitda: Option<f64>,
+    pub ebitda_margin: Option<f64>,
+    pub gross_margin: Option<f64>,
+    pub operating_margin: Option<f64>,
+    pub roe: Option<f64>,
+    pub free_cash_flow: Option<f64>,
+    pub ev_to_ebitda: Option<f64>,
+    pub price_to_book: Option<f64>,
+    pub analyst_target: Option<f64>,
+    pub analysts: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -713,7 +734,23 @@ pub fn parse_company(symbol: &str, body: &str) -> Result<CompanyProfile, Provide
     let p = &r["assetProfile"];
     let f = &r["financialData"];
     let h = &r["majorHoldersBreakdown"];
+    let k = &r["defaultKeyStatistics"];
+    let business = Business {
+        industry_key: text(&p["industryKey"]),
+        employees: raw(&p["fullTimeEmployees"]),
+        ebitda: raw(&f["ebitda"]),
+        ebitda_margin: raw(&f["ebitdaMargins"]),
+        gross_margin: raw(&f["grossMargins"]),
+        operating_margin: raw(&f["operatingMargins"]),
+        roe: raw(&f["returnOnEquity"]),
+        free_cash_flow: raw(&f["freeCashflow"]),
+        ev_to_ebitda: raw(&k["enterpriseToEbitda"]),
+        price_to_book: raw(&k["priceToBook"]),
+        analyst_target: raw(&f["targetMeanPrice"]),
+        analysts: raw(&f["numberOfAnalystOpinions"]),
+    };
     Ok(CompanyProfile {
+        business,
         sector: text(&p["sector"]),
         industry: text(&p["industry"]),
         summary: text(&p["longBusinessSummary"]),
@@ -959,7 +996,7 @@ impl YahooClient {
             url.query_pairs_mut()
                 .append_pair(
                     "modules",
-                    "assetProfile,financialData,majorHoldersBreakdown,insiderTransactions",
+                    "assetProfile,financialData,majorHoldersBreakdown,insiderTransactions,defaultKeyStatistics",
                 )
                 .append_pair("crumb", &crumb);
             let resp = self
@@ -1121,6 +1158,17 @@ mod tests {
         assert_eq!(c.insider_trades[0].relation, "Promoter");
         assert_eq!(c.insider_trades[0].date.as_deref(), Some("2026-09-28"));
         assert!(c.officers[0].title.starts_with("MD"));
+        // The business (0.27): margins, returns, cash and what the market pays.
+        let b = &c.business;
+        assert_eq!(
+            b.industry_key.as_deref(),
+            Some("household-personal-products")
+        );
+        assert!((b.ebitda_margin.unwrap() - 0.333).abs() < 0.001);
+        assert!((b.roe.unwrap() - 0.359).abs() < 0.001);
+        assert!((b.ev_to_ebitda.unwrap() - 330.2).abs() < 0.1);
+        assert!(b.free_cash_flow.unwrap() < 0.0);
+        assert_eq!(b.analyst_target, None, "small caps have no analysts");
         assert!(
             parse_company(
                 "X.NS",

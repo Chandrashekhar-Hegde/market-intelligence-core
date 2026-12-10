@@ -160,6 +160,8 @@ struct AppState {
     day_trades: day_trade::Shared,
     /// Every NSE announcement kept as it arrives (`company`, 0.26).
     company_events: company::Shared,
+    /// Every company's business numbers read so far, for industry medians (`company`, 0.27).
+    business_book: company::Book,
     /// "Buy today" from the whole NSE with its four-sided reasons (`suggest`, 0.26).
     suggest: suggest::Shared,
     access_token: Option<Arc<str>>,
@@ -423,6 +425,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         data_dir: config.data_dir.clone(),
         day_trades: Arc::default(),
         company_events: Arc::default(),
+        business_book: Arc::default(),
         suggest: Arc::default(),
         registry: Arc::new(RuleRegistry::builtin()),
         store,
@@ -480,6 +483,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
     boards::load_snapshot(&state);
     funds::load_snapshot(&state);
     company::load(&state);
+    company::load_book(&state);
     // The model's readings from before the restart, so the desk doesn't wait ~30 minutes for
     // them again (0.22).
     if let (Some(llm), Some(rec)) = (state.llm.clone(), state.recorder.clone()) {
@@ -508,6 +512,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         funds::spawn(state.clone());
         day_trade::spawn(state.clone());
         company::spawn(state.clone());
+        company::spawn_sweep(state.clone());
         suggest::spawn(state.clone());
     }
     if let Some(rec) = state.recorder.clone() {
@@ -3426,7 +3431,9 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
         match brief.as_ref().map(|(_, b)| b) {
             Some(b) if b["writer"] == "template" => format!(
                 "Rebuilt every 2 minutes; lead in the app's own words ({}).",
-                b["note"].as_str().unwrap_or("no model configured")
+                b["note"]
+                    .as_str()
+                    .unwrap_or("the model hasn't worded one since it last failed")
             ),
             Some(b) => format!(
                 "Rebuilt every 2 minutes; lead worded by {}.",
