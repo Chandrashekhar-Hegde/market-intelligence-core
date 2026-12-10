@@ -501,6 +501,31 @@ with numbers.
 
 ---
 
+## 19. "Forex and metals need their own logic"
+
+1. **Original idea.** The owner's, 8 Dec 2026: the analysis must work for every market, and
+   forex and metals can't be treated like shares.
+2. **What we did.** We tested the one rule known to work across such markets, the trend
+   (time-series momentum), in two forms fixed in advance. The data was Yahoo's last 10 years of
+   daily bars for 10 currency pairs, 5 metals, 3 energy futures and 2 coins
+   (`bin/trend_study`).
+3. **The maths.**
+   - Each month end, next month's move when the last 12 months rose against when they fell; and
+     the same for the price above or below its 200-day average.
+   - Pooled across each class and averaged by month.
+   - The bar: t ≥ 2.73 (Bonferroni over 8 tests) and the same sign in both halves (to 2020, from
+     2021).
+4. **Who.** Moskowitz, Ooi & Pedersen (2012), "Time series momentum", is named here only, until
+   its DOI is checked.
+5. **References.** None added to REFERENCES.md yet.
+6. **Result on Yahoo's last 10 years.**
+   - No class and no rule passed: every |t| is under 1.
+   - So the app gives currencies, metals, energy and coins no Buy or Sell. It shows the trend,
+     its record, the drivers and the Indian way to hold them.
+   - Yahoo's longer "max" history is not daily before about 2014, so the decade is the test.
+
+---
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.

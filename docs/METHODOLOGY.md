@@ -571,6 +571,33 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   "at the close".
 - Each alert quotes the record: the worst 5% of such trades with the stop against holding.
 
+## Every market, by what it is (0.27, `why.rs`, `bin/trend_study`)
+- **NSE and BSE shares:** five sides from NSE's files. A BSE listing is read as its NSE twin.
+- **Shares on other markets:**
+  - the lean's votes from Yahoo's 10 years of bars, marked "not tested on this market";
+  - its home index's trend;
+  - the company and its business, with its own numbers only (no peers read there).
+- **Currencies, metals, energy and coins:** no company, earnings or (for currencies) volume, so
+  their own logic:
+  - **Trend:** tested in `bin/trend_study` on Yahoo's last 10 years of daily bars: 10 currency
+    pairs, 5 metals, 3 energy futures and 2 coins. Two rules, the year's move and the 200-day
+    average, were scored by next month's move when up against when down, pooled by month.
+  - **The study's result:** no class passed.
+
+    | Class | Gap (12 months) | t |
+    |---|---|---|
+    | Currencies | +0.00% | 0.0 |
+    | Metals | −0.38% | −0.5 |
+    | Energy | −2.00% | −0.7 |
+    | Crypto | +0.41% | 0.1 |
+
+    The 200-day rule did no better.
+  - **Drivers:** what usually moves it (rates, crude, the dollar), with today's dollar index.
+  - **How to hold it:** the Indian route from `asset.rs`.
+  - **The verdict:** "no tested edge either way; hold it only for a purpose".
+- **Sell now** quotes NSE's record on NSE and BSE shares only. Elsewhere it says the rule was
+  tested on NSE, not on that market.
+
 ## The business against its industry (0.27, `analysis/business.rs`, `company.rs`)
 - **Numbers (Yahoo's latest):**
   - EBITDA margin (how much of its sales it keeps);

@@ -281,6 +281,13 @@ returns `penny`:
 - `rule`;
 - `study`: bands, safer rule, baskets of 20, by cycle and the score test, from `bin/multibagger`.
 
+`GET /api/v1/why` (0.27) answers every symbol.
+- **New fields:** `title` and `verdict`.
+- **NSE and BSE shares:** five sides.
+- **Other markets' shares:** Maths (rung `untested-here`), Market, Company and Business.
+- **Currencies, metals, energy and coins:** Trend (rung `tested-none`, with `bin/trend_study`'s
+  record), Drivers and How to hold it.
+
 `GET /api/v1/company` (0.27) adds `business`:
 - `numbers`: EBITDA margin, sales growth, return on equity, EV/EBITDA, profit margin, free cash
   flow;
