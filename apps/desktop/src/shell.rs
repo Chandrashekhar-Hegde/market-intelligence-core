@@ -38,6 +38,7 @@ pub enum Screen {
     Holdings,
     Compare,
     News,
+    Experimental,
     Guide,
     Settings,
     /// The right dock's short list of live headlines; not in the sidebar (its button is in the
@@ -46,7 +47,7 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 12] = [
+    pub const ALL: [Screen; 13] = [
         Screen::Today,
         Screen::Markets,
         Screen::Instrument,
@@ -56,6 +57,7 @@ impl Screen {
         Screen::Holdings,
         Screen::Compare,
         Screen::News,
+        Screen::Experimental,
         Screen::Guide,
         Screen::Settings,
         Screen::Headlines,
@@ -73,6 +75,7 @@ impl Screen {
             Screen::Holdings => "holdings",
             Screen::Compare => "compare",
             Screen::News => "news",
+            Screen::Experimental => "experimental",
             Screen::Guide => "guide",
             Screen::Settings => "settings",
             Screen::Headlines => "headlines",
@@ -90,6 +93,7 @@ impl Screen {
             Screen::Holdings => "Holdings",
             Screen::Compare => "Compare",
             Screen::News => "News",
+            Screen::Experimental => "Experimental",
             Screen::Guide => "How it works",
             Screen::Settings => "Settings",
             Screen::Headlines => "Live headlines",
@@ -110,6 +114,7 @@ impl Screen {
             Screen::Compare => IconName::Network.into(),
             Screen::News | Screen::Headlines => IconName::Inbox.into(),
             Screen::Guide => IconName::BookOpen.into(),
+            Screen::Experimental => IconName::Info.into(),
             Screen::Settings => IconName::Settings.into(),
         }
     }
@@ -256,6 +261,7 @@ impl Shell {
         }
         let compare = cx.new(|cx| crate::compare::CompareView::new(window, cx));
         let guide = cx.new(|_| crate::guide::GuideView);
+        let experimental = cx.new(crate::experimental::ExperimentalView::new);
         let shell = cx.weak_entity();
         let prefs = cx.new(|cx| SettingsView::new(shell, cx));
         // Every screen opens an instrument the same way: through here, so the sidebar, the address
@@ -291,7 +297,7 @@ impl Shell {
         .detach();
 
         let holdings = cx.new(|cx| crate::holdings::HoldingsView::new(window, cx));
-        let views: [AnyView; 12] = [
+        let views: [AnyView; 13] = [
             today.into(),
             markets.into(),
             instrument.clone().into(),
@@ -301,6 +307,7 @@ impl Shell {
             holdings.into(),
             compare.into(),
             news.into(),
+            experimental.into(),
             guide.into(),
             prefs.into(),
             headlines.into(),

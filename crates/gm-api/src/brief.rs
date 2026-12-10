@@ -142,6 +142,11 @@ pub fn facts(
     // (urgent), or 10% under the month's high. Both lagged the average NSE share afterwards.
     let mut sell_now: Vec<(bool, Value)> = ok
         .iter()
+        // Only where it was tested (principle 1, frozen 10 Dec 2026): NSE and BSE shares, not funds.
+        .filter(|i| {
+            let s = i["symbol"].as_str().unwrap_or("");
+            (s.ends_with(".NS") || s.ends_with(".BO")) && i["instrument_type"] != "ETF"
+        })
         .filter_map(|i| {
             let price = i["last_price"].as_f64()?;
             let spark: Vec<f64> = i["spark"].as_array()?.iter().filter_map(Value::as_f64).collect();
@@ -155,12 +160,12 @@ pub fn facts(
             )?;
             let line = match why {
                 gm_domain::analysis::lean::SellNow::Urgent { change, usual } => format!(
-                    "urgent: down {:.1}% today, {:.1} times a usual day, and under its 200-day average. Shares that did this lagged the average NSE share by 2.1% over the next month",
+                    "urgent: down {:.1}% today, {:.1} times a usual day, and under its 200-day average. Shares that did this lagged the average NSE share by 2.2% over the next month",
                     -change * 100.0,
                     -change / usual,
                 ),
                 gm_domain::analysis::lean::SellNow::BelowHigh { high, .. } => format!(
-                    "10% or more under its highest close this month ({}). Shares like this lagged the average NSE share by 0.6% over the next month",
+                    "10% or more under its highest close this month ({}). Shares like this lagged the average NSE share by 0.7% over the next month",
                     money(high, i["currency"].as_str())
                 ),
             };
@@ -349,7 +354,7 @@ pub fn facts(
 
     serde_json::json!({
         // The sell rules and their NSE record (bin/lean_study), so every number traces.
-        "sell_rules": "Sell now: down 2 or more usual days in a session under the 200-day average (shares like this lagged the average NSE share by 2.1% over the next month), or 10% or more under this month's high (lagged by 0.6%).",
+        "sell_rules": "Sell now: down 2 or more usual days in a session under the 200-day average (shares like this lagged the average NSE share by 2.2% over the next month), or 10% or more under this month's high (lagged by 0.7%).",
         "sell_now": sell_now,
         "sell": sell,
         "buy": buy,
@@ -705,7 +710,7 @@ mod tests {
     #[test]
     fn a_hard_fall_under_the_average_is_urgent_sell_now_first() {
         // G: down 4% today on a 1%-a-day share (16% a year), under its 200-day average.
-        let mut under = with_lean(item("G", "hold", -4.0, 1.0), "wait");
+        let mut under = with_lean(item("G.NS", "hold", -4.0, 1.0), "wait");
         under["last_price"] = serde_json::json!(2400.0);
         under["lean"]["flip_level"] = serde_json::json!(2500.0);
         under["spark"] = serde_json::json!([2500.0, 2490.0, 2500.0]);
@@ -715,7 +720,14 @@ mod tests {
         above["last_price"] = serde_json::json!(2500.0);
         above["lean"]["flip_level"] = serde_json::json!(2300.0);
         above["spark"] = serde_json::json!([2480.0, 2510.0]);
-        let f = facts(&[under, above], &serde_json::json!({}), &Default::default());
+        // The same fall on a US share: the rules were tested on NSE shares only, so not listed.
+        let mut us = under.clone();
+        us["symbol"] = serde_json::json!("SPY");
+        let f = facts(
+            &[under, above, us],
+            &serde_json::json!({}),
+            &Default::default(),
+        );
         assert_eq!(f["sell_now"].as_array().unwrap().len(), 1, "{f}");
         assert!(
             s(&f["sell_now"][0], "line").starts_with(
@@ -723,7 +735,7 @@ mod tests {
             ),
             "{f}"
         );
-        assert!(f["watch"].to_string().find("\"G\"").is_none(), "{f}");
+        assert!(f["watch"].to_string().find("\"G.NS\"").is_none(), "{f}");
         let t = template(&f);
         assert_eq!(t[0].title, "Sell now (if you own it)");
         assert!(template_lead(&f).starts_with("1 to sell now if you own them"));

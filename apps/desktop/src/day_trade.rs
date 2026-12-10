@@ -149,7 +149,7 @@ pub fn how(d: &api::DayTrade) -> Vec<String> {
             f("t"),
         ));
     }
-    out.push("Why this one: of 13 day-trade rules tested on NSE's files since 2015, it is the only one that kept a profit at a price you could actually get, and only when much of the market opened lower too: on 24 such days over 2 years it made +0.85% a trade at the first trade with the stop. A share that gaps down on its own kept falling, so it is shown but not picked. Shorting shares that opened higher lost money, so no short is offered.".into());
+    out.push("Why this one: of 13 day-trade rules tested on NSE's files since 2015, it is the only one that kept a profit at a price you could actually get, and only when much of the market opened lower too: on 24 such days over 2 years it made +0.84% a trade at the first trade with the stop. A share that gaps down on its own kept falling, so it is shown but not picked. Shorting shares that opened higher lost money, so no short is offered.".into());
     out.push(if d.record.picks == 0 {
         "Its record here starts with the first session it runs: every pick is kept and scored after the close.".into()
     } else {
@@ -190,7 +190,7 @@ impl Render for DayTradeView {
                     .border_color(muted)
                     .text_xs()
                     .text_color(muted)
-                    .child("A lean, not a proven edge"),
+                    .child("Experimental: not a proven edge"),
             );
         let d = match &self.answer {
             None => {
