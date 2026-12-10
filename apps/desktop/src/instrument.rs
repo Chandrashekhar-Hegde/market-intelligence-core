@@ -1515,9 +1515,17 @@ pub fn pnl_headline(p: &Pnl, row: &RangeRow) -> String {
 /// The live line's first words: live only when the last trade is under a minute old. BSE comes
 /// about 15 minutes late and CME futures about 10, and a share nobody is trading has no fresh
 /// price either; both are said as they are.
-pub fn live_words(open: bool, behind_secs: Option<i64>) -> String {
+pub fn live_words(open: bool, behind_secs: Option<i64>, session: Option<&str>) -> String {
+    // A US share trades 23 hours on weekdays (0.28): say which session.
+    let session = match session {
+        Some("overnight") => " (overnight session: limit orders only)",
+        Some("pre-market") => " (pre-market)",
+        Some("after-hours") => " (after-hours)",
+        _ => "",
+    };
     match (open, behind_secs) {
         (false, _) => "Market closed".into(),
+        (true, _) if !session.is_empty() => format!("Market open{session}"),
         (true, Some(s)) if s > 60 => format!(
             "Market open, but this price is {} min old (a delayed feed, or no trades since)",
             (s + 30) / 60
@@ -1707,7 +1715,7 @@ impl Render for InstrumentView {
                 let when = live.map(|q| {
                     format!(
                         "{} · last trade {}{}",
-                        live_words(q.market_open, q.behind_secs),
+                        live_words(q.market_open, q.behind_secs, q.session.as_deref()),
                         q.last_trade_at.as_deref().map(fmt::ist).unwrap_or_default(),
                         q.close_range.map_or(String::new(), |[lo, hi]| format!(
                             " · today's close: 90% chance between {} and {}",
@@ -2529,16 +2537,20 @@ mod tests {
     fn a_price_minutes_old_is_never_called_live() {
         use super::live_words;
         assert_eq!(
-            live_words(true, Some(2)),
+            live_words(true, Some(2), None),
             "Market open, live (checked every 2 s)"
         );
         assert_eq!(
-            live_words(true, None),
+            live_words(true, None, None),
             "Market open, live (checked every 2 s)"
         );
         // BSE: 15 minutes behind.
-        assert!(live_words(true, Some(15 * 60 + 4)).contains("this price is 15 min old"));
-        assert_eq!(live_words(false, Some(900)), "Market closed");
+        assert!(live_words(true, Some(15 * 60 + 4), None).contains("this price is 15 min old"));
+        assert_eq!(live_words(false, Some(900), None), "Market closed");
+        assert_eq!(
+            live_words(true, Some(30), Some("overnight")),
+            "Market open (overnight session: limit orders only)"
+        );
     }
 
     #[test]
@@ -2654,6 +2666,7 @@ mod tests {
             change_pct: None,
             last_trade_at: None,
             market_open: open,
+            session: None,
             close_range: None,
             behind_secs: None,
         };

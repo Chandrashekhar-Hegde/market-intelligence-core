@@ -1000,6 +1000,9 @@ pub struct Quote {
     pub last_trade_at: Option<String>,
     #[serde(default)]
     pub market_open: bool,
+    /// A US share's session (0.28): "pre-market", "regular", "after-hours", "overnight", "closed".
+    #[serde(default)]
+    pub session: Option<String>,
     /// While the session runs: where today's close is likely to land (9 in 10).
     #[serde(skip)]
     pub close_range: Option<[f64; 2]>,

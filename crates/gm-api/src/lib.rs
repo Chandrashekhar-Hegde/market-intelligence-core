@@ -948,6 +948,7 @@ fn nse_chart(state: &AppState, symbol: &str, range: &str) -> Option<ChartData> {
             change_pct: None,
             day_volume: None,
             market_open: false,
+            session: None,
             tradingview_symbol: None,
         },
         bars,
@@ -2080,7 +2081,11 @@ async fn close_range(
     meta: &gm_integrations::yahoo::InstrumentMeta,
 ) -> Option<[f64; 2]> {
     use gm_domain::analysis::close_range::{close_range_today, open_to_close_vol};
-    let price = meta.last_price.filter(|_| meta.market_open)?;
+    // Only in the regular session: the range is fitted to it (a US share's other three
+    // sessions, 0.28, are open but not calibrated).
+    let price = meta
+        .last_price
+        .filter(|_| meta.market_open && meta.session.as_deref().is_none_or(|s| s == "regular"))?;
     let day = state.yahoo.intraday(&meta.symbol, "1d").await.ok()?;
     let (start, end) = (day.session_start?, day.session_end?);
     let now = chrono::Utc::now().timestamp();

@@ -39,6 +39,10 @@ pub struct InstrumentMeta {
     /// Regular session in progress at fetch time. Yahoo keeps the previous session's window on
     /// exchange holidays, so this is also false on holidays without a calendar of our own.
     pub market_open: bool,
+    /// For US shares and ETFs (23/5 since 6 Dec 2026): "pre-market", "regular", "after-hours",
+    /// "overnight" or "closed". None elsewhere: there `market_open` is the regular session.
+    #[serde(default)]
+    pub session: Option<String>,
     /// TradingView's name for this listing, when known (for the embedded live chart).
     pub tradingview_symbol: Option<String>,
 }
@@ -183,7 +187,7 @@ struct TradingPeriods {
 }
 
 #[derive(Deserialize)]
-struct TradingPeriod {
+pub struct TradingPeriod {
     start: i64,
     end: i64,
 }
@@ -282,6 +286,16 @@ fn chart_result(body: &str) -> Result<ChartResult, ProviderError> {
 }
 
 fn instrument_meta(meta: &WireMeta, market_open: bool) -> InstrumentMeta {
+    let session = us_listing(meta).then(|| {
+        us_session(
+            Utc::now().timestamp(),
+            meta.gmtoffset,
+            regular_session(meta),
+        )
+        .to_string()
+    });
+    // A US share trades in all four sessions, not only the regular one.
+    let market_open = session.as_deref().map_or(market_open, |s| s != "closed");
     InstrumentMeta {
         symbol: meta.symbol.clone(),
         name: meta.long_name.clone().or_else(|| meta.short_name.clone()),
@@ -297,7 +311,44 @@ fn instrument_meta(meta: &WireMeta, market_open: bool) -> InstrumentMeta {
         change_pct: meta.regular_market_change_percent,
         day_volume: meta.regular_market_volume,
         market_open,
+        session,
         tradingview_symbol: crate::markets::tradingview_symbol(&meta.symbol),
+    }
+}
+
+/// A share or ETF listed in New York (Nasdaq, NYSE and the rest): these trade 23/5.
+fn us_listing(meta: &WireMeta) -> bool {
+    meta.exchange_timezone_name.as_deref() == Some("America/New_York")
+        && matches!(meta.instrument_type.as_deref(), Some("EQUITY" | "ETF"))
+}
+
+/// The US session at `now_ts` (0.28). Since 6 Dec 2026 Nasdaq and NYSE Arca trade US shares 23
+/// hours a day, Sunday 21:00 to Friday 20:00 New York time: overnight 21:00–04:00 (limit orders
+/// only), pre-market 04:00–09:30, regular 09:30–16:00, after-hours 16:00–20:00, a pause
+/// 20:00–21:00. `gmtoffset` is New York's offset from UTC now (Yahoo's, so daylight saving
+/// follows it). A weekday whose regular period Yahoo dates to an earlier day is a holiday.
+pub fn us_session(now_ts: i64, gmtoffset: i64, regular: Option<&TradingPeriod>) -> &'static str {
+    use chrono::{Datelike, Weekday};
+    let local = now_ts + gmtoffset;
+    let Some(t) = DateTime::from_timestamp(local, 0) else {
+        return "closed";
+    };
+    let minutes = (local.rem_euclid(86_400) / 60) as u32;
+    let day = t.weekday();
+    let holiday = regular.is_some_and(|r| {
+        DateTime::from_timestamp(r.start + gmtoffset, 0)
+            .is_some_and(|d| d.date_naive() < t.date_naive())
+    }) && (4 * 60..20 * 60).contains(&minutes);
+    match (day, minutes) {
+        (Weekday::Sat, _) => "closed",
+        (Weekday::Sun, m) if m < 21 * 60 => "closed",
+        (Weekday::Fri, m) if m >= 20 * 60 => "closed",
+        _ if holiday => "closed",
+        (_, m) if !(4 * 60..21 * 60).contains(&m) => "overnight",
+        (_, m) if m < 9 * 60 + 30 => "pre-market",
+        (_, m) if m < 16 * 60 => "regular",
+        (_, m) if m < 20 * 60 => "after-hours",
+        _ => "closed",
     }
 }
 
@@ -1142,6 +1193,36 @@ impl YahooClient {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn us_shares_trade_23_hours_on_weekdays() {
+        // New York in winter: UTC−5. Thursday 10 Dec 2026, 00:00 New York = 05:00 UTC.
+        let off = -5 * 3600;
+        let thu = 1_796_878_800; // 2026-12-10 00:00 New York (05:00 UTC)
+        let at = |day: i64, h: i64, m: i64| thu + day * 86_400 + h * 3600 + m * 60;
+        let today = TradingPeriod {
+            start: at(0, 9, 30),
+            end: at(0, 16, 0),
+        };
+        let s = |t: i64| us_session(t, off, Some(&today));
+        assert_eq!(s(at(0, 3, 0)), "overnight");
+        assert_eq!(s(at(0, 8, 0)), "pre-market");
+        assert_eq!(s(at(0, 10, 0)), "regular");
+        assert_eq!(s(at(0, 17, 0)), "after-hours");
+        assert_eq!(s(at(0, 20, 30)), "closed", "the pause");
+        assert_eq!(s(at(0, 22, 0)), "overnight");
+        // Friday after 20:00, Saturday and Sunday before 21:00: closed; Sunday 21:00 opens.
+        let fri = TradingPeriod {
+            start: at(1, 9, 30),
+            end: at(1, 16, 0),
+        };
+        assert_eq!(us_session(at(1, 20, 30), off, Some(&fri)), "closed");
+        assert_eq!(us_session(at(2, 12, 0), off, Some(&fri)), "closed");
+        assert_eq!(us_session(at(3, 20, 0), off, Some(&fri)), "closed");
+        assert_eq!(us_session(at(3, 21, 30), off, Some(&fri)), "overnight");
+        // A weekday holiday: Yahoo still shows the last session's period.
+        assert_eq!(us_session(at(4, 11, 0), off, Some(&fri)), "closed");
+    }
 
     #[test]
     fn a_company_profile_reads_what_it_does_its_debt_growth_and_insiders() {

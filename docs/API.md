@@ -270,6 +270,11 @@ returns `penny`:
 
 `/api/v1/why` gains a fifth side, `Business`.
 
+`quote.session` (0.28) is set for US shares and ETFs, which trade 23/5 since 6 Dec 2026: one of
+`pre-market` (04:00–09:30 ET), `regular` (09:30–16:00), `after-hours` (16:00–20:00), `overnight`
+(21:00–04:00, limit orders only) or `closed`. `market_open` is true in any of the four sessions. The
+close range is shown in the regular session only.
+
 `GET /api/v1/analyze` (0.28) adds two fields:
 - `price_check`: `{verified, compared, mismatches, note}`. For NSE and BSE listings, Yahoo's last 20
   closes are set against NSE's own daily file; "Prices unverified: …" when they differ by more
