@@ -55,7 +55,11 @@ pub async fn read(
     symbol: &str,
     overlay: &std::collections::HashMap<String, crate::news_move::NewsLean>,
 ) -> Option<Why> {
-    let bare = symbol.trim_end_matches(".NS").to_string();
+    // A BSE listing is the same company as its NSE one: NSE's files answer for both.
+    let bare = symbol
+        .trim_end_matches(".NS")
+        .trim_end_matches(".BO")
+        .to_string();
     let (name, price, momentum, lean, exit, market_side) = {
         let guard = state.exchange.read().expect("exchange lock");
         let (store, screened) = &*guard;
@@ -169,18 +173,219 @@ pub struct Q {
     symbol: String,
 }
 
-/// `GET /api/v1/why?symbol=`: the four sides, or `available: false` outside NSE's files.
+/// The trend study (`bin/trend_study`, 0.27): did the last year's move, or the 200-day average,
+/// tell the next month for currencies, metals, energy and crypto?
+const TREND_STUDY: &str = include_str!("trend_study.json");
+
+/// The trend over a year and against the 200-day average, in words.
+fn trend_words(closes: &[f64]) -> (i8, String) {
+    let n = closes.len();
+    if n < 253 {
+        return (0, "Less than a year of prices.".into());
+    }
+    let year = closes[n - 1] / closes[n - 253] - 1.0;
+    let avg = closes[n - 200..].iter().sum::<f64>() / 200.0;
+    let gap = closes[n - 1] / avg - 1.0;
+    (
+        if year > 0.0 && gap > 0.0 {
+            1
+        } else if year < 0.0 && gap < 0.0 {
+            -1
+        } else {
+            0
+        },
+        format!(
+            "{} {:.1}% over the year; {:.1}% {} its 200-day average.",
+            if year >= 0.0 { "Up" } else { "Down" },
+            year.abs() * 100.0,
+            gap.abs() * 100.0,
+            if gap >= 0.0 { "above" } else { "below" }
+        ),
+    )
+}
+
+/// Why for anything NSE's files don't hold (0.27): another market's share, a currency, a metal,
+/// energy or a coin, each by its own logic.
+async fn other(state: &AppState, symbol: &str) -> Option<serde_json::Value> {
+    use gm_domain::asset::AssetClass as C;
+    let chart = state.yahoo.chart(symbol, "10y").await.ok()?;
+    let meta = &chart.meta;
+    let closes: Vec<f64> = chart
+        .bars
+        .iter()
+        .map(|b| b.adjusted_close())
+        .filter(|c| *c > 0.0)
+        .collect();
+    let class = gm_domain::asset::classify(
+        symbol,
+        meta.instrument_type.as_deref(),
+        meta.name.as_deref(),
+    );
+    let name = meta.name.clone().unwrap_or_else(|| symbol.to_string());
+    let (trend_dir, trend) = trend_words(&closes);
+    let lean = gm_domain::analysis::lean::lean(&closes, None, None).map(|l| l.action);
+    match class {
+        C::Currency | C::Metal | C::Energy | C::Crypto | C::Future => {
+            let label = match class {
+                C::Currency => "Currencies",
+                C::Metal => "Metals",
+                C::Energy => "Energy",
+                _ => "Crypto",
+            };
+            let study: serde_json::Value = serde_json::from_str(TREND_STUDY).unwrap_or_default();
+            let row = study["rows"].as_array().and_then(|r| {
+                r.iter()
+                    .find(|x| x["class"] == label && x["rule"] == "12 months")
+            });
+            let record = row.map_or("Not tested.".to_string(), |r| {
+                format!(
+                    "On Yahoo's last 10 years of {}, the year's direction told nothing about the next month (gap {:+.2}%, t {:.1}){}.",
+                    label.to_lowercase(),
+                    // Round first, so a tiny negative reads "0.00", not "−0.00".
+                    ((r["gap"].as_f64().unwrap_or(0.0) * 1e4).round() / 1e2) + 0.0,
+                    ((r["t"].as_f64().unwrap_or(0.0) * 10.0).round() / 10.0) + 0.0,
+                    if r["passes"] == true { "" } else { ": no tested rule" }
+                )
+            });
+            // What usually moves it, with today's reading.
+            let dollar = state.yahoo.chart("DX-Y.NYB", "1y").await.ok().map(|c| {
+                let d: Vec<f64> = c.bars.iter().map(|b| b.adjusted_close()).collect();
+                let n = d.len();
+                let three = if n > 63 {
+                    d[n - 1] / d[n - 64] - 1.0
+                } else {
+                    0.0
+                };
+                format!(
+                    "The US dollar index is {} {:.1}% over 3 months.",
+                    if three >= 0.0 { "up" } else { "down" },
+                    three.abs() * 100.0
+                )
+            });
+            let drivers = match class {
+                C::Currency => {
+                    "A pair moves with the two countries' interest rates and trade; the rupee also with crude oil and foreign money flowing into Indian shares."
+                }
+                C::Metal => {
+                    "Metals priced in dollars tend to move against the dollar; gold also with real interest rates and fear, copper with factories' demand."
+                }
+                C::Energy => {
+                    "Oil and gas move with supply decisions (OPEC+), stocks held and the economy's demand."
+                }
+                _ => {
+                    "Coins move with risk appetite and flows into them; there are no earnings to anchor a price."
+                }
+            };
+            Some(serde_json::json!({
+                "available": true, "symbol": symbol, "name": name, "action": serde_json::Value::Null,
+                "title": format!("Why, for {}", match class { C::Currency => "a currency", C::Metal => "a metal", C::Energy => "energy", _ => "a coin" }),
+                "red_flag": false,
+                "verdict": "So: no tested edge for the next month either way: don't trade it on its trend. For holding it for years, see the 3-year answer below.",
+                "sides": [
+                    {"side": "Trend", "direction": trend_dir, "rung": "tested-none", "text": format!("{trend} {record}")},
+                    {"side": "Drivers", "direction": 0, "rung": "context",
+                     "text": format!("{drivers} {}", dollar.unwrap_or_default()).trim().to_string()},
+                    {"side": "How to hold it", "direction": 0, "rung": "context",
+                     "text": gm_domain::asset::route(symbol, class).unwrap_or_else(|| "No Indian route recorded for it.".to_string())},
+                ],
+                "how": "Currencies, metals, energy and coins have no company, earnings or (for currencies) volume, so the share rules don't apply; their own rule, the trend, was tested and found nothing.",
+            }))
+        }
+        _ => {
+            // A share elsewhere (or an index or fund): the lean's votes, with no tested record here.
+            let maths = match lean {
+                Some(Action::BuyNow) => (1, "Leans Buy now: rising and calm."),
+                Some(Action::Avoid) => (-1, "Leans Avoid: falling or swinging hard."),
+                Some(Action::Wait) => (0, "Leans Wait: no clear trend."),
+                None => (0, "Too little history for a lean."),
+            };
+            let benchmark = gm_integrations::markets::default_benchmark(
+                symbol,
+                meta.instrument_type.as_deref(),
+                meta.currency.as_deref(),
+            );
+            let market = match benchmark {
+                Some((index, index_name)) => match state.yahoo.chart(index, "2y").await {
+                    Ok(c) => {
+                        let d: Vec<f64> = c.bars.iter().map(|b| b.adjusted_close()).collect();
+                        let (dir, words) = trend_words(&d);
+                        (dir, format!("{index_name}: {words}"))
+                    }
+                    Err(_) => (0, format!("{index_name}: not read just now.")),
+                },
+                None => (0, "No home index recorded.".to_string()),
+            };
+            let (company, business) = if class == C::Share {
+                let (profile, _, _, view) = crate::company::read(state, symbol).await;
+                let top = view
+                    .red_flags
+                    .first()
+                    .or_else(|| view.reasons.iter().find(|r| r.direction > 0))
+                    .or_else(|| view.reasons.first());
+                let biz = profile
+                    .as_deref()
+                    .map(|p| crate::company::business_of(state, symbol, p).2);
+                let biz_top = biz.as_ref().and_then(|b| {
+                    b.reasons
+                        .iter()
+                        .find(|r| r.direction != 0)
+                        .or_else(|| b.reasons.first())
+                });
+                (
+                    Some((
+                        view.direction,
+                        top.map_or("Nothing notable in its numbers.".to_string(), |r| {
+                            r.text.clone()
+                        }),
+                    )),
+                    Some((
+                        biz.as_ref().map_or(0, |b| b.direction),
+                        biz_top.map_or("Its numbers aren't out yet.".to_string(), |r| {
+                            r.text.clone()
+                        }),
+                    )),
+                )
+            } else {
+                (None, None)
+            };
+            let mut sides = vec![
+                serde_json::json!({"side": "Maths", "direction": maths.0, "rung": "untested-here",
+                    "text": format!("{} {trend} The lean was tested on NSE shares only, not on this market.", maths.1)}),
+                serde_json::json!({"side": "Market", "direction": market.0, "rung": "context", "text": market.1}),
+            ];
+            if let Some((d, t)) = company {
+                sides.push(serde_json::json!({"side": "Company", "direction": d, "rung": "untested", "text": t}));
+            }
+            if let Some((d, t)) = business {
+                sides.push(serde_json::json!({"side": "Business", "direction": d, "rung": "untested", "text": format!("{t} (its own numbers: no peers read on this market)")}));
+            }
+            Some(serde_json::json!({
+                "available": true, "symbol": symbol, "name": name, "action": lean,
+                "title": "Why, from its sides", "red_flag": false,
+                "verdict": "So: no tested rule on this market. The lean is a pattern from NSE; here it is untested.",
+                "sides": sides,
+                "how": "The lean and its records come from NSE's files; on this market nothing has been tested, so every side here is a reason, not an edge.",
+            }))
+        }
+    }
+}
+
+/// `GET /api/v1/why?symbol=`: NSE shares from NSE's files; anything else by its own logic.
 pub async fn route(State(state): State<AppState>, Query(q): Query<Q>) -> Json<serde_json::Value> {
     let overlay = crate::news_move::nse_overlay(&state).await;
     Json(match read(&state, &q.symbol, &overlay).await {
         Some(w) => serde_json::json!({
+            "title": "Why, from five sides",
             "available": true, "symbol": w.symbol, "name": w.name, "action": w.action,
             "red_flag": w.red_flag,
             "verdict": verdict(w.action, w.red_flag, w.sides[1]["direction"] == -1),
             "sides": w.sides,
             "how": "Only the maths side is tested on NSE; the news, the company and its business are reasons that can hold a share back, never make it Buy now on their own.",
         }),
-        None => serde_json::json!({"available": false, "symbol": q.symbol}),
+        None => match other(&state, &q.symbol).await {
+            Some(v) => v,
+            None => serde_json::json!({"available": false, "symbol": q.symbol}),
+        },
     })
 }
 

@@ -375,6 +375,18 @@ impl InstrumentView {
     fn ask_setup(&mut self, cx: &mut Context<Self>) {
         let Load::Ready(i) = &self.state else { return };
         let symbol = i.symbol.clone();
+        // Why, from its sides: for every instrument, each by its own logic (0.27).
+        if !self.why.as_ref().is_some_and(|(s, _)| *s == symbol) {
+            let s4 = symbol.clone();
+            self._why_task = Some(cx.spawn(async move |this, cx| {
+                let got = api::why(&s4).await;
+                this.update(cx, |v, cx| {
+                    v.why = Some((s4, got));
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
         if !self.is_share() {
             self.setup = None;
             return;
@@ -384,15 +396,6 @@ impl InstrumentView {
         }
         let s = symbol.clone();
         let s2 = s.clone();
-        let s4 = s.clone();
-        self._why_task = Some(cx.spawn(async move |this, cx| {
-            let got = api::why(&s4).await;
-            this.update(cx, |v, cx| {
-                v.why = Some((s4, got));
-                cx.notify();
-            })
-            .ok();
-        }));
         let s3 = s.clone();
         self._signals_task = Some(cx.spawn(async move |this, cx| {
             let got = api::chart_signals(&s3).await;
@@ -1673,7 +1676,12 @@ impl Render for InstrumentView {
                     Ok("futures") => true,
                     Ok("goal") => self.goals.is_none(),
                     Ok("setup") => !self.setup.as_ref().is_some_and(|(s, _)| *s == i.symbol),
-                    Ok("company") => !self.signals.as_ref().is_some_and(|(s, _)| *s == i.symbol),
+                    // Why comes for every instrument; charts vs maths for shares only.
+                    Ok("company") => {
+                        !self.why.as_ref().is_some_and(|(s, _)| *s == i.symbol)
+                            || (self.is_share()
+                                && !self.signals.as_ref().is_some_and(|(s, _)| *s == i.symbol))
+                    }
                     // A short range asked for by GM_DESKTOP_RANGE: wait for its bars.
                     Ok("chart") => {
                         std::env::var("GM_DESKTOP_RANGE").is_ok()
@@ -2253,7 +2261,9 @@ pub fn why_rows(v: &serde_json::Value) -> Vec<(i64, String)> {
         .map(|s| {
             let rung = match s["rung"].as_str() {
                 Some("lean") => "tested on NSE, a lean",
-                Some("context") => "the market today",
+                Some("context") => "context",
+                Some("tested-none") => "tested here: no edge found",
+                Some("untested-here") => "not tested on this market",
                 _ => "a reason, not tested",
             };
             let mark = match s["direction"].as_i64() {
@@ -2283,7 +2293,7 @@ fn why_card(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
         .child(
             div()
                 .font_weight(FontWeight::BOLD)
-                .child("Why, from five sides"),
+                .child(v["title"].as_str().unwrap_or("Why").to_string()),
         )
         .children(
             v["verdict"]
@@ -2462,8 +2472,7 @@ mod tests {
                 ),
                 (
                     1,
-                    "Market ↑ NIFTY 50 is 8.0% above its 200-day average. (the market today)"
-                        .to_string()
+                    "Market ↑ NIFTY 50 is 8.0% above its 200-day average. (context)".to_string()
                 ),
             ]
         );

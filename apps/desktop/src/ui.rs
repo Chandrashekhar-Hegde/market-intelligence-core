@@ -102,6 +102,8 @@ pub struct Held<'a> {
     pub avg200: f64,
     pub recent: &'a [f64],
     pub currency: &'a str,
+    /// An NSE or BSE share: its Sell now record is NSE's; elsewhere it is untested (0.27).
+    pub nse: bool,
 }
 
 impl<'a> Held<'a> {
@@ -115,6 +117,7 @@ impl<'a> Held<'a> {
             avg200: item.lean.as_ref().map_or(0.0, |l| l.flip_level),
             recent: &item.spark[n.saturating_sub(gm_domain::analysis::lean::TRAIL_DAYS)..],
             currency: item.currency.as_deref().unwrap_or("INR"),
+            nse: item.symbol.ends_with(".NS") || item.symbol.ends_with(".BO"),
         }
     }
 }
@@ -133,16 +136,26 @@ pub fn sell_now_line(h: &Held) -> Option<(bool, String)> {
         SellNow::Urgent { change, usual } => (
             true,
             format!(
-                "Urgent: sell now if you own it. Down {:.1}% today ({:.1} times a usual day) and under its 200-day average: on NSE, shares that did this lagged the average share by 2.1% over the next month.",
+                "Urgent: sell now if you own it. Down {:.1}% today ({:.1} times a usual day) and under its 200-day average: {}",
                 -change * 100.0,
-                -change / usual
+                -change / usual,
+                if h.nse {
+                    "on NSE, shares that did this lagged the average share by 2.2% over the next month."
+                } else {
+                    "tested on NSE shares only (they lagged by 2.2% over the next month), not on this market."
+                }
             ),
         ),
         SellNow::BelowHigh { high, .. } => (
             false,
             format!(
-                "Sell now if you own it: 10% or more under its highest close this month ({}). On NSE, shares like this lagged the average share by 0.6% over the next month.",
-                money(high)
+                "Sell now if you own it: 10% or more under its highest close this month ({}). {}",
+                money(high),
+                if h.nse {
+                    "On NSE, shares like this lagged the average share by 0.7% over the next month."
+                } else {
+                    "Tested on NSE shares only (they lagged by 0.7% over the next month), not on this market."
+                }
             ),
         ),
     })
@@ -405,6 +418,7 @@ mod tests {
             avg200: 100.0,
             recent: &[100.0; 21],
             currency: "INR",
+            nse: true,
         };
         let (u, words) = sell_now_line(&urgent).unwrap();
         assert!(
@@ -420,9 +434,12 @@ mod tests {
             avg200: 80.0,
             recent: &[99.0],
             currency: "USD",
+            nse: false,
         };
         let (u, words) = sell_now_line(&off).unwrap();
         assert!(!u && words.contains("(99.00 USD)"), "{words}");
+        // Outside NSE the record is named as NSE's, untested here (0.27).
+        assert!(words.ends_with("not on this market."), "{words}");
         let fine = Held {
             price: Some(98.0),
             change: 0.0,
@@ -430,6 +447,7 @@ mod tests {
             avg200: 90.0,
             recent: &[99.0],
             currency: "INR",
+            nse: true,
         };
         assert_eq!(sell_now_line(&fine), None);
     }
