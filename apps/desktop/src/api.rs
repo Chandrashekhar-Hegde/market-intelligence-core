@@ -735,6 +735,9 @@ pub struct RowLean {
     pub impact_10l: Option<f64>,
     #[serde(default)]
     pub exit: Option<Exit>,
+    /// Today's live price is in the action and the sparkline (0.29).
+    #[serde(default)]
+    pub live_at: Option<String>,
 }
 
 /// One exchange on offer in Explore.
@@ -750,6 +753,9 @@ pub struct MarketChoice {
 pub struct Universe {
     #[serde(default)]
     pub markets: Vec<MarketChoice>,
+    /// NIFTY 50 today and against its 200-day average, in words (NSE and BSE, 0.29).
+    #[serde(default)]
+    pub market_today: Option<serde_json::Value>,
     /// What to add to a listed symbol to open it (".NS", ".BO", or "" when it has its own).
     #[serde(default)]
     pub suffix: String,
@@ -861,6 +867,15 @@ pub struct PlanAnswer {
     /// Why these choices for this period and amount.
     #[serde(default)]
     pub choices_why: Option<String>,
+    /// What the period means in rupees (0.29): costs against a typical move for short periods.
+    #[serde(default)]
+    pub period: Option<String>,
+    /// The best choice beyond the loss limit, with what it would take (0.29).
+    #[serde(default)]
+    pub best_outside: Option<serde_json::Value>,
+    /// Overnight funds named as examples, with the typical yield (0.29).
+    #[serde(default)]
+    pub cash_funds: Option<serde_json::Value>,
     /// Picks left out, each with why (no longer trades, not listed).
     #[serde(default)]
     pub skipped_picks: Vec<serde_json::Value>,

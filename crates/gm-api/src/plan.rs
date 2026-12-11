@@ -158,33 +158,49 @@ pub(crate) async fn plan_route(
     let mut holdings: Vec<Holding> = Vec::new();
     let mut series: Vec<Option<Vec<(u32, f64)>>> = Vec::new();
 
-    // The cash-like choice: the overnight fund with the best 3-month return (no exit load).
-    {
+    // The cash-like choice (0.29): "an overnight fund", grown at the typical (median) overnight
+    // fund's 3-month yield. They all lend for one day and earn almost the same, so naming the one
+    // with the best last 3 months made an arbitrary fund house look like advice. Three examples
+    // are named beside it; Explore → Park cash lists them all.
+    let cash_funds = {
         let funds = state.funds.read().expect("funds lock");
-        let best = funds
+        let mut overnight: Vec<&crate::funds::Fund> = funds
             .items
             .iter()
             .filter(|f| {
                 f.category.to_ascii_lowercase().contains("overnight") && f.return_3m.is_some()
             })
-            .max_by(|a, b| {
-                a.return_3m
-                    .unwrap_or(0.0)
-                    .total_cmp(&b.return_3m.unwrap_or(0.0))
-            });
-        let Some(f) = best else {
+            .collect();
+        overnight.sort_by(|a, b| {
+            b.return_3m
+                .unwrap_or(0.0)
+                .total_cmp(&a.return_3m.unwrap_or(0.0))
+        });
+        let Some(typical) = overnight.get(overnight.len() / 2) else {
             return Err(ApiError::bad_request(
                 "the fund list is still loading; try again in a minute".to_string(),
             ));
         };
+        let yearly = |f: &crate::funds::Fund| (1.0 + f.return_3m.unwrap_or(0.0)).powf(4.0) - 1.0;
         holdings.push(Holding {
-            symbol: format!("AMFI:{}", f.code),
-            name: f.name.clone(),
-            price: f.nav,
-            cash_yield: Some((1.0 + f.return_3m.unwrap_or(0.0)).powf(4.0) - 1.0),
+            symbol: format!("AMFI:{}", typical.code),
+            name: "an overnight fund".to_string(),
+            price: typical.nav,
+            cash_yield: Some(yearly(typical)),
         });
         series.push(None);
-    }
+        serde_json::json!({
+            "yearly": yearly(typical),
+            "count": overnight.len(),
+            "examples": overnight.iter().take(3).map(|f| serde_json::json!({"name": f.name, "yearly": yearly(f)})).collect::<Vec<_>>(),
+            "words": format!(
+                "Overnight funds lend for one day and earn almost the same: the typical one about {:.1}% a year now. For example {}. Explore → Park cash lists all {}.",
+                yearly(typical) * 100.0,
+                overnight.iter().take(3).map(|f| format!("{} ({:.1}%)", f.name, yearly(f) * 100.0)).collect::<Vec<_>>().join(", "),
+                overnight.len()
+            ),
+        })
+    };
 
     let mut liquidity: std::collections::HashMap<String, (f64, f64)> =
         std::collections::HashMap::new();
@@ -434,7 +450,7 @@ pub(crate) async fn plan_route(
 
     let idx = |sym: &str| holdings.iter().position(|h| h.symbol == sym);
     let mut specs = vec![OptionSpec {
-        name: format!("Park it in {}", holdings[0].name),
+        name: "Park it in an overnight fund".to_string(),
         weights: vec![(0, 1.0)],
     }];
     if let Some(n) = idx("NIFTYBEES") {
@@ -636,7 +652,11 @@ pub(crate) async fn plan_route(
         goal,
         &result,
     );
+    let (period, best_outside) = period_words(&result, q.intraday);
     Ok(Json(serde_json::json!({
+        "cash_funds": cash_funds,
+        "period": period,
+        "best_outside": best_outside,
         "plan": result,
         "intraday": q.intraday,
         "fan": fan_points,
@@ -653,6 +673,76 @@ pub(crate) async fn plan_route(
         "method": if q.intraday { INTRADAY_METHOD } else { METHOD },
     })))
 }
+
+/// What the chosen period means, in rupees (0.29), and the best choice outside the loss limit.
+/// Short periods: what trading costs against what a share index typically does in that time,
+/// beside the overnight fund. Every period: if a choice beyond the limit does better, what it
+/// would take to accept it (the average of its worst 5 futures in 100).
+fn period_words(
+    p: &gm_domain::analysis::planner::Plan,
+    intraday: bool,
+) -> (Option<String>, Option<serde_json::Value>) {
+    if intraday || p.options.is_empty() {
+        return (None, None);
+    }
+    let rs = |v: f64| {
+        format!(
+            "{}₹{}",
+            if v < 0.0 { "−" } else { "+" },
+            gm_domain::analysis::plain::group(v.abs().round())
+        )
+    };
+    let pick = &p.options[p.pick];
+    let nifty = p.options.iter().find(|o| o.name.contains("NIFTY 50 ETF"));
+    let days = match p.days {
+        1 => "1 day".to_string(),
+        d => format!("{d} days"),
+    };
+    let period = match nifty {
+        Some(n) if p.days < SHORT_DAYS => Some(format!(
+            "Over {days}, buying and selling the NIFTY 50 ETF costs about {} ({:.2}% of the money). Its typical result after costs is {}, a profit in {:.0}% of futures; {} gives {}. {}",
+            rs(n.costs).trim_start_matches('+'),
+            n.costs / p.amount * 100.0,
+            rs(n.median),
+            n.profit_chance * 100.0,
+            pick.name
+                .trim_start_matches("Park it in ")
+                .trim_start_matches("All in "),
+            rs(pick.median),
+            if pick.name.starts_with("Park it") {
+                "Over a few days costs outweigh what shares typically earn, and no tested signal changes that, so the money is parked."
+            } else {
+                "That choice gives the better typical result after costs here."
+            }
+        )),
+        _ => Some(format!(
+            "Over {days}, the typical result after costs is {} for the pick, a profit in {:.0}% of futures.",
+            rs(pick.median),
+            pick.profit_chance * 100.0
+        )),
+    };
+    let outside = p
+        .options
+        .iter()
+        .filter(|o| !o.within_limit && o.median > pick.median)
+        .max_by(|a, b| a.median.total_cmp(&b.median))
+        .map(|o| {
+            serde_json::json!({
+                "name": o.name, "median": o.median, "profit_chance": o.profit_chance, "worst_5_avg": o.worst_5_avg,
+                "words": format!(
+                    "If you can accept losing about {} in a bad case (the average of the worst 5 futures in 100): {}. Typically {}, a profit in {:.0}% of futures.",
+                    rs(o.worst_5_avg.min(0.0)).trim_start_matches(['−', '+']),
+                    o.name,
+                    rs(o.median),
+                    o.profit_chance * 100.0
+                ),
+            })
+        });
+    (period, outside)
+}
+
+/// Under a month, the period line compares trading costs with what shares typically do.
+const SHORT_DAYS: usize = 21;
 
 const METHOD: &str = "10,000 futures per choice, drawn in week-long blocks from the same past days for every holding (so they move together as they did), each holding given the market's long-run growth (11.5% a year) rather than its own recent run, bought in whole units, with delivery costs (0.25%) and the DP charge (₹15.93) per holding sold; the overnight fund grows at its recent yield. Every share gets the same growth because no tested signal has shown one share beats another; today's leans and news decide which shares are offered (a momentum share must lean Buy now, with today's news applied) and are shown beside each, not the odds. A choice that breaks your limit when held to the end is tried with a stop-loss: each holding sold at the first day's close at or below the same share under its buy price (a gap past the stop taken in full), at the widest such stop that keeps the average of the worst 5% of futures within your limit. The pick, among choices within your limit: with a profit goal, the one most likely to end at or above it; otherwise the best typical result.";
 

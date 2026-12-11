@@ -5230,6 +5230,36 @@ mod tests {
                 && names.contains(&"NIFTY, gold and silver ETFs, equal risk"),
             "{names:?}"
         );
+        // 0.29: the cash choice is "an overnight fund", never a fund house's name; the funds
+        // are named as examples beside it; a short period says what costs do.
+        assert!(names.contains(&"Park it in an overnight fund"), "{names:?}");
+        assert!(
+            !body["plan"].to_string().contains("Test Overnight Fund"),
+            "{body}"
+        );
+        assert!(
+            body["cash_funds"]["words"]
+                .as_str()
+                .unwrap()
+                .contains("Test Overnight Fund"),
+            "{body}"
+        );
+        let period = body["period"].as_str().unwrap();
+        assert!(
+            period.starts_with("Over 3 days, buying and selling the NIFTY 50 ETF costs about ₹"),
+            "{period}"
+        );
+        // A month reads differently from 3 days.
+        let (_, month) = get_json(app.clone(), "/api/v1/plan?amount=10000&days=21").await;
+        assert_ne!(month["period"], body["period"], "{month}");
+        // A tight limit leaves only cash; the best choice beyond it says what it would take.
+        let (_, tight) =
+            get_json(app.clone(), "/api/v1/plan?amount=10000&days=63&max_loss=1").await;
+        let outside = tight["best_outside"]["words"].as_str().unwrap_or("");
+        assert!(
+            outside.starts_with("If you can accept losing about ₹"),
+            "{tight}"
+        );
         for o in plan["options"].as_array().unwrap() {
             for b in o["bought"].as_array().unwrap() {
                 if !b["symbol"].as_str().unwrap().starts_with("AMFI:") {

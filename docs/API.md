@@ -221,6 +221,15 @@ time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading d
 `news_driven`, `driver` (`words`, `url`), `headline` and `spark`. Momentum stocks are offered only
 when their lean is Buy now. 400 while the fund list or exchange store is still loading.
 
+Since 0.29 the answer also has:
+- `period`: what the chosen period means in rupees. Under 21 days, it compares the NIFTY 50
+  ETF's trading costs and typical result with the pick.
+- `best_outside`: the best choice beyond the loss limit (`name`, `median`, `profit_chance`,
+  `worst_5_avg`, `words`).
+- `cash_funds`: the typical overnight fund's yield and three named examples.
+
+The cash choice is named "Park it in an overnight fund", not after one fund house.
+
 Since 0.23 `/api/v1/plan` also takes:
 - `pools`, comma-separated: `cash`, `etfs`, `momentum`, `five_star` (shares passing the 5-Star
   check today), `buy_now` (the most traded NSE shares leaning Buy now) and `picks`. Cash is
@@ -242,6 +251,10 @@ It also returns:
 - `how`: five numbered steps with this plan's numbers.
 - `pools`: the pools used.
 - `intraday`.
+
+`GET /api/v1/universe` for NSE and BSE (0.29) adds `market_today` (`nifty`, `today`,
+`over_average`, `live`, `words`). Each `leans` entry has `live_at` when today's live price is in
+its action and sparkline.
 
 `GET /api/v1/potential` (0.28, Experimental) returns `bin/potential`'s study as checked in:
 - `rule`, `start`, `to`;

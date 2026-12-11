@@ -591,8 +591,19 @@ impl Render for ExploreView {
                             })),
                     );
                 // The words stay as wide as the panel; only the table scrolls sideways.
+                let live_leans = u.leans.values().filter(|l| l.live_at.is_some()).count();
                 let intro = v_flex()
                     .mt_3()
+                    .children(u.market_today.as_ref().and_then(|m| m["words"].as_str()).map(|w| {
+                        div().w_full().mb_2().text_sm().child(format!(
+                            "{w}{}",
+                            if live_leans > 0 {
+                                " Each row's action and line include today's live price."
+                            } else {
+                                ""
+                            }
+                        ))
+                    }))
                     .children(
                         u.note
                             .clone()

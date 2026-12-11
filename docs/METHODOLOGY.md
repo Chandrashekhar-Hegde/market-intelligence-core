@@ -575,6 +575,25 @@ Business numbers, not price: the rule and its first test are in `docs/CHART-TO-Q
   sales as `OperatingRevenue`. The parser takes the second when the first is missing, which also
   restored sales in the company checks on Instrument.
 
+## Buy now in a falling market; the lean in the session (0.29, `bin/lean_study`)
+The owner saw Explore saying Buy now while NIFTY fell. Tested before changing anything: Buy now
+months on NSE since 2016, absolute money after costs, by NIFTY's state at the month start
+(`target/lean_study/market_state.md`):
+
+| Buy now, when | Share-months | Months | Rose after costs | Month after costs | t |
+|---|---|---|---|---|---|
+| NIFTY above its 200-day average | 30,097 | 97 | 51.8% | +1.73% | 3.2 |
+| NIFTY under its 200-day average | 4,816 | 33 | 45.3% | +2.69% | 1.3 |
+| NIFTY down 3% or more in 5 sessions | 330 | 3 | 25.8% | −12.11% | −1.5 |
+
+- **Under the average,** fewer rose but the average was higher (rebounds), so it gives no reason
+  to hold Buy now back. Three months after a sharp fall are too few to judge.
+- **So the leans don't change with the market.** Explore's header says where NIFTY stands
+  (`market_today`), with this result.
+- **What did change:** in the session each row's lean is the same rule with today's live price
+  as the latest close (`exchange::leans_of`, `live_at`), so a share that breaks its 200-day
+  average or has one of its worst days today shows it. Before, it waited for the evening's file.
+
 ## The lean in the US (0.28, `bin/lean_study --market us`)
 The same test on today's S&P 500 members (503 with bars), Yahoo's adjusted daily closes from
 December 2016 to December 2026, the first session of each month, against the average member.
@@ -1380,8 +1399,19 @@ day, in both halves.
 
 ## The planner (`analysis/planner.rs`, `gm-api/src/plan.rs`)
 
-"₹X for N days, losing at most ₹L." The choices are real and buyable: the overnight fund with the
-best 3-month return (AMFI; no exit load, no market risk, grows at that yield), NIFTYBEES, GOLDBEES,
+**0.29:** the owner found the same answer for every period, naming one fund house.
+- **Cause:** the app's default loss limit was 5% of the amount, and over days to weeks trading
+  costs (about 0.4% on ₹10,000) are larger than what shares typically earn, so cash was the
+  only choice that fit.
+- **Now:**
+  - the cash choice is "an overnight fund", grown at the typical (median) overnight fund's
+    yield, with three named examples;
+  - the answer says what the period means in rupees;
+  - it shows the best choice beyond the limit with the loss it would take;
+  - the app's default limit is 10% of the amount.
+
+"₹X for N days, losing at most ₹L." The choices are real and buyable: an overnight fund (AMFI;
+no exit load, no market risk; until 0.28 the one with the best 3-month return), NIFTYBEES, GOLDBEES,
 NIFTY and gold at equal risk contribution (Ledoit–Wolf is unnecessary for two assets; plain
 covariance), the momentum lean (as many of its stocks as ₹10,000 each allows, 2 to 10, labelled
 unproven) and the user's own picks at equal risk. Each is bought in whole units (fund units to
