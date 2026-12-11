@@ -181,7 +181,19 @@ pub(crate) fn spawn(state: crate::AppState) {
                     tracing::warn!(%error, "penny list not saved");
                 }
                 *state.penny.write().expect("penny lock") = Some(v);
-                tokio::time::sleep(EVERY).await;
+                // While a US board is still filling, the US lists are partial: again within the hour.
+                let filling = {
+                    let boards = state.markets.read().expect("markets lock");
+                    ["nyse", "nasdaq"]
+                        .iter()
+                        .any(|c| boards.get(*c).is_none_or(|b| b.refreshed.is_none()))
+                };
+                tokio::time::sleep(if filling {
+                    std::time::Duration::from_secs(3600)
+                } else {
+                    EVERY
+                })
+                .await;
             } else {
                 tracing::warn!(checked = %v["checked"], failed = %v["failed_share"], "penny check fell short; the last list stays, retrying");
                 if let Some(live) = state.penny.write().expect("penny lock").as_mut() {

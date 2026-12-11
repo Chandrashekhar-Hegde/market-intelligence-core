@@ -6251,7 +6251,8 @@ mod tests {
             .iter()
             .map(|r| r["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names.len(), 6, "{names:?}");
+        // Six sources, then the background jobs (0.29): penny and multibaggers, intraday, two US boards.
+        assert_eq!(names.len(), 10, "{names:?}");
         assert!(names[0].starts_with("Live prices"));
         assert!(body["sources"][0]["last_ok"].is_string(), "{body}");
         assert!(names.iter().any(|n| n.contains("Gemini")));
