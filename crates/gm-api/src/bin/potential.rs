@@ -22,66 +22,14 @@
 //! every small company with the same data. Companies Yahoo no longer has (delisted) are missing:
 //! survivorship flatters both groups. **Today's candidates** apply the same rule to the latest
 //! published year and today's price.
-use std::collections::BTreeMap;
+
 use std::path::{Path, PathBuf};
 
-use chrono::{Duration, NaiveDate};
+use chrono::NaiveDate;
 use gm_integrations::yahoo::{ChartData, Fundamentals, YahooClient};
 
 const START: (i32, u32, u32) = (2024, 7, 1);
-const PUBLISHED_DAYS: i64 = 90;
-const SMALL_INR: f64 = 5.0e10;
-const SMALL_USD: f64 = 2.0e9;
-const FCF_YIELD: f64 = 0.05;
-const MAX_PB: f64 = 3.0;
-const GROWTH: f64 = 0.15;
-const MAX_DE: f64 = 0.5;
-
-struct Year {
-    revenue: f64,
-    profit: f64,
-    fcf: f64,
-    debt: f64,
-    equity: f64,
-    shares: f64,
-}
-
-fn year(values: &BTreeMap<String, f64>) -> Option<Year> {
-    let v = |k: &str| values.get(k).copied();
-    Some(Year {
-        revenue: v("TotalRevenue")?,
-        profit: v("NetIncome")?,
-        fcf: v("FreeCashFlow")?,
-        debt: v("TotalDebt").unwrap_or(0.0),
-        equity: v("StockholdersEquity")?,
-        shares: v("OrdinarySharesNumber")?,
-    })
-}
-
-/// The rule on the last two years published by `as_of`, at `price`. Some(pass) when the data
-/// is there; the reasons it passes or fails.
-fn rule(f: &Fundamentals, as_of: NaiveDate, price: f64, small: f64) -> Option<(bool, f64)> {
-    let cutoff = as_of - Duration::days(PUBLISHED_DAYS);
-    let years: Vec<&_> = f.annual.iter().filter(|p| p.end <= cutoff).collect();
-    let (prev, last) = (years.get(years.len().checked_sub(2)?)?, years.last()?);
-    // Lenders and investment companies (no current assets in their statements): out.
-    if !last.values.contains_key("CurrentAssets") {
-        return None;
-    }
-    let (a, b) = (year(&prev.values)?, year(&last.values)?);
-    let cap = price * b.shares;
-    if !(cap > 0.0 && b.equity > 0.0 && a.revenue > 0.0 && a.profit > 0.0) {
-        return None;
-    }
-    let pass = cap < small
-        && b.profit > 0.0
-        && b.fcf / cap >= FCF_YIELD
-        && cap / b.equity <= MAX_PB
-        && b.revenue / a.revenue - 1.0 >= GROWTH
-        && b.profit / a.profit - 1.0 >= GROWTH
-        && b.debt / b.equity <= MAX_DE;
-    Some((pass, cap))
-}
+use gm_api::penny::{SMALL_INR, SMALL_USD};
 
 fn price_on(c: &ChartData, day: NaiveDate) -> Option<f64> {
     c.bars
@@ -204,7 +152,7 @@ async fn main() -> anyhow::Result<()> {
             ) else {
                 continue;
             };
-            if let Some((pass, cap)) = rule(&f, start, p0, small)
+            if let Some((pass, cap)) = gm_api::penny::multibagger(&f, start, p0, small)
                 && cap < small
             {
                 let m = p1 / p0;
@@ -213,7 +161,7 @@ async fn main() -> anyhow::Result<()> {
                     picked.push((sym.clone(), m));
                 }
             }
-            if let Some((true, cap)) = rule(&f, today, p1, small) {
+            if let Some((true, cap)) = gm_api::penny::multibagger(&f, today, p1, small) {
                 now_list.push(serde_json::json!({"symbol": sym, "name": c.meta.name, "cap": cap, "price": p1, "currency": c.meta.currency}));
             }
         }

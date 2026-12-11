@@ -9,7 +9,7 @@
 //! (bseindia.com serves a script shell to automated clients), so Explore shows the BSE listings
 //! of NSE's screened shares instead (`exchange::universe`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -213,19 +213,75 @@ pub fn spawn(state: AppState) {
 }
 
 /// Fetches every member and screens them; a member that fails is counted, never shown empty.
+///
+/// A board shown for the first time fills in as it goes (0.29), and survives restarts: its
+/// progress is saved every 250 members and a half-filled board is resumed, not restarted. The
+/// NYSE and NASDAQ boards start from the S&P 500 members already screened (split by exchange),
+/// and fetch four at a time. A board already complete stays shown until the new one is done.
 pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pace: Duration) {
-    let mut board = Board::default();
-    // A board seen for the first time is shown as it fills (0.29: the US boards take over an
-    // hour); one already shown stays until the new one is complete.
-    let first = !state
+    use futures_util::StreamExt as _;
+    let existing = state
         .markets
         .read()
         .expect("markets lock")
-        .contains_key(code);
+        .get(code)
+        .cloned();
+    let first = existing.as_ref().is_none_or(|b| b.refreshed.is_none());
+    let mut board = if first {
+        existing.unwrap_or_default()
+    } else {
+        Board::default()
+    };
+    if first && is_listing_board(code) && board.items.is_empty() {
+        let ours: HashSet<&str> = members.iter().map(|m| m.0).collect();
+        if let Some(sp) = state.markets.read().expect("markets lock").get("us") {
+            board.currency = sp.currency.clone();
+            board.inr_rate = sp.inr_rate;
+            board.as_of = sp.as_of;
+            for s in sp.items.iter().filter(|s| ours.contains(s.symbol.as_str())) {
+                board.items.push(s.clone());
+                if let Some(n) = sp.names.get(&s.symbol) {
+                    board.names.insert(s.symbol.clone(), n.clone());
+                }
+                if let Some(sp) = sp.sparks.get(&s.symbol) {
+                    board.sparks.insert(s.symbol.clone(), sp.clone());
+                }
+            }
+        }
+        state
+            .markets
+            .write()
+            .expect("markets lock")
+            .insert(code.to_string(), board.clone());
+    }
+    let done: HashSet<String> = board
+        .items
+        .iter()
+        .map(|s| s.symbol.clone())
+        .chain(board.failed.iter().cloned())
+        .collect();
+    let todo: Vec<(String, String)> = members
+        .iter()
+        .filter(|m| !done.contains(m.0))
+        .map(|(s, n)| (s.to_string(), n.to_string()))
+        .collect();
+    let at_once = if is_listing_board(code) { 4 } else { 1 };
     // Each chart is screened as it arrives and dropped, so a market's five-year histories are
     // never all in memory at once. The rupee rate is fetched once the currency is known.
-    for (symbol, name) in members {
-        let chart = state.yahoo.chart_uncached(symbol, RANGE).await;
+    let yahoo = state.yahoo.clone();
+    let mut charts = futures_util::stream::iter(todo)
+        .map(move |(symbol, name)| {
+            let yahoo = yahoo.clone();
+            async move {
+                let chart = yahoo.chart_uncached(&symbol, RANGE).await;
+                tokio::time::sleep(pace).await;
+                (symbol, name, chart)
+            }
+        })
+        .buffer_unordered(at_once);
+    let mut since_save = 0usize;
+    while let Some((symbol, name, chart)) = charts.next().await {
+        let (symbol, name) = (symbol.as_str(), name.as_str());
         if let Ok(c) = &chart
             && c.bars.len() > 1
         {
@@ -247,7 +303,8 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
                     symbol.to_string(),
                     c.meta.name.clone().unwrap_or_else(|| name.to_string()),
                 );
-                if board.currency.is_empty() {
+                if board.currency.is_empty() || !board.inr_rate.is_finite() || board.inr_rate <= 0.0
+                {
                     board.currency = c.meta.currency.clone().unwrap_or_default();
                     board.inr_rate = inr_rate(state, &board.currency).await;
                     // Without the rate the traded values (and the liquidity screen) would be
@@ -263,14 +320,16 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
             }
             _ => board.failed.push(symbol.to_string()),
         }
-        if first && (board.items.len() + board.failed.len()).is_multiple_of(250) {
+        since_save += 1;
+        if first && since_save >= 250 {
+            since_save = 0;
             state
                 .markets
                 .write()
                 .expect("markets lock")
                 .insert(code.to_string(), board.clone());
+            save(state);
         }
-        tokio::time::sleep(pace).await;
     }
     if !is_curated(code) {
         board

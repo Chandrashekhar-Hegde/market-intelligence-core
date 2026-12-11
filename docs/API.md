@@ -269,7 +269,10 @@ its action and sparkline.
 **Penny shares (0.29):** `view=penny` on `nse`, `bse`, `nyse` and `nasdaq` lists the tradeable
 penny shares checked today, the ones passing the potential rule first, with `penny[symbol]` =
 `{passes, why_not, business}`. `/api/v1/potential` adds `penny_study` (`bin/penny`'s test) and
-`penny_live` (today's check by board).
+`penny_live` (today's check by board). It also adds `multibaggers_live` (the 0.28 rule on today's
+prices, by board) and `live` (`as_of`, `age_hours`, `stale` from 24 hours, `last_problem`). The
+studies' `candidates_now` and `passing_now` are no longer served. `/api/v1/health/detail` has
+rows for the penny and multibagger check, intraday signals and the NYSE and NASDAQ boards.
 
 **The US boards (0.29):** `market=nyse` and `market=nasdaq` list every common stock on that
 exchange (NYSE American with the NYSE) from Nasdaq Trader's daily directory. `market=us` is now
