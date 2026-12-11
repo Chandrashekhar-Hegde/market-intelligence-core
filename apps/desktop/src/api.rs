@@ -1238,6 +1238,11 @@ pub async fn calibration() -> Result<Value, String> {
     get("/api/v1/calibration").await
 }
 
+/// Intraday signals by market, their live record and the 60-session test (0.29).
+pub async fn intraday_signals() -> Result<Value, String> {
+    get("/api/v1/intraday_signals").await
+}
+
 /// Possible multibaggers: the business rule's study and today's candidates (0.28).
 pub async fn potential() -> Result<Value, String> {
     get("/api/v1/potential").await

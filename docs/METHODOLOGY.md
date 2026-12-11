@@ -575,6 +575,24 @@ Business numbers, not price: the rule and its first test are in `docs/CHART-TO-Q
   sales as `OperatingRevenue`. The parser takes the second when the first is missing, which also
   restored sales in the company checks on Instrument.
 
+## Intraday signals: NSE, US and currencies (0.29, `analysis/intraday.rs`, `bin/intraday`, `gm-api/src/intraday.rs`)
+**The test** (CHART-TO-QUANT §20):
+- opening-range breakouts (15 and 30 minutes) and the VWAP pullback, long and short;
+- Yahoo's 5-minute bars, the last 60 sessions;
+- per-market costs;
+- t ≥ 3 over days and positive in both halves.
+
+None of the 18 passed, and the currency rules lost reliably after costs.
+
+**Live** (every 5 minutes while each market trades):
+- the same rules on today's closed 5-minute bars, for NSE's 30 most traded shares, the 30 most
+  traded S&P 500 shares and the seven pairs (09:00–17:00 IST);
+- each signal shows its entry, stop and exit minute, and its result so far after costs;
+- when a session ends, its trades are appended to `intraday.jsonl` on the data volume;
+- `/api/v1/intraday_signals` reports the live record by market, rule and side beside the test.
+
+The screen opens with SEBI's figures (R77, R78).
+
 ## Penny shares with potential, NSE and US (0.29, `analysis/potential.rs`, `bin/penny`, `penny.rs`)
 The rule is in CHART-TO-QUANT §15 step 8, written before the test. It has three parts:
 - **Price:** penny shares by price and trading.

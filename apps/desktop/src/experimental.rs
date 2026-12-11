@@ -13,9 +13,10 @@ pub struct ExperimentalView {
     day: Entity<DayTradeView>,
     calibration: Option<serde_json::Value>,
     potential: Option<serde_json::Value>,
+    intraday: Option<serde_json::Value>,
     /// The study's request has answered (or failed); the news record can take longer.
     loaded: bool,
-    _tasks: [Task<()>; 2],
+    _tasks: [Task<()>; 3],
 }
 
 impl ExperimentalView {
@@ -24,6 +25,7 @@ impl ExperimentalView {
             day: cx.new(DayTradeView::new),
             calibration: None,
             potential: None,
+            intraday: None,
             loaded: false,
             // Two requests, so the slow news record never holds up the study.
             _tasks: [
@@ -34,6 +36,24 @@ impl ExperimentalView {
                         cx.notify();
                     })
                     .ok();
+                }),
+                // Intraday signals move every 5 minutes: asked again every minute.
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        let v = api::intraday_signals().await.ok();
+                        if this
+                            .update(cx, |e, cx| {
+                                e.intraday = v;
+                                cx.notify();
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(60))
+                            .await;
+                    }
                 }),
                 cx.spawn(async move |this, cx| {
                     let c = api::calibration().await.ok();
@@ -62,6 +82,64 @@ pub fn news_flips_line(c: &serde_json::Value) -> String {
         ),
         _ => "Leans changed by news are recorded and scored once their day has passed; none scored yet.".to_string(),
     }
+}
+
+/// One live intraday signal in words: "Buy now: Reliance (RELIANCE.NS), opening range 15
+/// minutes: in at 1,412.30 at minute 20, stop 1,398.00; so far +0.31% after costs."
+pub fn intraday_signal(r: &serde_json::Value) -> String {
+    let sym = r["symbol"].as_str().unwrap_or("");
+    let long = r["side"] == "long";
+    let state = match (r["done"] == true, r["stopped"] == true, long) {
+        (_, true, _) => "Stopped out",
+        (true, _, _) => "Closed",
+        (false, _, true) => "Buy now",
+        (false, _, false) => "Sell short now",
+    };
+    format!(
+        "{state}: {} ({sym}), {}: in at {:.2} {} minutes after the open, stop {:.2}, out by minute {}; {} {:+.2}% after costs.",
+        r["name"].as_str().unwrap_or(sym),
+        r["rule"].as_str().unwrap_or("").to_lowercase(),
+        r["entry"].as_f64().unwrap_or(0.0),
+        r["minute"].as_u64().unwrap_or(0),
+        r["stop"].as_f64().unwrap_or(0.0),
+        r["exit_minute"].as_u64().unwrap_or(0),
+        if r["done"] == true {
+            "result"
+        } else {
+            "so far"
+        },
+        r["so_far"].as_f64().unwrap_or(0.0) * 100.0
+    )
+}
+
+/// The 60-session test, one line per market, rule and side; and whether any passed.
+pub fn intraday_study_lines(study: &serde_json::Value) -> Vec<String> {
+    let rows = study["rows"].as_array().cloned().unwrap_or_default();
+    if rows.is_empty() {
+        return vec!["The 60-session test is being run.".to_string()];
+    }
+    let passed = rows.iter().filter(|r| r["passes"] == true).count();
+    let mut out = vec![if passed == 0 {
+        "Tested on the last 60 sessions with each market's costs: none of the rules passed (t of 3 or more and positive in both halves), so every signal here is experimental.".to_string()
+    } else {
+        format!(
+            "Tested on the last 60 sessions with each market's costs: {passed} passed (t of 3 or more and positive in both halves)."
+        )
+    }];
+    out.extend(rows.iter().map(|r| {
+        format!(
+            "{} · {} · {}: {} trades, {:+.3}% on average after costs, {:.0}% made money (t {:.1}){}.",
+            r["market"].as_str().unwrap_or(""),
+            r["rule"].as_str().unwrap_or(""),
+            if r["side"] == "long" { "buy" } else { "sell short" },
+            r["trades"],
+            r["mean"].as_f64().unwrap_or(0.0) * 100.0,
+            r["win"].as_f64().unwrap_or(0.0) * 100.0,
+            r["t"].as_f64().unwrap_or(0.0),
+            if r["passes"] == true { ", passes" } else { "" }
+        )
+    }));
+    out
 }
 
 /// Penny shares with potential (0.29): the test from each start, per market, in sentences.
@@ -209,6 +287,24 @@ impl Render for ExperimentalView {
             .child(div().text_color(muted).child(
                 "Ideas that have not passed a test yet, kept off Today. Each keeps a live record; one moves to Today only after about three months of scored picks pass the same test as the rest.",
             ))
+            .child(
+                ui::card(cx)
+                    .mt_3()
+                    .child(div().text_lg().font_weight(FontWeight::BOLD).child("Intraday: NSE, US and currencies"))
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
+                        self.intraday.as_ref().and_then(|v| v["warning"].as_str()).unwrap_or("Loading…").to_string(),
+                    ))
+                    .children(self.intraday.as_ref().map_or_else(Vec::new, |v| {
+                        let mut rows = Vec::new();
+                        for (market, words) in [("NSE", "NSE (the 30 most traded shares)"), ("US", "US (the 30 most traded S&P 500 shares)"), ("FX", "Currencies (09:00–17:00 IST)")] {
+                            let signals = v["markets"][market].as_array().cloned().unwrap_or_default();
+                            rows.push(div().mt_2().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("{words}: {}", if signals.is_empty() { "no signal now (closed, or nothing has broken out)".to_string() } else { format!("{} signals today", signals.len()) })));
+                            rows.extend(signals.iter().take(12).map(|r| div().text_sm().child(intraday_signal(r))));
+                        }
+                        rows.extend(intraday_study_lines(&v["study"]).into_iter().map(|l| div().mt_1().text_xs().text_color(muted).child(l)));
+                        rows
+                    })),
+            )
             .child(div().mt_3().text_lg().font_weight(FontWeight::BOLD).child("Day trades"))
             .child(self.day.clone())
             .child(
@@ -272,6 +368,24 @@ impl Render for ExperimentalView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn intraday_signals_and_the_test_read_as_sentences() {
+        let r = serde_json::json!({"symbol": "RELIANCE.NS", "name": "Reliance", "rule": "Opening range, 15 minutes",
+            "side": "long", "entry": 1412.3, "minute": 20, "stop": 1398.0, "exit_minute": 360, "so_far": 0.0031, "done": false, "stopped": false});
+        assert_eq!(
+            super::intraday_signal(&r),
+            "Buy now: Reliance (RELIANCE.NS), opening range, 15 minutes: in at 1412.30 20 minutes after the open, stop 1398.00, out by minute 360; so far +0.31% after costs."
+        );
+        let study = serde_json::json!({"rows": [{"market": "NSE", "rule": "Opening range, 15 minutes", "side": "short",
+            "trades": 900, "mean": -0.0008, "win": 0.41, "t": -1.2, "passes": false}]});
+        let l = super::intraday_study_lines(&study);
+        assert!(l[0].contains("none of the rules passed"));
+        assert_eq!(
+            l[1],
+            "NSE · Opening range, 15 minutes · sell short: 900 trades, -0.080% on average after costs, 41% made money (t -1.2)."
+        );
+    }
+
     #[test]
     fn the_penny_card_reads_as_sentences() {
         let study = serde_json::json!({"to": "2026-12-11", "markets": [{"market": "NSE", "tests": [

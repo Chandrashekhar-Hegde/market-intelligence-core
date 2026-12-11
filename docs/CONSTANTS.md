@@ -263,6 +263,16 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `CONSOLIDATION_MIN` | 5 | Display | At least a trading week of tight bars |
 | `CONSOLIDATION_ATR` | 1.5 | Estimated | A random walk's 5-bar range is about 2.7 ATR (√5 × 1.2), so 1.5 is tight; a steady trend of half an ATR a day breaks it (test) |
 
+## Intraday signals (`intraday.rs`, `bin/intraday`, 0.29)
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| Opening range | 15 and 30 minutes | Cited | Crabel (1990) [R76]; both tried, both reported |
+| VWAP trend point | 90 minutes in | Convention | Long enough for the day's average to settle |
+| `EXIT_BEFORE` (gm-api) | 15 minutes before the close | Convention | NSE squares off intraday positions from 15:15–15:20 |
+| US round trip | 0.02% | Convention | Commission-free brokers, SEC and FINRA fees, a cent's spread on liquid shares |
+| `T_PASS` (`bin/intraday`) | 3 | Convention | 18 tries (3 rules × 2 sides × 3 markets), as in `bin/day_trade` |
+| `TOP` (gm-api) | 30 shares a market | Convention | The most traded, so stops and exits fill; 67 requests every 5 minutes |
+
 ## Penny shares with potential (`potential.rs`, 0.29)
 Written in CHART-TO-QUANT §15 step 8 before the test was run.
 

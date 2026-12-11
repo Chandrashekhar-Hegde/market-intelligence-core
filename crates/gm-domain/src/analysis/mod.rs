@@ -14,6 +14,7 @@ pub mod exposure;
 pub mod filtered;
 pub mod goal;
 pub mod impact;
+pub mod intraday;
 pub mod lean;
 pub mod long_run;
 pub mod macro_news;

@@ -568,6 +568,45 @@ with numbers.
 
 ---
 
+## 20. "People make 10–30% in an hour or two with intraday trading"
+1. **Original idea.** The owner's, 11 Dec 2026: there are no intraday signals for shares or
+   currencies ("buy now, buy later"), while people make 10, 20 or 30% within an hour or two.
+2. **What we did.**
+   - **Checked the claim against the regulator's data** [R77, R78]:
+     - 71% of individual intraday traders in India's equity cash market lost money in 2022-23,
+       and 80% of those trading more than 500 times a year;
+     - 93% of individual F&O traders lost money over 2021-24.
+   - **Tested the classic intraday rules**, fixed before testing (`analysis/intraday.rs`,
+     `bin/intraday`), on Yahoo's 5-minute bars for the last 60 sessions:
+     - opening-range breakout after 15 and 30 minutes [R76];
+     - the pullback to VWAP from 90 minutes in;
+     - long and short apart;
+     - NSE's 300 most traded shares, the S&P 500 and seven currency pairs.
+   - **Costs** a round trip:
+     - NSE 0.126% (`asset::EQUITY_INTRADAY`);
+     - the US 0.02%;
+     - currencies 0.072% (`asset::CURRENCY_FUTURES`).
+   - **The bar to pass:** with 18 tries, t ≥ 3 over days, and positive in both halves.
+3. **The maths.**
+   - **Breakout:** the range is the high and low of the first 15 or 30 minutes. The first bar
+     past it enters at the edge (a stop order), with the stop at the other edge. A bar crossing
+     both edges is skipped, because the order of events is unknown.
+   - **VWAP:** VWAP = Σ(typical price × volume) / Σ volume, with typical = (h + l + c)/3. The
+     side at 90 minutes is the trend. The first bar after that to touch VWAP and close back on
+     the trend's side enters at its close, stopped at the day's extreme so far.
+   - **Exits:** out 15 minutes before the close. A gap past the stop is taken in full.
+4. **Who.** Toby Crabel (opening range, 1990); VWAP is the execution benchmark of institutional
+   desks, and pulling back to it is a common day-trading rule.
+5. **References.** R76 (Crabel), R77 and R78 (SEBI).
+6. **Result.** None passed in any market:
+   - **NSE:** day-clustered t from −2.3 to −0.5.
+   - **US:** t from −1.4 to 0.3.
+   - **Currencies:** every rule lost reliably after NSE's currency-futures costs (t −3.0 to
+     −8.8), and only 15–30% of trades made money.
+
+   The live signals (Experimental → Intraday) are shown as rules with this record and a live
+   record that grows each session, never as a way to make 10% in an hour.
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.

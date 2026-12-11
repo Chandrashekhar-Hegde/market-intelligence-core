@@ -60,6 +60,7 @@ mod day_trade;
 mod exchange;
 mod explain;
 mod funds;
+mod intraday;
 mod lean;
 mod news_move;
 pub mod penny;
@@ -108,6 +109,8 @@ struct AppState {
     markets: boards::Shared,
     /// Today's check of every tradeable penny share (`penny`, 0.29).
     penny: penny::Shared,
+    /// Today's intraday signals (`intraday`, 0.29).
+    intraday: intraday::Shared,
     /// AMFI's mutual funds, grouped by use.
     funds: funds::Shared,
     /// The data volume (GM_DATA_DIR): snapshots of the Today list and the brief live here.
@@ -214,6 +217,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         exchange: Arc::default(),
         markets: Arc::default(),
         penny: Arc::default(),
+        intraday: Arc::default(),
         warnings: Arc::default(),
         funds: Arc::default(),
         data_dir: config.data_dir.clone(),
@@ -298,6 +302,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         exchange::spawn(state.clone());
         boards::spawn(state.clone());
         penny::spawn(state.clone());
+        intraday::spawn(state.clone());
         funds::spawn(state.clone());
         day_trade::spawn(state.clone());
         company::spawn(state.clone());
@@ -416,6 +421,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/desk", get(desk))
         .route("/api/v1/calibration", get(calibration))
         .route("/api/v1/potential", get(potential))
+        .route("/api/v1/intraday_signals", get(intraday::route))
         .route("/api/v1/calibration/import", post(import_calibration))
         .route("/api/v1/today", get(today::today))
         .route("/api/v1/brief", get(brief::brief))
@@ -3452,6 +3458,12 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/intraday_signals": {
+                "get": {
+                    "summary": "Intraday signals (Experimental): opening-range breakouts and VWAP pullbacks on today's 5-minute bars for the most traded NSE and US shares and currency pairs, the live record, and the 60-session test",
+                    "responses": { "200": { "description": "Signals by market, record, study" } }
+                }
+            },
             "/api/v1/potential": {
                 "get": {
                     "summary": "Possible multibaggers (Experimental): the business rule, its test from 1 July 2024 on NSE and US small caps, and the companies passing it at the study's last run",
@@ -3812,6 +3824,7 @@ mod tests {
             "/api/v1/projection",
             "/api/v1/calibration",
             "/api/v1/potential",
+            "/api/v1/intraday_signals",
             "/api/v1/today",
             "/api/v1/health/detail",
             "/api/v1/explain",
@@ -4880,6 +4893,29 @@ mod tests {
         assert_eq!(one["listings"].as_array().unwrap().len(), 1);
         let (_, none) = get_json(app, "/api/v1/warnings?symbol=BIG.BO").await;
         assert!(none["listings"].as_array().unwrap().is_empty(), "{none}");
+    }
+
+    /// 0.29: the intraday route opens with SEBI's figures and carries the 60-session test;
+    /// with no session watched yet, the markets are empty rather than made up.
+    #[tokio::test]
+    async fn intraday_signals_come_with_the_record_and_the_warning() {
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, v) = get_json(app, "/api/v1/intraday_signals").await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert!(
+            v["warning"]
+                .as_str()
+                .unwrap()
+                .contains("71% of individual intraday traders"),
+            "{v}"
+        );
+        assert!(v["study"]["rows"].is_array(), "{v}");
+        assert!(v["markets"].as_object().unwrap().is_empty(), "{v}");
     }
 
     #[tokio::test]
