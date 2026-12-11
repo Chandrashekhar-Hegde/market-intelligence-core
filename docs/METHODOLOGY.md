@@ -478,7 +478,7 @@ The app's standing advice to a holder is "hold less when it moves more than usua
   - touched 10× 2.7% of the time, against 4.0% for every penny share;
   - were wiped out 40.7%, against 22.3%;
   - ended at a median 1.34×, against 1.82×.
-- **The safer list** (fixed on 2016–19; constants in `penny.rs`): price ≥ ₹5.20, swings under
+- **The safer list** (fixed on 2016–19; constants in `penny.rs` until 0.28, now `potential.rs`): price ≥ ₹5.20, swings under
   62% a year, not 76% or more under the 2-year high. In 2020–23: wiped out 12.8% (against 22.3%),
   median 1.95× (against 1.82×), touched 10× 3.6% (against 4.0%).
 - **The small-cap window:**
@@ -574,6 +574,69 @@ Business numbers, not price: the rule and its first test are in `docs/CHART-TO-Q
 - **Yahoo revenue (found here, 11 Dec 2026):** Yahoo now returns `TotalRevenue` empty and serves
   sales as `OperatingRevenue`. The parser takes the second when the first is missing, which also
   restored sales in the company checks on Instrument.
+
+## Intraday signals: NSE, US and currencies (0.29, `analysis/intraday.rs`, `bin/intraday`, `gm-api/src/intraday.rs`)
+**The test** (CHART-TO-QUANT §20):
+- opening-range breakouts (15 and 30 minutes) and the VWAP pullback, long and short;
+- Yahoo's 5-minute bars, the last 60 sessions;
+- per-market costs;
+- t ≥ 3 over days and positive in both halves.
+
+None of the 18 passed, and the currency rules lost reliably after costs.
+
+**Live** (every 5 minutes while each market trades):
+- the same rules on today's closed 5-minute bars, for NSE's 30 most traded shares, the 30 most
+  traded S&P 500 shares and the seven pairs (09:00–17:00 IST);
+- each signal shows its entry, stop and exit minute, and its result so far after costs;
+- when a session ends, its trades are appended to `intraday.jsonl` on the data volume;
+- `/api/v1/intraday_signals` reports the live record by market, rule and side beside the test.
+
+The screen opens with SEBI's figures (R77, R78).
+
+## Penny shares with potential, NSE and US (0.29, `analysis/potential.rs`, `bin/penny`, `penny.rs`)
+The rule is in CHART-TO-QUANT §15 step 8, written before the test. It has three parts:
+- **Price:** penny shares by price and trading.
+- **The business turning up:**
+  - sales up 20% or more;
+  - profitable over the last year, so a turnaround counts;
+  - debt at most equity;
+  - operating cash flow positive.
+- **The 0.25 safer limits.**
+
+**Inputs** (`penny::business_of`):
+- the last 4 quarters against the 4 before when Yahoo has 8 in a row, otherwise the last two
+  years;
+- every period counted 90 days after it ends;
+- lenders left out (no current assets).
+
+**Test** (`bin/penny`):
+- **Starts:** 1 Jul 2024 and 1 Jan 2025, every tradeable penny share with statements, followed to
+  today.
+- **Where the prices come from:**
+  - NSE from its own files, so crashes and delistings stay in;
+  - the US from Yahoo for today's NYSE and NASDAQ listings, so US losses are understated.
+- **Results:** below.
+
+**Result (11 Dec 2026)**, the median multiple to date and the share that lost half or more:
+
+| Market | Start | Every penny share with statements | Passing the rule |
+|---|---|---|---|
+| NSE | 1 Jul 2024 | 146: 0.61×, 34% lost half | 6: 0.56×, 50% |
+| NSE | 1 Jan 2025 | 161: 0.58×, 34% | 6: 0.49×, 67% |
+| NYSE | 1 Jul 2024 | 131: 1.05×, 21% | 1: 1.46× |
+| NYSE | 1 Jan 2025 | 156: 0.89×, 26% | 2: 1.19× |
+| NASDAQ | 1 Jul 2024 | 350: 0.94×, 31% | 5: 1.13×, 40% |
+| NASDAQ | 1 Jan 2025 | 451: 0.70×, 39% | 4: 1.35×, 0% |
+
+Not proven anywhere. On NSE the rule's picks did worse than the average penny share. In the US
+they did a little better, but on 1–5 shares.
+
+**Live** (`penny::build`, every 12 hours):
+- every tradeable penny share on NSE (the exchange store), NYSE and NASDAQ (the boards) is
+  checked with its latest statements;
+- Explore → Penny shares lists them, passing first, each saying why not;
+- Experimental names those that pass;
+- the US boards' traded value is the year's median, not 20 sessions (the boards keep only that).
 
 ## The momentum list in the US; the NYSE and NASDAQ boards (0.29)
 **The test** (`bin/lean_study`, `momentum.md`): each month, the top tenth of eligible shares

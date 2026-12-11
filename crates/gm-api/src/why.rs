@@ -366,6 +366,12 @@ async fn other(state: &AppState, symbol: &str) -> Option<serde_json::Value> {
                     "The lean was tested on NSE shares only, not on this market.",
                 )
             };
+            // In the US the lean showed no edge (0.29): its lights as facts, no Buy now / Avoid.
+            let maths: (i8, String) = if us {
+                (0, crate::boards::lights(&closes).unwrap_or_default())
+            } else {
+                (maths.0, maths.1.to_string())
+            };
             let mut sides = vec![
                 serde_json::json!({"side": "Maths", "direction": maths.0, "rung": rung,
                     "text": format!("{} {trend} {record}", maths.1)}),

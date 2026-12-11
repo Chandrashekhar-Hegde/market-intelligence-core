@@ -81,6 +81,9 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R71 | Feigenbaum, J. A. (2001). A statistical analysis of log-periodic precursors to financial crashes. *Quantitative Finance* 1(3), 346–360. | doi:10.1088/1469-7688/1/3/306 |
 | R74 | Ederington, L. H. (1979). The hedging performance of the new futures markets. *Journal of Finance* 34(1), 157–170. Holdings' hedge (0.23, #251). | doi:10.1111/j.1540-6261.1979.tb02077.x (checked on Crossref, 6 Dec 2026) |
 | R75 | Yartseva, A. (2025). The alchemy of multibagger stocks: an empirical investigation of factors that drive outperformance in the stock market. CAFE Working Paper 33, Birmingham City University. | RePEc:akf:cafewp:33 · open-access.bcu.ac.uk/16180 |
+| R76 | Crabel, T. (1990). *Day Trading with Short Term Price Patterns and Opening Range Breakout.* Traders Press, Greenville SC. | ISBN 0-934380-17-1 |
+| R77 | SEBI (2024). SEBI study finds that 7 out of 10 individual intraday traders in equity cash segment make losses. Press release 37/2024, 24 July 2024. | sebi.gov.in/media-and-notifications/press-releases/jul-2024/…_84948.html |
+| R78 | SEBI (2024). Updated SEBI study reveals 93% of individual traders incurred losses in equity F&O between FY22 and FY24. Press release, 23 September 2024. | sebi.gov.in/media-and-notifications/press-releases/sep-2024/…_86906.html |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

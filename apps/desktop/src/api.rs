@@ -756,6 +756,9 @@ pub struct Universe {
     /// NIFTY 50 today and against its 200-day average, in words (NSE and BSE, 0.29).
     #[serde(default)]
     pub market_today: Option<serde_json::Value>,
+    /// The penny tab's checks (0.29): symbol → {passes, why_not, business}.
+    #[serde(default)]
+    pub penny: Option<std::collections::HashMap<String, serde_json::Value>>,
     /// What to add to a listed symbol to open it (".NS", ".BO", or "" when it has its own).
     #[serde(default)]
     pub suffix: String,
@@ -1233,6 +1236,11 @@ pub async fn why(symbol: &str) -> Result<Value, String> {
 /// The news recorder's calibration, including the news-moved leans' live record (0.28).
 pub async fn calibration() -> Result<Value, String> {
     get("/api/v1/calibration").await
+}
+
+/// Intraday signals by market, their live record and the 60-session test (0.29).
+pub async fn intraday_signals() -> Result<Value, String> {
+    get("/api/v1/intraday_signals").await
 }
 
 /// Possible multibaggers: the business rule's study and today's candidates (0.28).

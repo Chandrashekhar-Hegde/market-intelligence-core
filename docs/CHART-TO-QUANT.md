@@ -363,7 +363,7 @@ with numbers.
    found from what came before past multibaggers, recommended in a way people understand.
 2. **What we did.** We followed every tradeable NSE listing from every month since 2016 for 3
    years (`bin/multibagger`), measured nine features known at the start, and fixed rules on
-   2016–19 to judge on 2020–23 (`analysis/penny.rs`).
+   2016–19 to judge on 2020–23 (`analysis/penny.rs` until 0.28; the safer limits now live in `analysis/potential.rs`).
 3. **The maths.**
    - Each outcome is the chained price multiple (close over previous close) at the peak and at 3
      years.
@@ -396,6 +396,46 @@ with numbers.
      first run, with banks in, picked 3 and 4 (medians 0.97× and 1.25×), no better.
    - **On screen:** Experimental lists the companies passing the rule today, labelled "not
      proven", with this record. It grows into a test as NSE's own results filings add years.
+8. **0.29: penny shares whose business is turning up, on NSE and in the US.** The owner asked
+   again (11 Dec 2026) for penny shares that could go 10× or 20×, in both primary markets. The
+   0.28 rule never looked at them: its ₹1 crore cut dropped most penny shares, and it needed a
+   profit in the earlier year, so a turnaround could never pass. The rule below was **written
+   here before the test was run** (11 Dec 2026, 13:30 IST):
+   - **Penny:**
+     - NSE: under ₹50, traded ₹10 lakh or more on a typical day (median of 20 sessions, as in
+       step 1).
+     - US (NYSE and NASDAQ): under $5, the SEC's general penny-stock price line (Exchange Act
+       Rule 3a51-1; exchange-listed shares are exempt from the legal definition, so here it is
+       only the price line), with $100,000 or more traded on a typical day.
+     - Company statements needed (funds drop out); banks, lenders and investment companies out
+       (no current assets).
+   - **The business turning up:** the last 4 quarters' sales 20% or more above the 4 before
+     (the last two years' sales when quarters are missing), and the last 4 quarters profitable
+     in total. A loss before is allowed (a turnaround).
+   - **Not a trap:** equity positive, debt at most equity, operating cash flow positive in the
+     latest year.
+   - **Step 1's safer filter:** price at least ₹5.20 (NSE) or $1 (US, the exchanges' minimum
+     bid), swings under 62% a year, not 76% or more under its 2-year high.
+   - **The test:** every penny share with statements at 1 Jul 2024 and at 1 Jan 2025 (results
+     counted 90 days after their period ends), followed to today, against every penny share
+     with statements at the same start. Measured: touched 2×, 5× and 10×; the multiple today;
+     lost half or more.
+     - NSE prices come from NSE's own files, so shares that crashed or stopped trading stay
+       in.
+     - US prices come from Yahoo, which drops delisted shares, so US losses are understated.
+   - **Result (11 Dec 2026): not proven, and on NSE the rule did worse than penny shares in
+     general.**
+     - **NSE:** from Jul 2024, 6 passed, median 0.56× and half lost half or more, against 146
+       penny shares at 0.61× (34% lost half). From Jan 2025, 6 passed, 0.49× and 67% lost half,
+       against 161 at 0.58×. No NSE penny share with statements reached 5×. The typical one lost
+       about 40%.
+     - **NYSE:** 1 and 2 passed (1.46×; median 1.19×), against 131 and 156 at 1.05× and 0.89×.
+     - **NASDAQ:** 5 and 4 passed (median 1.13× and 1.35×, one reaching 5.2× and another
+       3.4×), against 350 and 451 at 0.94× and 0.70× (9% and 3% touched 10×).
+     - The US picks did a little better, but 1–5 shares is luck-sized, and Yahoo's US data
+       leaves out those that were delisted.
+     - **On screen:** the list stays in Experimental with these numbers. Today 12 pass on NSE,
+       3 on NYSE and 7 on NASDAQ.
 
 ---
 
@@ -540,6 +580,45 @@ with numbers.
    - Yahoo's longer "max" history is not daily before about 2014, so the decade is the test.
 
 ---
+
+## 20. "People make 10–30% in an hour or two with intraday trading"
+1. **Original idea.** The owner's, 11 Dec 2026: there are no intraday signals for shares or
+   currencies ("buy now, buy later"), while people make 10, 20 or 30% within an hour or two.
+2. **What we did.**
+   - **Checked the claim against the regulator's data** [R77, R78]:
+     - 71% of individual intraday traders in India's equity cash market lost money in 2022-23,
+       and 80% of those trading more than 500 times a year;
+     - 93% of individual F&O traders lost money over 2021-24.
+   - **Tested the classic intraday rules**, fixed before testing (`analysis/intraday.rs`,
+     `bin/intraday`), on Yahoo's 5-minute bars for the last 60 sessions:
+     - opening-range breakout after 15 and 30 minutes [R76];
+     - the pullback to VWAP from 90 minutes in;
+     - long and short apart;
+     - NSE's 300 most traded shares, the S&P 500 and seven currency pairs.
+   - **Costs** a round trip:
+     - NSE 0.126% (`asset::EQUITY_INTRADAY`);
+     - the US 0.02%;
+     - currencies 0.072% (`asset::CURRENCY_FUTURES`).
+   - **The bar to pass:** with 18 tries, t ≥ 3 over days, and positive in both halves.
+3. **The maths.**
+   - **Breakout:** the range is the high and low of the first 15 or 30 minutes. The first bar
+     past it enters at the edge (a stop order), with the stop at the other edge. A bar crossing
+     both edges is skipped, because the order of events is unknown.
+   - **VWAP:** VWAP = Σ(typical price × volume) / Σ volume, with typical = (h + l + c)/3. The
+     side at 90 minutes is the trend. The first bar after that to touch VWAP and close back on
+     the trend's side enters at its close, stopped at the day's extreme so far.
+   - **Exits:** out 15 minutes before the close. A gap past the stop is taken in full.
+4. **Who.** Toby Crabel (opening range, 1990); VWAP is the execution benchmark of institutional
+   desks, and pulling back to it is a common day-trading rule.
+5. **References.** R76 (Crabel), R77 and R78 (SEBI).
+6. **Result.** None passed in any market:
+   - **NSE:** day-clustered t from −2.3 to −0.5.
+   - **US:** t from −1.4 to 0.3.
+   - **Currencies:** every rule lost reliably after NSE's currency-futures costs (t −3.0 to
+     −8.8), and only 15–30% of trades made money.
+
+   The live signals (Experimental → Intraday) are shown as rules with this record and a live
+   record that grows each session, never as a way to make 10% in an hour.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
