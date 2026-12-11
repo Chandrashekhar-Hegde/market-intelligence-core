@@ -802,7 +802,14 @@ pub async fn universe(
     if let Some((code, name, index, file)) = crate::boards::MARKETS.iter().find(|m| m.0 == market) {
         let empty = crate::boards::Board::default();
         let b = boards.get(*code).unwrap_or(&empty);
+        let label = match *code {
+            "nyse" => "NYSE",
+            "nasdaq" => "NASDAQ",
+            _ => "",
+        };
+        let penny = penny_checks(&state, label, "");
         let fits = |s: &Screened| match view {
+            "penny" => penny.contains_key(&s.symbol),
             "avoid" => s.verdict == Verdict::Avoid,
             "all" => true,
             "momentum" => s.verdict == Verdict::Consider && !s.etf && s.momentum_12_1.is_some(),
@@ -817,7 +824,9 @@ pub async fn universe(
             })
         };
         let mut items: Vec<&Screened> = b.items.iter().filter(|s| fits(s) && matches(s)).collect();
-        if view == "momentum" {
+        if view == "penny" {
+            sort_penny(&mut items, &penny);
+        } else if view == "momentum" {
             // The past year's strongest movers, as on NSE (0.29): the top 30 by 12-1 momentum.
             items.sort_by(|a, b| {
                 b.momentum_12_1
@@ -850,6 +859,8 @@ pub async fn universe(
             "n_avoid": b.items.len() - consider,
             "note": if b.refreshed.is_none() {
                 format!("{name}: the {index} are being fetched (one a second); {} so far, and the list fills in as they arrive.", b.items.len())
+            } else if view == "penny" {
+                penny_note(label)
             } else if view == "momentum" {
                 US_MOMENTUM.to_string()
             } else if crate::boards::is_listing_board(code) {
@@ -872,6 +883,7 @@ pub async fn universe(
             // tested on NSE and showed no edge in the US; the row's lights are in its reasons.
             "leans": items.iter().map(|s| (&s.symbol, serde_json::json!({"action": null, "spark": b.sparks.get(&s.symbol)}))).collect::<HashMap<_, _>>(),
             "lean_tested": false,
+            "penny": (view == "penny").then_some(&penny),
             "items": items,
         }));
     }
@@ -898,12 +910,47 @@ pub async fn universe(
             .filter(|t| last_day.is_none_or(|d| t.tick_time.with_timezone(&ist).date_naive() > d))
             .map(|t| (t.price, t.tick_time))
     };
+    let penny = penny_checks(&state, "NSE", ".NS");
     let market_today = market_today(
         store,
         state.stream.last("^NSEI").map(|t| (t.price, t.tick_time)),
         last_day,
         ist,
     );
+    if view == "penny" {
+        let mut m: Vec<&Screened> = screened
+            .iter()
+            .filter(|s| !s.etf && penny.contains_key(&s.symbol))
+            .filter(|s| {
+                needle.as_ref().is_none_or(|n| {
+                    s.symbol.contains(n.as_str())
+                        || store
+                            .names
+                            .get(&s.symbol)
+                            .is_some_and(|x| x.to_ascii_uppercase().contains(n.as_str()))
+                })
+            })
+            .collect();
+        sort_penny(&mut m, &penny);
+        return Json(serde_json::json!({
+            "as_of": store.days.iter().max(),
+            "days_of_history": store.days.len(),
+            "n_listings": screened.len(),
+            "n_consider": m.len(),
+            "n_avoid": 0,
+            "note": penny_note("NSE"),
+            "source": "NSE bhavcopy (nsearchives); company statements from Yahoo",
+            "market": market,
+            "markets": list,
+            "suffix": suffix,
+            "currency": "INR",
+            "market_today": market_today,
+            "names": names_of(&store.names, &m),
+            "leans": leans_of(&store.series, &m, &overlay, last_day, &live),
+            "penny": penny,
+            "items": m,
+        }));
+    }
     if view == "five_star" {
         // The partner's 5-Star Setup: liquid stocks whose checklist holds at the latest close
         // and that sit within 5% of the base's high (or have broken it). No call: the study
@@ -1084,6 +1131,43 @@ pub async fn universe(
         "leans": leans_of(&store.series, &items, &overlay, last_day, &live),
         "items": items,
     }))
+}
+
+/// Today's penny check for a board (from `penny::build`): symbol as the board lists it → whether
+/// it passes the potential rule and, if not, why.
+fn penny_checks(state: &AppState, label: &str, suffix: &str) -> HashMap<String, serde_json::Value> {
+    let live = state.penny.read().expect("penny lock");
+    live.as_ref()
+        .and_then(|v| v["markets"][label].as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|r| {
+            let sym = r["symbol"].as_str()?.trim_end_matches(suffix).to_string();
+            Some((sym, serde_json::json!({"passes": r["passes"], "why_not": r["why_not"], "business": r["business"]})))
+        })
+        .collect()
+}
+
+/// Passing first, then by traded value.
+fn sort_penny(items: &mut [&Screened], checks: &HashMap<String, serde_json::Value>) {
+    let passes = |s: &Screened| checks.get(&s.symbol).is_some_and(|c| c["passes"] == true);
+    items.sort_by(|a, b| {
+        passes(b)
+            .cmp(&passes(a))
+            .then(b.median_value.total_cmp(&a.median_value))
+    });
+}
+
+/// The penny tab's note: what a penny share is here, the rule, and the base rates.
+fn penny_note(label: &str) -> String {
+    let line = if label == "NSE" {
+        "under ₹50, traded ₹10 lakh or more on a typical day"
+    } else {
+        "under $5, traded $100,000 or more on a typical day"
+    };
+    format!(
+        "Penny shares on {label}: {line}. Rows passing the potential rule come first: sales up 20% or more on the year before, profitable over the last year (a turnaround counts), debt at most equity, cash coming in from the business, and the safer list's price, swing and fall limits. Each other row says why not. Not proven: the rule was written before its test, and one test of about two years is not proof. On NSE 2016–23, of shares under ₹10, 4% reached 10 times their price within 3 years and 37% were wiped out: if at all, a basket, with money you could lose."
+    )
 }
 
 /// The momentum list outside NSE (0.29), with the US test (`bin/lean_study --market us`).

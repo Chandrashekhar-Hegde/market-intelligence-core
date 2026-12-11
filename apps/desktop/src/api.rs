@@ -756,6 +756,9 @@ pub struct Universe {
     /// NIFTY 50 today and against its 200-day average, in words (NSE and BSE, 0.29).
     #[serde(default)]
     pub market_today: Option<serde_json::Value>,
+    /// The penny tab's checks (0.29): symbol → {passes, why_not, business}.
+    #[serde(default)]
+    pub penny: Option<std::collections::HashMap<String, serde_json::Value>>,
     /// What to add to a listed symbol to open it (".NS", ".BO", or "" when it has its own).
     #[serde(default)]
     pub suffix: String,

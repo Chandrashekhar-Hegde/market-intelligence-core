@@ -44,6 +44,9 @@ pub struct Screened {
     #[serde(default)]
     pub return_1m: f64,
     pub worst_fall_1y: f64,
+    /// Against the highest point of the last 2 years (500 sessions): −0.3 is 30% under it (0.29).
+    #[serde(default)]
+    pub from_high_2y: Option<f64>,
     pub last_close: f64,
     /// 12-1 month momentum: the return over the past year, skipping the last month. None under
     /// 271 trading days.
@@ -181,8 +184,18 @@ fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close
         let n = returns.len();
         returns[n - 271..n - 21].iter().sum::<f64>().exp_m1()
     });
+    // The fall from the 2-year high, walked on log returns (500 sessions; None under a year).
+    let from_high_2y = (returns.len() >= 250).then(|| {
+        let (mut level, mut high) = (0.0f64, 0.0f64);
+        for r in &returns[returns.len().saturating_sub(500)..] {
+            level += r;
+            high = high.max(level);
+        }
+        (level - high).exp_m1()
+    });
     Screened {
         momentum_12_1,
+        from_high_2y,
         symbol: symbol.to_string(),
         etf: is_etf(symbol, None),
         n_days: returns.len(),

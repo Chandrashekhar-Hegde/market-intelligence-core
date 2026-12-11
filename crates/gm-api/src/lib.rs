@@ -62,6 +62,7 @@ mod explain;
 mod funds;
 mod lean;
 mod news_move;
+pub mod penny;
 pub mod plan;
 mod portfolio;
 pub mod recorder;
@@ -105,6 +106,8 @@ struct AppState {
     warnings: exchange::SharedWarnings,
     /// Other exchanges' index members, screened (`boards`).
     markets: boards::Shared,
+    /// Today's check of every tradeable penny share (`penny`, 0.29).
+    penny: penny::Shared,
     /// AMFI's mutual funds, grouped by use.
     funds: funds::Shared,
     /// The data volume (GM_DATA_DIR): snapshots of the Today list and the brief live here.
@@ -210,6 +213,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         explained: Arc::default(),
         exchange: Arc::default(),
         markets: Arc::default(),
+        penny: Arc::default(),
         warnings: Arc::default(),
         funds: Arc::default(),
         data_dir: config.data_dir.clone(),
@@ -264,6 +268,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
     brief::load_snapshot(&state);
     exchange::load_snapshot(&state);
     boards::load_snapshot(&state);
+    penny::load_snapshot(&state);
     funds::load_snapshot(&state);
     company::load(&state);
     company::load_book(&state);
@@ -292,6 +297,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         today::spawn_warmer(state.clone());
         exchange::spawn(state.clone());
         boards::spawn(state.clone());
+        penny::spawn(state.clone());
         funds::spawn(state.clone());
         day_trade::spawn(state.clone());
         company::spawn(state.clone());
@@ -2797,8 +2803,18 @@ async fn calibrate(
 
 /// Possible multibaggers (0.28, Experimental): the business rule, its test from mid-2024 in each
 /// market, and the companies passing it at the study's last run (`bin/potential`).
-async fn potential() -> Json<serde_json::Value> {
-    Json(serde_json::from_str(include_str!("potential.json")).unwrap_or_default())
+async fn potential(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let mut v: serde_json::Value =
+        serde_json::from_str(include_str!("potential.json")).unwrap_or_default();
+    // 0.29: penny shares whose business is turning up: the test (`bin/penny`) and today's list.
+    v["penny_study"] = serde_json::from_str(include_str!("penny.json")).unwrap_or_default();
+    v["penny_live"] = state
+        .penny
+        .read()
+        .expect("penny lock")
+        .clone()
+        .unwrap_or_default();
+    Json(v)
 }
 
 /// The calibration run so far: what was recorded, what prices did after each kind of news, and
@@ -4902,6 +4918,13 @@ mod tests {
             "sparks": {},
         }});
         std::fs::write(dir.join("markets.json"), boards.to_string()).unwrap();
+        // 0.29: today's penny check, as the daily task saves it.
+        let penny = serde_json::json!({"as_of": "2026-11-28T20:00:00Z", "markets": {"NASDAQ": [
+            {"symbol": "SLOW", "passes": false, "why_not": "sales not up 20% on the year before"},
+            {"symbol": "FAST", "passes": true, "why_not": null,
+             "business": {"sales_now": 130.0, "sales_before": 100.0, "profit_now": 5.0}},
+        ]}});
+        std::fs::write(dir.join("penny.json"), penny.to_string()).unwrap();
         let app = build_app(ApiConfig {
             yahoo_base_url: Some("http://127.0.0.1:9".into()),
             data_dir: Some(dir.clone()),
@@ -4929,6 +4952,35 @@ mod tests {
         let (_, mo) = get_json(app.clone(), "/api/v1/universe?market=nasdaq&view=momentum").await;
         assert_eq!(mo["items"][0]["symbol"], "FAST", "{mo}");
         assert!(mo["note"].as_str().unwrap().contains("t 1.7"), "{mo}");
+        // The penny tab: the shares checked today, passing first, each with its check.
+        let (_, pe) = get_json(app.clone(), "/api/v1/universe?market=nasdaq&view=penny").await;
+        let syms: Vec<&str> = pe["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["symbol"].as_str().unwrap())
+            .collect();
+        assert_eq!(syms, ["FAST", "SLOW"], "{pe}");
+        assert_eq!(
+            pe["penny"]["SLOW"]["why_not"],
+            "sales not up 20% on the year before"
+        );
+        assert!(
+            pe["note"]
+                .as_str()
+                .unwrap()
+                .starts_with("Penny shares on NASDAQ: under $5"),
+            "{pe}"
+        );
+        let (_, pot) = get_json(app.clone(), "/api/v1/potential").await;
+        assert_eq!(
+            pot["penny_live"]["markets"]["NASDAQ"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "{pot}"
+        );
         assert_eq!(jp["suffix"], "", "members carry their own suffix");
         assert_eq!(jp["currency"], "JPY");
         assert_eq!(

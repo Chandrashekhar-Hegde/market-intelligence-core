@@ -67,6 +67,7 @@ impl ExploreView {
         };
         let view = match std::env::var("GM_DESKTOP_EXPLORE").as_deref() {
             Ok("momentum") => "momentum",
+            Ok("penny") => "penny",
             _ => "consider",
         };
         let mut v = Self {
@@ -219,6 +220,11 @@ impl ExploreView {
         matches!(self.market.as_str(), "nyse" | "nasdaq" | "us")
     }
 
+    /// Where the penny tab is (0.29): NSE, BSE, NYSE and NASDAQ.
+    fn penny_boards(&self) -> bool {
+        matches!(self.market.as_str(), "nse" | "bse" | "nyse" | "nasdaq")
+    }
+
     fn choose_market(&mut self, code: String, cx: &mut Context<Self>) {
         self.market = code;
         if !self.india() {
@@ -226,6 +232,7 @@ impl ExploreView {
             self.kind = "all";
             if matches!(self.view, "five_star" | "buy_now")
                 || (self.view == "momentum" && !self.us())
+                || (self.view == "penny" && !self.penny_boards())
             {
                 self.view = "consider";
             }
@@ -317,6 +324,9 @@ impl Render for ExploreView {
                     .child(self.tab("v-avoid", "Avoid: hard to sell or risky", Some("avoid"), None, cx))
                     .when(self.us(), |r| {
                         r.child(self.tab("v-momentum", "Rose most in a year", Some("momentum"), None, cx))
+                    })
+                    .when(self.penny_boards(), |r| {
+                        r.child(self.tab("v-penny", "Penny shares", Some("penny"), None, cx))
                     })
                     .when(india, |r| {
                         r.child(self.tab("v-buy-now", "Buy now", Some("buy_now"), None, cx))
@@ -816,6 +826,7 @@ impl Render for ExploreView {
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(row_lean.impact_10l.map_or("–".to_string(), |m| format!("{:.2}%", m * 100.0))))
                             .child(div().flex_1().min_w_0().pl_4().text_sm().text_color(muted).truncate().child(match (self.view, l.momentum_12_1) {
                                 ("momentum", Some(m)) => format!("Rose {} over the past year (skipping the last month). {}", fmt::pct(m), l.reasons.join(" ")),
+                                ("penny", _) => penny_row(u.penny.as_ref().and_then(|p| p.get(&l.symbol))),
                                 _ => [row_lean.driver.as_ref().map(|d| format!("Changed by today's news: {}", d.words)).unwrap_or_default(), name.clone().unwrap_or_default(), l.reasons.join(" ")]
                                     .into_iter()
                                     .filter(|s| !s.is_empty())
@@ -868,6 +879,26 @@ fn what_happened(funds: &[crate::api::Fund]) -> Option<String> {
 }
 
 /// A day's traded value in rupees, short enough for its column: ₹2.7 lakh cr, ₹842 cr, ₹74 lakh.
+/// A penny row's line (0.29): passes the potential rule, with its sales growth; or why not.
+pub fn penny_row(c: Option<&serde_json::Value>) -> String {
+    let Some(c) = c else {
+        return "Not checked yet.".to_string();
+    };
+    if c["passes"] == true {
+        let b = &c["business"];
+        let f = |k: &str| b[k].as_f64().unwrap_or(f64::NAN);
+        format!(
+            "Passes the potential rule: sales {:+.0}% on the year before, profitable over the last year, debt under its equity. Not proven.",
+            (f("sales_now") / f("sales_before") - 1.0) * 100.0
+        )
+    } else {
+        format!(
+            "Not on the list: {}.",
+            c["why_not"].as_str().unwrap_or("not checked")
+        )
+    }
+}
+
 /// What each action means, with how it did across NSE (`guide::LEAN_STUDY`).
 fn what_to_do_key(india: bool, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
@@ -930,6 +961,20 @@ fn traded(v: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_penny_row_says_it_passes_or_why_not() {
+        let pass = serde_json::json!({"passes": true, "business": {"sales_now": 130.0, "sales_before": 100.0}});
+        assert_eq!(
+            super::penny_row(Some(&pass)),
+            "Passes the potential rule: sales +30% on the year before, profitable over the last year, debt under its equity. Not proven."
+        );
+        let fail = serde_json::json!({"passes": false, "why_not": "debt above its equity"});
+        assert_eq!(
+            super::penny_row(Some(&fail)),
+            "Not on the list: debt above its equity."
+        );
+        assert_eq!(super::penny_row(None), "Not checked yet.");
+    }
 
     #[test]
     fn traded_values_fit_their_column() {

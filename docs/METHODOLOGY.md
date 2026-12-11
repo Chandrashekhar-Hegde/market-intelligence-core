@@ -478,7 +478,7 @@ The app's standing advice to a holder is "hold less when it moves more than usua
   - touched 10× 2.7% of the time, against 4.0% for every penny share;
   - were wiped out 40.7%, against 22.3%;
   - ended at a median 1.34×, against 1.82×.
-- **The safer list** (fixed on 2016–19; constants in `penny.rs`): price ≥ ₹5.20, swings under
+- **The safer list** (fixed on 2016–19; constants in `penny.rs` until 0.28, now `potential.rs`): price ≥ ₹5.20, swings under
   62% a year, not 76% or more under the 2-year high. In 2020–23: wiped out 12.8% (against 22.3%),
   median 1.95× (against 1.82×), touched 10× 3.6% (against 4.0%).
 - **The small-cap window:**
@@ -574,6 +574,37 @@ Business numbers, not price: the rule and its first test are in `docs/CHART-TO-Q
 - **Yahoo revenue (found here, 11 Dec 2026):** Yahoo now returns `TotalRevenue` empty and serves
   sales as `OperatingRevenue`. The parser takes the second when the first is missing, which also
   restored sales in the company checks on Instrument.
+
+## Penny shares with potential, NSE and US (0.29, `analysis/potential.rs`, `bin/penny`, `penny.rs`)
+The rule is in CHART-TO-QUANT §15 step 8, written before the test. It has three parts:
+- **Price:** penny shares by price and trading.
+- **The business turning up:**
+  - sales up 20% or more;
+  - profitable over the last year, so a turnaround counts;
+  - debt at most equity;
+  - operating cash flow positive.
+- **The 0.25 safer limits.**
+
+**Inputs** (`penny::business_of`):
+- the last 4 quarters against the 4 before when Yahoo has 8 in a row, otherwise the last two
+  years;
+- every period counted 90 days after it ends;
+- lenders left out (no current assets).
+
+**Test** (`bin/penny`):
+- **Starts:** 1 Jul 2024 and 1 Jan 2025, every tradeable penny share with statements, followed to
+  today.
+- **Where the prices come from:**
+  - NSE from its own files, so crashes and delistings stay in;
+  - the US from Yahoo for today's NYSE and NASDAQ listings, so US losses are understated.
+- **Results:** below.
+
+**Live** (`penny::build`, every 12 hours):
+- every tradeable penny share on NSE (the exchange store), NYSE and NASDAQ (the boards) is
+  checked with its latest statements;
+- Explore → Penny shares lists them, passing first, each saying why not;
+- Experimental names those that pass;
+- the US boards' traded value is the year's median, not 20 sessions (the boards keep only that).
 
 ## The momentum list in the US; the NYSE and NASDAQ boards (0.29)
 **The test** (`bin/lean_study`, `momentum.md`): each month, the top tenth of eligible shares

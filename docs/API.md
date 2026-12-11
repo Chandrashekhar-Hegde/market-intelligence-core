@@ -256,6 +256,11 @@ It also returns:
 `over_average`, `live`, `words`). Each `leans` entry has `live_at` when today's live price is in
 its action and sparkline.
 
+**Penny shares (0.29):** `view=penny` on `nse`, `bse`, `nyse` and `nasdaq` lists the tradeable
+penny shares checked today, the ones passing the potential rule first, with `penny[symbol]` =
+`{passes, why_not, business}`. `/api/v1/potential` adds `penny_study` (`bin/penny`'s test) and
+`penny_live` (today's check by board).
+
 **The US boards (0.29):** `market=nyse` and `market=nasdaq` list every common stock on that
 exchange (NYSE American with the NYSE) from Nasdaq Trader's daily directory. `market=us` is now
 named "US (S&P 500)".

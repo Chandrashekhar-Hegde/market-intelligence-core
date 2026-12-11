@@ -263,6 +263,22 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `CONSOLIDATION_MIN` | 5 | Display | At least a trading week of tight bars |
 | `CONSOLIDATION_ATR` | 1.5 | Estimated | A random walk's 5-bar range is about 2.7 ATR (√5 × 1.2), so 1.5 is tight; a steady trend of half an ATR a day breaks it (test) |
 
+## Penny shares with potential (`potential.rs`, 0.29)
+Written in CHART-TO-QUANT §15 step 8 before the test was run.
+
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `PENNY_INR` | ₹50 | Convention | A common Indian line for penny shares; the 0.25 study reported ₹10, ₹20 and ₹50 bands |
+| `PENNY_USD` | $5 | Cited | The SEC's general penny-stock price line, Exchange Act Rule 3a51-1 (exchange-listed shares are exempt from the legal definition; used here as the price line) |
+| `MIN_TRADED_INR` | ₹10 lakh a day | Convention | As in the 0.25 study: enough to buy and sell ₹10,000s without moving the price much |
+| `MIN_TRADED_USD` | $100,000 a day | Convention | The same idea in the US |
+| `SALES_GROWTH` | 20% | Convention | Sales clearly growing; a reason, not a tested edge |
+| `MAX_DEBT_TO_EQUITY` | 1 | Convention | Debt no more than what the owners have in |
+| `MIN_PRICE_INR` | ₹5.20 | Estimated | The 0.25 study's safer list (the bottom fifth of penny prices was 52% wiped out) |
+| `MIN_PRICE_USD` | $1 | Cited | NYSE and NASDAQ continued-listing minimum bid price |
+| `MAX_SWING` | 62% a year | Estimated | The 0.25 study's safer list |
+| `MAX_FALL` | 76% under the 2-year high | Estimated | The 0.25 study's safer list |
+
 ## Possible multibaggers (`bin/potential`, 0.28)
 The penny view and `penny.rs` were removed in 0.28; their study stays in `bin/multibagger`.
 The rule below was fixed before the test was run. Leaving out banks, lenders and investment companies was added after the first run (their free cash flow means nothing); both runs are reported in CHART-TO-QUANT §15.

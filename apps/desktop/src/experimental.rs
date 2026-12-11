@@ -64,6 +64,72 @@ pub fn news_flips_line(c: &serde_json::Value) -> String {
     }
 }
 
+/// Penny shares with potential (0.29): the test from each start, per market, in sentences.
+pub fn penny_study_lines(p: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let to = p["to"].as_str().unwrap_or("");
+    for m in p["markets"].as_array().into_iter().flatten() {
+        let market = m["market"].as_str().unwrap_or("");
+        for t in m["tests"].as_array().into_iter().flatten() {
+            let (all, rule) = (&t["all"], &t["rule"]);
+            let pc = |v: &serde_json::Value, k: &str| {
+                format!("{:.0}%", v[k].as_f64().unwrap_or(0.0) * 100.0)
+            };
+            let x = |v: &serde_json::Value| {
+                v["median"]
+                    .as_f64()
+                    .map_or("–".to_string(), |x| format!("{x:.2}×"))
+            };
+            out.push(match rule["n"].as_u64().unwrap_or(0) {
+                0 => format!("{market}, from {}: no penny share passed, so no record yet.", t["start"].as_str().unwrap_or("")),
+                n => format!(
+                    "{market}, from {} to {to}: the {n} passing ended at a median {} ({} touched 2×, {} touched 10×, {} lost half or more); all {} penny shares with statements: {} ({}, {}, {}).",
+                    t["start"].as_str().unwrap_or(""),
+                    x(rule), pc(rule, "touched_2x"), pc(rule, "touched_10x"), pc(rule, "lost_half"),
+                    all["n"], x(all), pc(all, "touched_2x"), pc(all, "touched_10x"), pc(all, "lost_half"),
+                ),
+            });
+        }
+    }
+    out
+}
+
+/// Today's penny shares passing the rule, per market: "NSE (3): Name (SYM, ₹12.40) · …".
+pub fn penny_live_lines(p: &serde_json::Value) -> Vec<String> {
+    let Some(markets) = p["markets"].as_object() else {
+        return vec!["Today's check is running; it fills in within the hour.".to_string()];
+    };
+    markets
+        .iter()
+        .map(|(label, rows)| {
+            let rows = rows.as_array().cloned().unwrap_or_default();
+            let pass: Vec<String> = rows
+                .iter()
+                .filter(|r| r["passes"] == true)
+                .map(|r| {
+                    let sym = r["symbol"].as_str().unwrap_or("");
+                    let cur = if label == "NSE" { "₹" } else { "$" };
+                    format!(
+                        "{} ({sym}, {cur}{:.2})",
+                        r["name"].as_str().unwrap_or(sym),
+                        r["price"].as_f64().unwrap_or(0.0)
+                    )
+                })
+                .collect();
+            format!(
+                "{label}: {} of {} penny shares pass{}",
+                pass.len(),
+                rows.len(),
+                if pass.is_empty() {
+                    ".".to_string()
+                } else {
+                    format!(": {}", pass.join(" · "))
+                }
+            )
+        })
+        .collect()
+}
+
 /// Possible multibaggers (`/api/v1/potential`): the rule, then per market how the companies
 /// passing it on the test's start did against every small company, then today's candidates.
 pub fn potential_lines(p: &serde_json::Value) -> Vec<String> {
@@ -161,6 +227,24 @@ impl Render for ExperimentalView {
             .child(
                 ui::card(cx)
                     .mt_3()
+                    .child(div().text_lg().font_weight(FontWeight::BOLD).child("Penny shares with potential: not proven"))
+                    .child(div().text_sm().child(
+                        "Penny shares (NSE under ₹50, the US under $5, traded every day) whose business is turning up: sales up 20% or more, profitable over the last year (a turnaround counts), debt at most equity, cash coming in, and the safer list's limits. The rule was written before its test. Explore → Penny shares lists every penny share with why it passes or not.",
+                    ))
+                    .children(self.potential.as_ref().map_or_else(Vec::new, |p| {
+                        penny_live_lines(&p["penny_live"])
+                            .into_iter()
+                            .chain(penny_study_lines(&p["penny_study"]))
+                            .map(|l| div().mt_1().text_sm().child(l))
+                            .collect()
+                    }))
+                    .child(div().text_xs().text_color(muted).child(
+                        "On NSE 2016–23, of shares under ₹10, 4% reached 10 times their price within 3 years and 37% were wiped out. If at all, a basket, with money you could lose.",
+                    )),
+            )
+            .child(
+                ui::card(cx)
+                    .mt_3()
                     .child(div().text_lg().font_weight(FontWeight::BOLD).child("Possible multibaggers: not proven"))
                     .children(self.potential.as_ref().map_or_else(
                         || vec![div().text_sm().child("Loading the study…")],
@@ -188,6 +272,28 @@ impl Render for ExperimentalView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_penny_card_reads_as_sentences() {
+        let study = serde_json::json!({"to": "2026-12-11", "markets": [{"market": "NSE", "tests": [
+            {"start": "2024-07-01", "rule": {"n": 4, "median": 1.5, "touched_2x": 0.5, "touched_10x": 0.0, "lost_half": 0.25},
+             "all": {"n": 300, "median": 1.1, "touched_2x": 0.2, "touched_10x": 0.01, "lost_half": 0.15}}]}]});
+        assert_eq!(
+            super::penny_study_lines(&study)[0],
+            "NSE, from 2024-07-01 to 2026-12-11: the 4 passing ended at a median 1.50× (50% touched 2×, 0% touched 10×, 25% lost half or more); all 300 penny shares with statements: 1.10× (20%, 1%, 15%)."
+        );
+        let live = serde_json::json!({"markets": {"NSE": [
+            {"symbol": "ABC.NS", "name": "Abc Ltd", "price": 12.4, "passes": true},
+            {"symbol": "XYZ.NS", "passes": false}]}});
+        assert_eq!(
+            super::penny_live_lines(&live)[0],
+            "NSE: 1 of 2 penny shares pass: Abc Ltd (ABC.NS, ₹12.40)"
+        );
+        assert!(
+            super::penny_live_lines(&serde_json::json!(null))[0]
+                .starts_with("Today's check is running")
+        );
+    }
+
     #[test]
     fn the_multibagger_study_reads_as_sentences() {
         let p = serde_json::json!({"start": "2024-07-01", "to": "2026-12-10", "rule": "small, cheap",

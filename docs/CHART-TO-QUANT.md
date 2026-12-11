@@ -363,7 +363,7 @@ with numbers.
    found from what came before past multibaggers, recommended in a way people understand.
 2. **What we did.** We followed every tradeable NSE listing from every month since 2016 for 3
    years (`bin/multibagger`), measured nine features known at the start, and fixed rules on
-   2016–19 to judge on 2020–23 (`analysis/penny.rs`).
+   2016–19 to judge on 2020–23 (`analysis/penny.rs` until 0.28; the safer limits now live in `analysis/potential.rs`).
 3. **The maths.**
    - Each outcome is the chained price multiple (close over previous close) at the peak and at 3
      years.
@@ -396,6 +396,33 @@ with numbers.
      first run, with banks in, picked 3 and 4 (medians 0.97× and 1.25×), no better.
    - **On screen:** Experimental lists the companies passing the rule today, labelled "not
      proven", with this record. It grows into a test as NSE's own results filings add years.
+8. **0.29: penny shares whose business is turning up, on NSE and in the US.** The owner asked
+   again (11 Dec 2026) for penny shares that could go 10× or 20×, in both primary markets. The
+   0.28 rule never looked at them: its ₹1 crore cut dropped most penny shares, and it needed a
+   profit in the earlier year, so a turnaround could never pass. The rule below was **written
+   here before the test was run** (11 Dec 2026, 13:30 IST):
+   - **Penny:**
+     - NSE: under ₹50, traded ₹10 lakh or more on a typical day (median of 20 sessions, as in
+       step 1).
+     - US (NYSE and NASDAQ): under $5, the SEC's general penny-stock price line (Exchange Act
+       Rule 3a51-1; exchange-listed shares are exempt from the legal definition, so here it is
+       only the price line), with $100,000 or more traded on a typical day.
+     - Company statements needed (funds drop out); banks, lenders and investment companies out
+       (no current assets).
+   - **The business turning up:** the last 4 quarters' sales 20% or more above the 4 before
+     (the last two years' sales when quarters are missing), and the last 4 quarters profitable
+     in total. A loss before is allowed (a turnaround).
+   - **Not a trap:** equity positive, debt at most equity, operating cash flow positive in the
+     latest year.
+   - **Step 1's safer filter:** price at least ₹5.20 (NSE) or $1 (US, the exchanges' minimum
+     bid), swings under 62% a year, not 76% or more under its 2-year high.
+   - **The test:** every penny share with statements at 1 Jul 2024 and at 1 Jan 2025 (results
+     counted 90 days after their period ends), followed to today, against every penny share
+     with statements at the same start. Measured: touched 2×, 5× and 10×; the multiple today;
+     lost half or more.
+     - NSE prices come from NSE's own files, so shares that crashed or stopped trading stay
+       in.
+     - US prices come from Yahoo, which drops delisted shares, so US losses are understated.
 
 ---
 
