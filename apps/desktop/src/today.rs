@@ -1,5 +1,5 @@
 //! Today: every instrument in the list with one action and one line.
-use gpui_kit::AppContext as _;
+
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -27,8 +27,6 @@ pub struct TodayView {
     /// "Buy today" from the whole NSE (0.26).
     suggest: Option<serde_json::Value>,
     _suggest: Option<Task<()>>,
-    /// "Day trade today" (0.24).
-    day: gpui_kit::Entity<crate::day_trade::DayTradeView>,
 }
 
 /// The rows' prices are refreshed from the live stream this often (as on Explore).
@@ -60,7 +58,6 @@ impl TodayView {
             _tasks: [task, brief],
             _reload: None,
             _brief_reload: None,
-            day: cx.new(crate::day_trade::DayTradeView::new),
             suggest: None,
             _suggest: Some(Self::fetch_suggest(cx)),
             _poll: cx.spawn(async move |this, cx| {
@@ -135,7 +132,7 @@ impl TodayView {
                         .gap_2()
                         .items_center()
                         .child(div().text_lg().font_weight(FontWeight::BOLD).child("Buy today"))
-                        .child(div().text_xs().text_color(muted).child("from every liquid NSE share · a lean, not a proven edge")),
+                        .child(div().text_xs().text_color(muted).child("a basket: split the money equally across them · a lean, not a proven edge")),
                 )
                 .child(div().text_sm().text_color(muted).child(v["market"]["text"].as_str().unwrap_or("").to_string()))
                 .children(rows.iter().enumerate().map(|(k, r)| {
@@ -155,7 +152,7 @@ impl TodayView {
                     d.child(div().text_sm().text_color(muted).child(format!("Held back for a red flag in the company: {}.", held.join(", "))))
                 })
                 .child(div().text_xs().text_color(muted).child(
-                    "How: every liquid NSE share rising and calm, ranked by the year's rise; each company read for red flags. On NSE since 2016, shares like these beat the average share by 0.84% a month. Click one for the full reasons.",
+                    "Why a basket: on NSE since 2016, shares like these beat the average share by 0.84% a month together, but one alone is close to a coin toss (it rose after costs in 51% of months, any share 49%). How: every liquid NSE share rising and calm, ranked by the year's rise; each company read for red flags. Click one for its reasons.",
                 )),
         )
     }
@@ -543,7 +540,6 @@ impl Render for TodayView {
             // What to sell now, what to buy today, then today's day trades: what to act on first.
             .children(self.sell_now_card(cx))
             .children(self.buy_today_card(cx))
-            .child(self.day.clone())
             .child(self.brief_card(cx));
         for (k, title) in titles.iter().enumerate() {
             // Not sorted by each share's own record: on NSE, ranking by it did worse than chance.

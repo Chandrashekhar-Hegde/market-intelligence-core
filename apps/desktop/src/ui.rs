@@ -102,7 +102,7 @@ pub struct Held<'a> {
     pub avg200: f64,
     pub recent: &'a [f64],
     pub currency: &'a str,
-    /// An NSE or BSE share: its Sell now record is NSE's; elsewhere it is untested (0.27).
+    /// An NSE or BSE share (not a fund): the only kind the Sell now rules were tested on.
     pub nse: bool,
 }
 
@@ -117,7 +117,8 @@ impl<'a> Held<'a> {
             avg200: item.lean.as_ref().map_or(0.0, |l| l.flip_level),
             recent: &item.spark[n.saturating_sub(gm_domain::analysis::lean::TRAIL_DAYS)..],
             currency: item.currency.as_deref().unwrap_or("INR"),
-            nse: item.symbol.ends_with(".NS") || item.symbol.ends_with(".BO"),
+            nse: (item.symbol.ends_with(".NS") || item.symbol.ends_with(".BO"))
+                && item.instrument_type.as_deref() != Some("ETF"),
         }
     }
 }
@@ -127,6 +128,11 @@ impl<'a> Held<'a> {
 /// (`bin/lean_study`). `(urgent, words)`, or None.
 pub fn sell_now_line(h: &Held) -> Option<(bool, String)> {
     use gm_domain::analysis::lean::{SellNow, sell_now};
+    // Only where it was tested (principle 1, frozen 10 Dec 2026): NSE and BSE shares, not funds,
+    // not other markets.
+    if !h.nse {
+        return None;
+    }
     let why = sell_now(h.price?, h.change, h.usual, h.avg200, h.recent)?;
     let money = |v: f64| match h.currency {
         "INR" | "" => format!("₹{}", crate::fmt::price(v)),
@@ -136,26 +142,16 @@ pub fn sell_now_line(h: &Held) -> Option<(bool, String)> {
         SellNow::Urgent { change, usual } => (
             true,
             format!(
-                "Urgent: sell now if you own it. Down {:.1}% today ({:.1} times a usual day) and under its 200-day average: {}",
+                "Urgent: sell now if you own it. Down {:.1}% today ({:.1} times a usual day) and under its 200-day average: on NSE, shares that did this lagged the average share by 2.2% over the next month.",
                 -change * 100.0,
                 -change / usual,
-                if h.nse {
-                    "on NSE, shares that did this lagged the average share by 2.2% over the next month."
-                } else {
-                    "tested on NSE shares only (they lagged by 2.2% over the next month), not on this market."
-                }
             ),
         ),
         SellNow::BelowHigh { high, .. } => (
             false,
             format!(
-                "Sell now if you own it: 10% or more under its highest close this month ({}). {}",
+                "Sell now if you own it: 10% or more under its highest close this month ({}). On NSE, shares like this lagged the average share by 0.7% over the next month.",
                 money(high),
-                if h.nse {
-                    "On NSE, shares like this lagged the average share by 0.7% over the next month."
-                } else {
-                    "Tested on NSE shares only (they lagged by 0.7% over the next month), not on this market."
-                }
             ),
         ),
     })
@@ -436,10 +432,11 @@ mod tests {
             currency: "USD",
             nse: false,
         };
-        let (u, words) = sell_now_line(&off).unwrap();
+        // Outside NSE shares the rule is untested, so it says nothing (principle 1, 0.28).
+        assert!(sell_now_line(&off).is_none());
+        let off_nse = Held { nse: true, ..off };
+        let (u, words) = sell_now_line(&off_nse).unwrap();
         assert!(!u && words.contains("(99.00 USD)"), "{words}");
-        // Outside NSE the record is named as NSE's, untested here (0.27).
-        assert!(words.ends_with("not on this market."), "{words}");
         let fine = Held {
             price: Some(98.0),
             change: 0.0,

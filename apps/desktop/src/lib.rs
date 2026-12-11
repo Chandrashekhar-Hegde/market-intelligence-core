@@ -6,6 +6,7 @@ mod chart;
 mod compare;
 mod day_trade;
 mod decision;
+pub mod experimental;
 mod explore;
 mod fmt;
 mod futures;

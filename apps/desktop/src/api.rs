@@ -1218,6 +1218,11 @@ pub async fn why(symbol: &str) -> Result<Value, String> {
     get(&format!("/api/v1/why?symbol={}", enc(symbol))).await
 }
 
+/// The news recorder's calibration, including the news-moved leans' live record (0.28).
+pub async fn calibration() -> Result<Value, String> {
+    get("/api/v1/calibration").await
+}
+
 /// Today's chart signals on a share, each with its NSE record, beside the maths (0.26).
 pub async fn chart_signals(symbol: &str) -> Result<Value, String> {
     get(&format!("/api/v1/chart_signals?symbol={}", enc(symbol))).await

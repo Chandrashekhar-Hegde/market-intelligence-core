@@ -9,13 +9,15 @@ use gpui_kit::{
 
 use crate::{tokens, ui};
 
-/// The NSE study of the lean (`bin/physics`, 1,185 liquid shares since 2016): the share of
-/// months that rose more than costs after each kind of day, and the average month after costs.
+/// The NSE study of the lean (`bin/lean_study`, liquid NSE shares at each month's start since
+/// 2016, corrected for unadjusted splits in 0.27): the share of months that rose more than costs,
+/// and the average month after costs. Wait is every share that is neither Buy now nor Avoid, from
+/// the study's totals.
 pub(crate) const LEAN_STUDY: [(Option<LeanAction>, f64, f64); 4] = [
-    (Some(LeanAction::BuyNow), 0.533, 0.0227),
-    (Some(LeanAction::Wait), 0.507, 0.0160),
-    (Some(LeanAction::Avoid), 0.495, 0.0105),
-    (None, 0.510, 0.0161),
+    (Some(LeanAction::BuyNow), 0.509, 0.0182),
+    (Some(LeanAction::Wait), 0.484, 0.0105),
+    (Some(LeanAction::Avoid), 0.482, 0.0056),
+    (None, 0.491, 0.0114),
 ];
 
 /// "How to read a lean", drawn with the same pieces the screens use.
@@ -62,8 +64,7 @@ fn how_to_read_a_lean(cx: &App) -> Div {
         .child(vote("Momentum", State::Against, "down over the past year", "Red when the past year (leaving out the last month) fell."))
         .child(vote("Swings", State::Against, "swinging more than usual", "Red when it moves more than usual: wait for it to settle."))
         .child(vote("Big fall", State::Neutral, "none this month", "Red after one of its worst days in the last month: moves stay larger for weeks after."))
-        .child(vote("News", State::For, "strong good news", "Today's headlines about it, when they are strong."))
-        .child(vote("5-Star", State::Neutral, "the checklist doesn't pass", "The partner's five-point checklist, for single NSE shares."))
+        .child(vote("News", State::Against, "bad news today", "Today's headlines about it. Bad news can hold a share back; good news never makes it Buy now, because on NSE news showed no edge after its day."))
         .child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child("The bar"))
         .child(div().text_sm().text_color(muted).child(
             "How often past days with the same lights rose more than trading costs within a month. The tick is the same for any day, so a bar past its tick means days like today did better than usual.",

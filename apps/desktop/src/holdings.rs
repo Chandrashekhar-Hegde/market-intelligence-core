@@ -338,7 +338,7 @@ fn what_to_do(l: &api::LeanAnswer, price: Option<f64>, currency: &str, recent: &
         avg200: l.flip_level,
         recent,
         currency,
-        // A rupee price is an NSE or BSE listing.
+        // A rupee price is an NSE or BSE listing (funds included: Holdings doesn't say).
         nse: currency == "INR",
     };
     if let Some((_, now)) = crate::ui::sell_now_line(&held) {
