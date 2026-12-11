@@ -256,6 +256,15 @@ It also returns:
 `over_average`, `live`, `words`). Each `leans` entry has `live_at` when today's live price is in
 its action and sparkline.
 
+**The US boards (0.29):** `market=nyse` and `market=nasdaq` list every common stock on that
+exchange (NYSE American with the NYSE) from Nasdaq Trader's daily directory. `market=us` is now
+named "US (S&P 500)".
+- **Leans:** outside NSE, `leans[*].action` is null and `lean_tested` is false. The lean was
+  tested on NSE and showed no edge in the US. Each row's first reason states its lights as
+  facts.
+- **`view=momentum`** works on every share board: the top 30 by 12-1 momentum among those
+  passing the safety checks, with the US test in `note`.
+
 `GET /api/v1/potential` (0.28, Experimental) returns `bin/potential`'s study as checked in:
 - `rule`, `start`, `to`;
 - `markets[]`, each with `market` (NSE, US), `all` and `rule` (`n`, `median` multiple,

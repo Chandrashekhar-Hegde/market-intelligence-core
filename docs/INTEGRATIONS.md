@@ -49,6 +49,16 @@ and rate limits fit the release.
 
 Use for public company filings and company-structure events in the US market.
 
+### Nasdaq Trader symbol directory (0.29, `us_listings.rs`)
+
+Every US-listed security, by exchange, published daily as two pipe-separated files
+(`nasdaqlisted.txt`, `otherlisted.txt`, [definitions](https://www.nasdaqtrader.com/trader.aspx?id=symboldirdefs)).
+- **Use:** the members of Explore's NYSE and NASDAQ boards. Kept: common stocks and ADRs on
+  NASDAQ, NYSE and NYSE American (about 3,400 and 2,400 on 11 Dec 2026). Left out: ETFs, test
+  issues, warrants, rights, units, preferreds and notes.
+- **Failure handling:** a body without the directory's header is an error, never "no
+  listings". A failed fetch leaves the boards as they were.
+
 ### OpenFIGI
 
 Use for mapping external identifiers to stable instrument metadata.
