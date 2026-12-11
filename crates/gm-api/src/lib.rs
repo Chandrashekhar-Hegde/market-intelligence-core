@@ -2814,12 +2814,36 @@ async fn potential(State(state): State<AppState>) -> Json<serde_json::Value> {
         serde_json::from_str(include_str!("potential.json")).unwrap_or_default();
     // 0.29: penny shares whose business is turning up: the test (`bin/penny`) and today's list.
     v["penny_study"] = serde_json::from_str(include_str!("penny.json")).unwrap_or_default();
-    v["penny_live"] = state
+    // Only live lists for "now" (0.29): the studies' own "passing then" lists are dated records;
+    // their "now" lists are dropped so nothing old reads as today's.
+    for m in v["markets"].as_array_mut().into_iter().flatten() {
+        if let Some(o) = m.as_object_mut() {
+            o.remove("candidates_now");
+        }
+    }
+    for m in v["penny_study"]["markets"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+    {
+        if let Some(o) = m.as_object_mut() {
+            o.remove("passing_now");
+        }
+    }
+    let live = state
         .penny
         .read()
         .expect("penny lock")
         .clone()
         .unwrap_or_default();
+    let age = penny::age_hours(&state);
+    v["live"] = serde_json::json!({
+        "as_of": live["as_of"], "age_hours": age,
+        "stale": age.is_none_or(|h| h >= penny::STALE_HOURS),
+        "last_problem": live["last_problem"],
+    });
+    v["multibaggers_live"] = live["multibaggers"].clone();
+    v["penny_live"] = live;
     Json(v)
 }
 
@@ -3253,6 +3277,56 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
             None => "No model configured; the built-in reader is used.".into(),
         },
     );
+    // The background jobs (0.29): when each last did its work, and whether that is recent.
+    let penny_live = state.penny.read().expect("penny lock").clone();
+    let penny_age = penny::age_hours(&state);
+    row(
+        "Penny shares and multibaggers (every 12 hours)",
+        penny_live
+            .as_ref()
+            .and_then(|v| v["as_of"].as_str()?.parse().ok()),
+        match &penny_live {
+            None => "Not built yet: the first check runs once prices are loaded.".into(),
+            Some(v) => format!(
+                "{} shares checked{}{}.",
+                v["checked"].as_u64().unwrap_or(0),
+                penny_age
+                    .filter(|h| *h >= penny::STALE_HOURS)
+                    .map_or(String::new(), |h| format!("; out of date ({h} hours old)")),
+                v["last_problem"]["at"]
+                    .as_str()
+                    .map_or(String::new(), |t| format!(
+                        "; the last run fell short at {t}, retrying"
+                    ))
+            ),
+        },
+    );
+    let intraday = state.intraday.read().expect("intraday lock").clone();
+    row(
+        "Intraday signals (every 5 minutes)",
+        intraday.at,
+        format!(
+            "{} signals today across NSE, the US and currencies.",
+            intraday.markets.values().map(Vec::len).sum::<usize>()
+        ),
+    );
+    {
+        let boards = state.markets.read().expect("markets lock");
+        for (code, name) in [("nyse", "US board: NYSE"), ("nasdaq", "US board: NASDAQ")] {
+            let b = boards.get(code);
+            row(
+                name,
+                b.and_then(|b| b.refreshed),
+                match b {
+                    None => "Not fetched yet.".into(),
+                    Some(b) if b.refreshed.is_none() => {
+                        format!("Filling: {} so far.", b.items.len())
+                    }
+                    Some(b) => format!("{} shares; rebuilt every 20 hours.", b.items.len()),
+                },
+            );
+        }
+    }
     Json(serde_json::json!({ "checked_at": chrono::Utc::now(), "sources": rows }))
 }
 
@@ -5016,6 +5090,23 @@ mod tests {
                 .len(),
             2,
             "{pot}"
+        );
+        // Nothing old reads as today's: a saved list from 28 Nov is flagged out of date, and the
+        // studies' own "now" lists are not served (0.29).
+        assert_eq!(pot["live"]["stale"], true, "{pot}");
+        assert!(
+            !pot.to_string().contains("candidates_now") && !pot.to_string().contains("passing_now"),
+            "{pot}"
+        );
+        let (_, health) = get_json(app.clone(), "/api/v1/health/detail").await;
+        let rows = health["sources"].to_string();
+        assert!(
+            rows.contains("Penny shares and multibaggers") && rows.contains("out of date"),
+            "{health}"
+        );
+        assert!(
+            rows.contains("Intraday signals") && rows.contains("US board: NASDAQ"),
+            "{health}"
         );
         assert_eq!(jp["suffix"], "", "members carry their own suffix");
         assert_eq!(jp["currency"], "JPY");

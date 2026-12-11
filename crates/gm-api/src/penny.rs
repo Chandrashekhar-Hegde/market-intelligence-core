@@ -64,13 +64,68 @@ pub fn business_of(f: &Fundamentals, as_of: NaiveDate) -> Option<Business> {
     })
 }
 
-/// Today's check of every tradeable penny share on NSE, NYSE and NASDAQ (built daily).
+/// Today's check of every tradeable penny share, and the possible multibaggers, on NSE, NYSE and
+/// NASDAQ (built every 12 hours from live prices; see `spawn`).
 pub(crate) type Shared = std::sync::Arc<std::sync::RwLock<Option<serde_json::Value>>>;
 const SNAPSHOT: &str = "penny.json";
 /// Rebuilt this often; statements change quarterly, prices daily.
 const EVERY: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
+/// A run that couldn't check enough is tried again this soon.
+const RETRY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 /// A pause between statement requests, to be a polite client.
 const PACE: std::time::Duration = std::time::Duration::from_millis(500);
+/// A list older than this is out of date: rebuilt at once after a restart, and flagged.
+pub(crate) const STALE_HOURS: i64 = 24;
+
+/// The 0.28 multibagger rule (Yartseva 2025, `bin/potential`, CONSTANTS): small, profitable,
+/// free-cash-flow yield 5%+, price-to-book 3 or less, sales and profit each up 15%+, debt at
+/// most half of equity; no lenders.
+pub const SMALL_INR: f64 = 5.0e10;
+pub const SMALL_USD: f64 = 2.0e9;
+const FCF_YIELD: f64 = 0.05;
+const MAX_PB: f64 = 3.0;
+const GROWTH: f64 = 0.15;
+const MAX_DE: f64 = 0.5;
+
+/// The multibagger rule on the last two years published by `as_of`, at `price`: Some((passes,
+/// worth)) when the data is there.
+pub fn multibagger(
+    f: &Fundamentals,
+    as_of: NaiveDate,
+    price: f64,
+    small: f64,
+) -> Option<(bool, f64)> {
+    let cutoff = as_of - Duration::days(PUBLISHED_DAYS);
+    let years: Vec<&Period> = f.annual.iter().filter(|p| p.end <= cutoff).collect();
+    let (prev, last) = (*years.get(years.len().checked_sub(2)?)?, *years.last()?);
+    if !last.values.contains_key("CurrentAssets") {
+        return None;
+    }
+    let v = |p: &Period, k: &str| p.values.get(k).copied();
+    let (rev_a, prof_a) = (v(prev, "TotalRevenue")?, v(prev, "NetIncome")?);
+    let (rev_b, prof_b, fcf) = (
+        v(last, "TotalRevenue")?,
+        v(last, "NetIncome")?,
+        v(last, "FreeCashFlow")?,
+    );
+    let (equity, shares) = (
+        v(last, "StockholdersEquity")?,
+        v(last, "OrdinarySharesNumber")?,
+    );
+    let debt = v(last, "TotalDebt").unwrap_or(0.0);
+    let cap = price * shares;
+    if !(cap > 0.0 && equity > 0.0 && rev_a > 0.0 && prof_a > 0.0) {
+        return None;
+    }
+    let pass = cap < small
+        && prof_b > 0.0
+        && fcf / cap >= FCF_YIELD
+        && cap / equity <= MAX_PB
+        && rev_b / rev_a - 1.0 >= GROWTH
+        && prof_b / prof_a - 1.0 >= GROWTH
+        && debt / equity <= MAX_DE;
+    Some((pass, cap))
+}
 
 pub(crate) fn load_snapshot(state: &crate::AppState) {
     if let Some(dir) = &state.data_dir
@@ -81,28 +136,77 @@ pub(crate) fn load_snapshot(state: &crate::AppState) {
     }
 }
 
+/// Hours since the list in memory was built (None when there is none).
+pub(crate) fn age_hours(state: &crate::AppState) -> Option<i64> {
+    let live = state.penny.read().expect("penny lock");
+    let at = live.as_ref()?["as_of"]
+        .as_str()?
+        .parse::<chrono::DateTime<chrono::Utc>>()
+        .ok()?;
+    Some((chrono::Utc::now() - at).num_hours())
+}
+
+/// Every 12 hours from live prices. After a restart the saved list is shown only if it is under
+/// 12 hours old; otherwise it is rebuilt as soon as NSE's store and the US boards are loaded. A
+/// run that checks too little (stores empty, Yahoo failing) keeps the last good list and is
+/// tried again in 15 minutes.
 pub(crate) fn spawn(state: crate::AppState) {
     tokio::spawn(async move {
-        // Let the NSE store and the US boards load first.
-        tokio::time::sleep(std::time::Duration::from_secs(10 * 60)).await;
+        // Wait for the prices to be loaded (at most 30 minutes).
+        for _ in 0..60 {
+            let nse = !state.exchange.read().expect("exchange lock").1.is_empty();
+            let us = state
+                .markets
+                .read()
+                .expect("markets lock")
+                .get("nyse")
+                .is_some_and(|b| !b.items.is_empty());
+            if nse && us {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        }
+        if age_hours(&state).is_some_and(|h| h < 12) {
+            tokio::time::sleep(EVERY).await;
+        }
         loop {
             let v = build(&state).await;
-            if let Some(dir) = &state.data_dir
-                && let Ok(bytes) = serde_json::to_vec(&v)
-                && let Err(error) = crate::write_atomic(&dir.join(SNAPSHOT), &bytes)
-            {
-                tracing::warn!(%error, "penny list not saved");
+            let ok = v["checked"].as_u64().unwrap_or(0) > 0
+                && v["failed_share"].as_f64().unwrap_or(1.0) < 0.5;
+            if ok {
+                if let Some(dir) = &state.data_dir
+                    && let Ok(bytes) = serde_json::to_vec(&v)
+                    && let Err(error) = crate::write_atomic(&dir.join(SNAPSHOT), &bytes)
+                {
+                    tracing::warn!(%error, "penny list not saved");
+                }
+                *state.penny.write().expect("penny lock") = Some(v);
+                tokio::time::sleep(EVERY).await;
+            } else {
+                tracing::warn!(checked = %v["checked"], failed = %v["failed_share"], "penny check fell short; the last list stays, retrying");
+                if let Some(live) = state.penny.write().expect("penny lock").as_mut() {
+                    live["last_problem"] = serde_json::json!({"at": chrono::Utc::now(), "checked": v["checked"], "failed_share": v["failed_share"]});
+                }
+                tokio::time::sleep(RETRY).await;
             }
-            *state.penny.write().expect("penny lock") = Some(v);
-            tokio::time::sleep(EVERY).await;
         }
     });
 }
 
-/// (board label, market, Yahoo symbol, name, quote) for every tradeable penny share today.
-fn candidates(
-    state: &crate::AppState,
-) -> Vec<(&'static str, Market, String, Option<String>, Quote)> {
+/// One share to check: board label, market, Yahoo symbol, name, quote; and whether it is a
+/// penny share (otherwise only the multibagger rule applies).
+struct Candidate {
+    label: &'static str,
+    market: Market,
+    symbol: String,
+    name: Option<String>,
+    quote: Quote,
+    penny: bool,
+}
+
+/// Every share to check today, from live prices: penny shares on NSE, NYSE and NASDAQ, and the
+/// multibagger rule's universe (NSE: ₹1 crore a day; US: $1 million a day).
+fn candidates(state: &crate::AppState) -> Vec<Candidate> {
     use gm_domain::analysis::potential::is_penny;
     let mut out = Vec::new();
     {
@@ -123,14 +227,16 @@ fn candidates(
                 swing: s.vol_annual,
                 from_high: s.from_high_2y.unwrap_or(0.0),
             };
-            if is_penny(&q, Market::Nse) {
-                out.push((
-                    "NSE",
-                    Market::Nse,
-                    format!("{}.NS", s.symbol),
-                    store.names.get(&s.symbol).cloned(),
-                    q,
-                ));
+            let penny = is_penny(&q, Market::Nse);
+            if penny || q.traded >= 1e7 {
+                out.push(Candidate {
+                    label: "NSE",
+                    market: Market::Nse,
+                    symbol: format!("{}.NS", s.symbol),
+                    name: store.names.get(&s.symbol).cloned(),
+                    quote: q,
+                    penny,
+                });
             }
         }
     }
@@ -149,40 +255,78 @@ fn candidates(
                 swing: s.vol_annual,
                 from_high: s.from_high_2y.unwrap_or(0.0),
             };
-            if is_penny(&q, Market::Us) {
-                out.push((
+            let penny = is_penny(&q, Market::Us);
+            if penny || q.traded >= 1e6 {
+                out.push(Candidate {
                     label,
-                    Market::Us,
-                    s.symbol.clone(),
-                    b.names.get(&s.symbol).cloned(),
-                    q,
-                ));
+                    market: Market::Us,
+                    symbol: s.symbol.clone(),
+                    name: b.names.get(&s.symbol).cloned(),
+                    quote: q,
+                    penny,
+                });
             }
         }
     }
     out
 }
 
-/// Every tradeable penny share checked against the rule with its latest statements.
+/// Every candidate checked with its latest statements: the penny rule for penny shares, the
+/// multibagger rule for every company small enough.
 pub(crate) async fn build(state: &crate::AppState) -> serde_json::Value {
     use gm_domain::analysis::potential::check;
-    let today = chrono::Utc::now().date_naive();
+    let started = chrono::Utc::now();
+    let today = started.date_naive();
     let list = candidates(state);
-    tracing::info!(n = list.len(), "penny check starting");
+    tracing::info!(n = list.len(), "penny and multibagger check starting");
     let mut markets: std::collections::BTreeMap<&str, Vec<serde_json::Value>> = Default::default();
-    for (label, market, sym, name, q) in list {
-        let f = state.yahoo.fundamentals(&sym).await.ok();
-        let b = f.as_deref().and_then(|f| business_of(f, today));
-        let verdict = check(&q, b.as_ref(), market);
-        markets.entry(label).or_default().push(serde_json::json!({
-            "symbol": sym, "name": name, "price": q.price, "traded": q.traded, "swing": q.swing,
-            "from_high": q.from_high, "passes": verdict.is_ok(), "why_not": verdict.err(),
-            "business": b.map(|b| serde_json::json!({"sales_now": b.sales_now, "sales_before": b.sales_before,
-                "profit_now": b.profit_now, "cash_flow": b.cash_flow, "equity": b.equity, "debt": b.debt})),
-        }));
+    let mut multi: std::collections::BTreeMap<&str, Vec<serde_json::Value>> = Default::default();
+    let (mut asked, mut failed) = (0usize, 0usize);
+    for c in &list {
+        asked += 1;
+        let f = match state.yahoo.fundamentals(&c.symbol).await {
+            Ok(f) => Some(f),
+            Err(_) => {
+                failed += 1;
+                None
+            }
+        };
+        if c.penny {
+            let b = f.as_deref().and_then(|f| business_of(f, today));
+            let verdict = check(&c.quote, b.as_ref(), c.market);
+            markets.entry(c.label).or_default().push(serde_json::json!({
+                "symbol": c.symbol, "name": c.name, "price": c.quote.price, "traded": c.quote.traded, "swing": c.quote.swing,
+                "from_high": c.quote.from_high, "passes": verdict.is_ok(), "why_not": verdict.err(),
+                "business": b.map(|b| serde_json::json!({"sales_now": b.sales_now, "sales_before": b.sales_before,
+                    "profit_now": b.profit_now, "cash_flow": b.cash_flow, "equity": b.equity, "debt": b.debt})),
+            }));
+        }
+        let small = if c.market == Market::Nse {
+            SMALL_INR
+        } else {
+            SMALL_USD
+        };
+        if let Some((true, cap)) = f
+            .as_deref()
+            .and_then(|f| multibagger(f, today, c.quote.price, small))
+        {
+            multi.entry(c.label).or_default().push(serde_json::json!({
+                "symbol": c.symbol, "name": c.name, "cap": cap, "price": c.quote.price,
+                "currency": if c.market == Market::Nse { "INR" } else { "USD" },
+            }));
+        }
         tokio::time::sleep(PACE).await;
     }
-    serde_json::json!({ "as_of": chrono::Utc::now(), "markets": markets })
+    let failed_share = if asked > 0 {
+        failed as f64 / asked as f64
+    } else {
+        1.0
+    };
+    tracing::info!(asked, failed, "penny and multibagger check done");
+    serde_json::json!({
+        "as_of": chrono::Utc::now(), "started": started, "checked": asked, "failed_share": failed_share,
+        "markets": markets, "multibaggers": multi,
+    })
 }
 
 #[cfg(test)]
@@ -266,5 +410,39 @@ mod tests {
             y.values.remove("CurrentAssets");
         }
         assert!(business_of(&f, "2026-07-01".parse().unwrap()).is_none());
+    }
+
+    #[test]
+    fn the_multibagger_rule_reads_two_published_years() {
+        let year = |end: &str, sales: f64, profit: f64| {
+            period(
+                end,
+                &[
+                    ("TotalRevenue", sales),
+                    ("NetIncome", profit),
+                    ("FreeCashFlow", 8.0),
+                    ("StockholdersEquity", 100.0),
+                    ("TotalDebt", 20.0),
+                    ("CurrentAssets", 30.0),
+                    ("OrdinarySharesNumber", 10.0),
+                ],
+            )
+        };
+        let f = Fundamentals {
+            symbol: "X.NS".into(),
+            currency: Some("INR".into()),
+            annual: vec![
+                year("2024-03-31", 100.0, 10.0),
+                year("2025-03-31", 120.0, 12.0),
+            ],
+            quarterly: vec![],
+        };
+        let day = "2025-07-01".parse().unwrap();
+        // Worth 10 × 15 = 150: FCF yield 5.3%, P/B 1.5, growth 20%, D/E 0.2: passes.
+        assert_eq!(multibagger(&f, day, 15.0, SMALL_INR), Some((true, 150.0)));
+        // Too dear: worth 300 makes the FCF yield 2.7%.
+        assert_eq!(multibagger(&f, day, 30.0, SMALL_INR), Some((false, 300.0)));
+        // Too big for the market's line.
+        assert_eq!(multibagger(&f, day, 15.0, 100.0).map(|x| x.0), Some(false));
     }
 }

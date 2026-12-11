@@ -631,6 +631,18 @@ The rule is in CHART-TO-QUANT §15 step 8, written before the test. It has three
 Not proven anywhere. On NSE the rule's picks did worse than the average penny share. In the US
 they did a little better, but on 1–5 shares.
 
+**Kept fresh** (0.29, owner: nothing may rely on old data):
+- **The job runs on its own:** every 12 hours, from today's prices (NSE store, US boards) and
+  statements at most a day old.
+- **After a restart:** the saved list is used only if it is under 12 hours old. Otherwise the
+  check runs as soon as prices are loaded.
+- **A run that falls short** (no prices yet, or Yahoo failing for half the shares) never
+  replaces a good list. It is retried in 15 minutes and noted.
+- **Lists over 24 hours old** are flagged "out of date" on screen and in "Is it working?".
+- **The studies' "passing now" lists are no longer served:** every "now" list is the live
+  check, including the multibagger rule's (`penny::multibagger`, the 0.28 rule now shared with
+  `bin/potential`).
+
 **Live** (`penny::build`, every 12 hours):
 - every tradeable penny share on NSE (the exchange store), NYSE and NASDAQ (the boards) is
   checked with its latest statements;

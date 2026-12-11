@@ -252,13 +252,23 @@ pub fn potential_lines(p: &serde_json::Value) -> Vec<String> {
     out
 }
 
-/// Today's candidates in one market: "Name (SYMBOL, ₹1,234 crore)", smallest first.
-pub fn candidates(m: &serde_json::Value) -> Vec<String> {
-    let mut c: Vec<&serde_json::Value> = m["candidates_now"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .collect();
+/// When the live lists were checked, and a plain warning when they are out of date (0.29).
+pub fn checked_line(p: &serde_json::Value) -> String {
+    let live = &p["live"];
+    let when = live["as_of"].as_str().map(crate::fmt::ist);
+    match (when, live["stale"] == true) {
+        (None, _) => "Today's check hasn't run yet: it starts once prices are loaded.".to_string(),
+        (Some(w), false) => format!("Checked {w} from live prices; checked again every 12 hours."),
+        (Some(w), true) => format!(
+            "Out of date: last checked {w}. The check runs every 12 hours and is being retried."
+        ),
+    }
+}
+
+/// Today's candidates in one market (the live check): "Name (SYMBOL, ₹1,234 crore)", smallest
+/// first.
+pub fn candidates(rows: &serde_json::Value) -> Vec<String> {
+    let mut c: Vec<&serde_json::Value> = rows.as_array().into_iter().flatten().collect();
     c.sort_by(|a, b| {
         a["cap"]
             .as_f64()
@@ -334,6 +344,7 @@ impl Render for ExperimentalView {
                     .child(div().text_sm().child(
                         "Penny shares (NSE under ₹50, the US under $5, traded every day) whose business is turning up: sales up 20% or more, profitable over the last year (a turnaround counts), debt at most equity, cash coming in, and the safer list's limits. The rule was written before its test. Explore → Penny shares lists every penny share with why it passes or not.",
                     ))
+                    .children(self.potential.as_ref().map(|p| div().mt_1().text_xs().text_color(muted).child(checked_line(p))))
                     .children(self.potential.as_ref().map_or_else(Vec::new, |p| {
                         penny_live_lines(&p["penny_live"])
                             .into_iter()
@@ -353,13 +364,12 @@ impl Render for ExperimentalView {
                         || vec![div().text_sm().child("Loading the study…")],
                         |p| {
                             let mut rows: Vec<_> = potential_lines(p).into_iter().map(|l| div().text_sm().child(l)).collect();
-                            for m in p["markets"].as_array().into_iter().flatten() {
-                                let c = candidates(m);
+                            rows.push(div().mt_2().text_xs().text_color(muted).child(checked_line(p)));
+                            for market in ["NSE", "NYSE", "NASDAQ"] {
+                                let c = candidates(&p["multibaggers_live"][market]);
                                 rows.push(div().mt_2().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!(
-                                    "Passing the rule now, {} ({}, as of {})",
-                                    m["market"].as_str().unwrap_or(""),
+                                    "Passing the rule now, {market} ({})",
                                     crate::fmt::count(c.len()),
-                                    p["to"].as_str().unwrap_or("")
                                 )));
                                 rows.push(div().text_sm().text_color(muted).child(if c.is_empty() { "None.".to_string() } else { c.join(" · ") }));
                             }
@@ -431,7 +441,19 @@ mod tests {
             "NSE, from 2024-07-01 to 2026-12-10: the 20 passing the rule ended at a median 1.40× (25% doubled, 5% lost half or more); every small company with the same data (900) ended at 1.10× (12% doubled, 8% lost half)."
         );
         assert!(l[2].starts_with("US: no small company passed"));
-        let c = super::candidates(&p["markets"][0]);
+        let c = super::candidates(&p["markets"][0]["candidates_now"]);
+        // The checked line: live time, or a plain out-of-date warning.
+        let fresh = serde_json::json!({"live": {"as_of": "2026-12-11T06:30:00Z", "stale": false}});
+        assert!(
+            super::checked_line(&fresh).starts_with("Checked "),
+            "{}",
+            super::checked_line(&fresh)
+        );
+        let old = serde_json::json!({"live": {"as_of": "2026-12-01T06:30:00Z", "stale": true}});
+        assert!(super::checked_line(&old).starts_with("Out of date: last checked "));
+        assert!(
+            super::checked_line(&serde_json::json!({})).starts_with("Today's check hasn't run yet")
+        );
         assert_eq!(c[0], "Aye (A.NS, ₹1,000 crore)");
     }
 
