@@ -76,7 +76,9 @@ impl Default for Prefs {
             theme: ThemePref::System,
             server: String::new(),
             amount: 10_000.0,
-            max_loss: 500.0,
+            // 10% of the default amount (0.29): at 5% only cash ever fit, for any period up to a
+            // year (bin/replay_plan: cash was the pick 76–100% of the time at a 5% limit).
+            max_loss: 1_000.0,
             goal: 0.0,
             days: 3,
             sidebar_collapsed: false,

@@ -488,6 +488,23 @@ impl Render for PlanView {
                     .w(crate::tokens::INPUT_S)
                     .child(Input::new(&self.max_loss)),
             )
+            // The limit as a share of the money (0.29): under about 5%, only cash fits.
+            .children({
+                let num = |e: &Entity<InputState>| -> f64 {
+                    e.read(cx)
+                        .value()
+                        .replace([',', '₹', ' '], "")
+                        .parse()
+                        .unwrap_or(0.0)
+                };
+                let (a, m) = (num(&self.amount), num(&self.max_loss));
+                (a > 0.0 && m >= 0.0).then(|| {
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("({:.0}% of it)", m / a * 100.0))
+                })
+            })
             // A label stays with its box when the row wraps.
             .child(
                 h_flex()
@@ -562,6 +579,38 @@ impl Render for PlanView {
                             },
                             cx,
                         ))
+                        // What the period means, then the better choice beyond the limit, then the
+                        // overnight funds by name when cash is the pick (0.29).
+                        .children(
+                            a.period
+                                .as_ref()
+                                .map(|w| div().mt_3().text_sm().child(w.clone())),
+                        )
+                        .children(
+                            a.best_outside
+                                .as_ref()
+                                .and_then(|b| b["words"].as_str())
+                                .map(|w| {
+                                    div()
+                                        .mt_2()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(w.to_string())
+                                }),
+                        )
+                        .children(
+                            a.cash_funds
+                                .as_ref()
+                                .filter(|_| a.plan.options[a.plan.pick].name.starts_with("Park it"))
+                                .and_then(|c| c["words"].as_str())
+                                .map(|w| {
+                                    div()
+                                        .mt_2()
+                                        .text_sm()
+                                        .text_color(muted)
+                                        .child(w.to_string())
+                                }),
+                        )
                     })
                     .child(how_view(&a, muted, cx))
                     .children(
@@ -1105,6 +1154,9 @@ mod tests {
             method: "method".into(),
             track_record: None,
             choices_why: None,
+            period: None,
+            best_outside: None,
+            cash_funds: None,
             skipped_picks: vec![serde_json::json!({"symbol": "ZOMATO", "why": "no longer trades"})],
             prices_as_of: Some("2026-12-02".into()),
             sell_by: Some("2026-12-31".into()),

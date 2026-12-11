@@ -868,6 +868,23 @@ pub async fn universe(
     } else {
         (".NS", None)
     };
+    // While NSE trades, each row's lean sees today's live price (0.29): the same rule as on the
+    // closes, with today's price as the latest one. Only a tick newer than the file's last day.
+    let last_day = store.days.last().copied();
+    let ist = chrono::FixedOffset::east_opt(19_800).expect("IST");
+    let live = |sym: &str| {
+        state
+            .stream
+            .last(&format!("{sym}{suffix}"))
+            .filter(|t| last_day.is_none_or(|d| t.tick_time.with_timezone(&ist).date_naive() > d))
+            .map(|t| (t.price, t.tick_time))
+    };
+    let market_today = market_today(
+        store,
+        state.stream.last("^NSEI").map(|t| (t.price, t.tick_time)),
+        last_day,
+        ist,
+    );
     if view == "five_star" {
         // The partner's 5-Star Setup: liquid stocks whose checklist holds at the latest close
         // and that sit within 5% of the base's high (or have broken it). No call: the study
@@ -930,9 +947,10 @@ pub async fn universe(
             "markets": list,
             "suffix": suffix,
             "currency": "INR",
+            "market_today": market_today,
             "names": names_of(&store.names, &m),
             // Sparklines, the action and the cost of ₹10 lakh, as on every other view.
-            "leans": leans_of(&store.series, &m, &overlay, store.days.last().copied()),
+            "leans": leans_of(&store.series, &m, &overlay, last_day, &live),
             "items": m,
         }));
     }
@@ -970,9 +988,10 @@ pub async fn universe(
             "markets": list,
             "suffix": suffix,
             "currency": "INR",
+            "market_today": market_today,
             "names": names_of(&store.names, &m),
             // Sparklines, the action and the cost of ₹10 lakh, as on every other view.
-            "leans": leans_of(&store.series, &m, &overlay, store.days.last().copied()),
+            "leans": leans_of(&store.series, &m, &overlay, last_day, &live),
             "items": m,
         }));
     }
@@ -1040,10 +1059,48 @@ pub async fn universe(
         "markets": list,
         "suffix": suffix,
         "currency": "INR",
+        "market_today": market_today,
         "note": market_note.map(str::to_string).or_else(structure_note),
         "names": names_of(&store.names, &items),
-        "leans": leans_of(&store.series, &items, &overlay, store.days.last().copied()),
+        "leans": leans_of(&store.series, &items, &overlay, last_day, &live),
         "items": items,
+    }))
+}
+
+/// NIFTY 50 now, for Explore's header (0.29): today's move and where it stands against its
+/// 200-day average. A falling market does not change the leans: on NSE since 2016, Buy now months
+/// with NIFTY under its 200-day average still averaged +2.69% after costs (t 1.3), though fewer
+/// rose (45% against 52%); see `bin/lean_study`'s market_state table.
+fn market_today(
+    store: &Store,
+    tick: Option<(f64, chrono::DateTime<chrono::Utc>)>,
+    last_day: Option<NaiveDate>,
+    ist: chrono::FixedOffset,
+) -> Option<serde_json::Value> {
+    let mut closes: Vec<f64> = store
+        .indices
+        .values()
+        .map(|v| v[0])
+        .filter(|x| x.is_finite() && *x > 0.0)
+        .collect();
+    let prev = *closes.last()?;
+    let live =
+        tick.filter(|(_, at)| last_day.is_none_or(|d| at.with_timezone(&ist).date_naive() > d));
+    if let Some((p, _)) = live {
+        closes.push(p);
+    }
+    let now = *closes.last()?;
+    let avg =
+        (closes.len() >= 200).then(|| closes[closes.len() - 200..].iter().sum::<f64>() / 200.0)?;
+    let today = live.map(|(p, _)| p / prev - 1.0);
+    Some(serde_json::json!({
+        "nifty": now, "today": today, "over_average": now / avg - 1.0, "live": live.is_some(),
+        "words": format!(
+            "NIFTY 50 {}{:.1}% {} its 200-day average. A falling market doesn't change the leans: on NSE since 2016, Buy now months with NIFTY under its average still averaged +2.7% after costs, though fewer rose (45% against 52%).",
+            today.map_or(String::new(), |t| format!("{} {:.1}% today, ", if t < 0.0 { "down" } else { "up" }, t.abs() * 100.0)),
+            (now / avg - 1.0).abs() * 100.0,
+            if now >= avg { "above" } else { "under" },
+        ),
     }))
 }
 
@@ -1095,18 +1152,26 @@ pub(crate) fn lean_now(
 
 /// Per listed item (0.20, #276): its lean, a sparkline and how far a ₹10 lakh order moves its
 /// price, from the store's own closes (chained from NSE's split-adjusted returns).
+/// Today's live price and its time for a listed symbol, when there is one newer than the file.
+type LivePrice<'a> = dyn Fn(&str) -> Option<(f64, chrono::DateTime<chrono::Utc>)> + 'a;
+
 fn leans_of<'a>(
     series: &'a HashMap<String, Vec<Point>>,
     items: &[&Screened],
     news: &HashMap<String, crate::news_move::NewsLean>,
     last_day: Option<NaiveDate>,
+    live: &LivePrice<'_>,
 ) -> HashMap<&'a String, serde_json::Value> {
     use gm_domain::analysis::{impact, lean};
     items
         .iter()
         .filter_map(|s| series.get_key_value(&s.symbol))
         .map(|(sym, pts)| {
-            let closes = closes_of(pts);
+            let mut closes = closes_of(pts);
+            let now = live(sym.as_str());
+            if let Some((price, _)) = now {
+                closes.push(price);
+            }
             let year = &pts[pts.len().saturating_sub(250)..];
             let r: Vec<f64> = year.iter().map(|p| f64::from(p.2)).collect();
             let m = r.iter().sum::<f64>() / r.len().max(1) as f64;
@@ -1130,6 +1195,8 @@ fn leans_of<'a>(
                     "spark": &closes[closes.len().saturating_sub(crate::lean::SPARK_DAYS)..],
                     "impact_10l": v.get(v.len() / 2).and_then(|d| impact::impact(1e6, *d, sd)),
                     "exit": exit_of(&closes, l.as_ref(), last_day),
+                    // Set when today's live price is in the lean and the sparkline.
+                    "live_at": now.map(|(_, at)| at),
                 }),
             )
         })
@@ -1166,6 +1233,41 @@ fn names_of<'a>(
 
 #[cfg(test)]
 mod tests {
+    /// 0.29: in the session, a row's lean is the same rule with today's live price as the
+    /// latest close. A steady riser isn't Avoid; with a live price 20% down it is, and its spark
+    /// ends at the live price.
+    #[test]
+    fn a_live_price_reaches_the_lean_and_the_sparkline() {
+        use gm_domain::analysis::lean::Action;
+        let mut close = 100.0_f64;
+        let pts: Vec<super::Point> = (0..320)
+            .map(|k| {
+                // Up 0.1% a day with a small wobble, so it is rising and calm.
+                let r: f64 = 0.001 + if k % 2 == 0 { 0.002 } else { -0.002 };
+                close *= r.exp();
+                super::Point(k, close as f32, r as f32, 5e7)
+            })
+            .collect();
+        let rets: Vec<f64> = pts.iter().map(|p| f64::from(p.2)).collect();
+        let vals: Vec<f64> = pts.iter().map(|p| f64::from(p.3)).collect();
+        let s = gm_domain::analysis::screen::screen("ABC", &rets, &vals, close);
+        let series = std::collections::HashMap::from([("ABC".to_string(), pts)]);
+        let news = std::collections::HashMap::new();
+        let none = |_: &str| None;
+        let calm = super::leans_of(&series, &[&s], &news, None, &none);
+        let row = &calm[&"ABC".to_string()];
+        assert_ne!(row["action"], serde_json::json!(Action::Avoid), "{row}");
+        assert!(row["live_at"].is_null());
+        let at = chrono::Utc::now();
+        let fall = move |_: &str| Some((close * 0.8, at));
+        let live = super::leans_of(&series, &[&s], &news, None, &fall);
+        let row = &live[&"ABC".to_string()];
+        assert_eq!(row["action"], serde_json::json!(Action::Avoid), "{row}");
+        assert!(!row["live_at"].is_null());
+        let spark = row["spark"].as_array().unwrap();
+        assert!((spark.last().unwrap().as_f64().unwrap() - close * 0.8).abs() < 1e-6);
+    }
+
     use super::*;
     use gm_integrations::bhavcopy::Row;
 

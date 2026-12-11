@@ -389,6 +389,8 @@ study reports how much each choice matters.
 | Number | Value | Kind | Where and basis |
 |---|---|---|---|
 | `LIVE_MAX`, `LIVE_WATCH` (`lib.rs`) | 50 symbols, 2 min | Judgement | A page of Explore per `/live` request; a symbol stays on the stream 2 minutes after it was last asked for |
+| `SHORT_DAYS` (gm-api `plan.rs`, 0.29) | 21 trading days | Convention | Under a month, the period line compares trading costs with the NIFTY ETF's typical result |
+| Default loss limit (app `settings.rs`, 0.29) | 10% of the amount (₹1,000 on ₹10,000) | Evidence | At 5%, `bin/replay_plan` picked cash 76–100% of the time at every period; at 15% shares were picked. 10% sits between, and the % is shown beside the box |
 | `STOCKS_FROM_DAYS` (gm-api `plan.rs`) | 126 trading days | Evidence | No tested method picks single stocks over days or weeks (0.6); the momentum lean was tested on month-long holds over years (#175) |
 | `MAX_CHARGE_SHARE` (gm-api `plan.rs`) | 0.5% of the amount | Judgement | The DP charges on selling (₹15.93 each) stay within this, which sets how many stocks an amount holds (₹10k: 3, ₹1 lakh: 10) |
 | `KEEP_DAYS`, `PACE` (`exchange.rs`) | 520 trading days, 0.7 s | Convention | Two years of NSE daily files kept on the volume; a polite pause between archive requests |

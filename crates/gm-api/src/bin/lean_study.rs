@@ -190,6 +190,74 @@ fn main() -> anyhow::Result<()> {
             obs.push((s, p, fwd - COST));
         }
     }
+    // 0.29: Buy now in a falling market. Absolute money after costs (what a buyer keeps), by
+    // NIFTY's state at the month start: under its 200-day average, or down 3% or more over the
+    // last 5 sessions. NSE only (the index files sit beside the day files).
+    if !us {
+        let nifty: Vec<f64> = dates
+            .iter()
+            .map(|d| {
+                std::fs::read_to_string(format!("target/five_star/days/{d}.idx"))
+                    .ok()
+                    .and_then(|t| gm_integrations::bhavcopy::parse_indices(&t))
+                    .map_or(f64::NAN, |v| v[0])
+            })
+            .collect();
+        let state = |s: usize| -> Option<(bool, bool)> {
+            let w: Vec<f64> = nifty[s.checked_sub(199)?..=s]
+                .iter()
+                .copied()
+                .filter(|x| x.is_finite())
+                .collect();
+            let (now, before) = (nifty[s], nifty[s.checked_sub(5)?]);
+            (w.len() >= 150 && now.is_finite() && before.is_finite()).then(|| {
+                (
+                    now < w.iter().sum::<f64>() / w.len() as f64,
+                    now / before - 1.0 <= -0.03,
+                )
+            })
+        };
+        let buy = |p: &lean::Pattern| {
+            p[0] == State::For && p[1] == State::For && p[2] == State::For && p[3] != State::Against
+        };
+        type Pick = fn((bool, bool)) -> bool;
+        let cases: [(&str, Pick); 4] = [
+            ("NIFTY above its 200-day average", |m| !m.0),
+            ("NIFTY under its 200-day average", |m| m.0),
+            ("NIFTY down 3% or more in 5 sessions", |m| m.1),
+            ("Any market", |_| true),
+        ];
+        let mut md = String::from(
+            "| Buy now, when | Share-months | Months | Rose after costs | Month after costs | t (months) |\n|---|---|---|---|---|---|\n",
+        );
+        for (name, pick) in cases {
+            let mut by_month: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
+            for (s, p, r) in &obs {
+                if buy(p) && state(*s).is_some_and(pick) {
+                    by_month.entry(*s).or_default().push(*r);
+                }
+            }
+            let all: Vec<f64> = by_month.values().flatten().copied().collect();
+            let means: Vec<f64> = by_month
+                .values()
+                .map(|v| v.iter().sum::<f64>() / v.len() as f64)
+                .collect();
+            let n = means.len() as f64;
+            let m = means.iter().sum::<f64>() / n.max(1.0);
+            let sd =
+                (means.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.0).max(1.0)).sqrt();
+            md += &format!(
+                "| {name} | {} | {} | {:.1}% | {:+.2}% | {:.1} |\n",
+                all.len(),
+                means.len(),
+                all.iter().filter(|x| **x > 0.0).count() as f64 / all.len().max(1) as f64 * 100.0,
+                m * 100.0,
+                if sd > 0.0 { m / (sd / n.sqrt()) } else { 0.0 }
+            );
+        }
+        std::fs::write(out.join("market_state.md"), &md)?;
+        println!("{md}");
+    }
     // The average eligible share each month.
     let mut market: HashMap<usize, (f64, usize)> = HashMap::new();
     for (s, _, r) in &obs {

@@ -230,7 +230,7 @@ pub fn horizons(
 }
 
 /// Indian digit grouping for a whole number of rupees: 1,23,456.
-fn group(v: f64) -> String {
+pub fn group(v: f64) -> String {
     let s = format!("{}", v as i64);
     if s.len() <= 3 {
         return s;
