@@ -178,8 +178,10 @@ pub fn horizons(
         out.push(Horizon {
             label: "Hold it a month",
             verdict: match lean {
-                Some(L::BuyNow) => "Leans buy: on NSE, shares rising and calm like this beat the average share by 0.84% a month (t 2.9)".into(),
-                Some(L::Avoid) => "Leans against: on NSE, falling shares like this lagged the average share by 1.00% a month (t −5.6)".into(),
+                // The NSE record is NSE's; in the US the same test found nothing (0.28).
+                Some(L::BuyNow | L::Avoid) if !nse => "No tested lean on this market: the lean's record is from NSE shares, and on US shares it showed no edge".into(),
+                Some(L::BuyNow) => "Leans buy: on NSE, shares rising and calm like this beat the average share by 0.84% a month, in both halves of the decade".into(),
+                Some(L::Avoid) => "Leans against: on NSE, falling shares like this lagged the average share by 1.00% a month, in both halves of the decade".into(),
                 _ => "No lean either way: no tested pattern today".into(),
             },
             line: numbers(&p),
@@ -996,6 +998,18 @@ mod tests {
         );
         let us = horizons(&[row(5)], 10_000.0, costs, None, false);
         assert_eq!(us.last().unwrap().verdict, "Not tested on this market");
+        // A Buy now lean on a US share never borrows NSE's record.
+        let us = horizons(
+            &[row(21)],
+            10_000.0,
+            costs,
+            Some(super::super::lean::Action::BuyNow),
+            false,
+        );
+        assert!(
+            us[0].verdict.starts_with("No tested lean on this market"),
+            "{us:?}"
+        );
         assert_eq!(group(1_234_567.0), "12,34,567");
         assert_eq!(group(999.0), "999");
     }

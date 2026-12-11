@@ -30,6 +30,7 @@ explain the *why* and the *order*.
 | [Phase 0.25: penny shares and multibaggers](phase-0.25.md) | 2026-12-07 | Shipped; its "next 10×" score failed | #321 |
 | [Phase 0.26: reasoned suggestions](phase-0.26.md) | 2026-12-08 | Shipped | #322–#330 |
 | [Phase 0.27: honest numbers, the business, every market](phase-0.27.md) | 2026-12-10 | Shipped | #331–#337 |
+| [Phase 0.28: housekeeping, sources, the proof rule, every market](phase-0.28.md) | 2026-12-11 | Shipped | #338–#342 |
 
 Decision documents (`decision-*.md`) are added here by the research issues (#83, #85, #89, #65).
 

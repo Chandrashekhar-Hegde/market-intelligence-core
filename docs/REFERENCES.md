@@ -80,6 +80,7 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R73 | Eun, C. S. & Shim, S. (1989). International transmission of stock market movements. *Journal of Financial and Quantitative Analysis* 24(2), 241–256. | RePEc:cup:jfinqa:v:24:y:1989:i:02:p:241-256_01 (Cambridge record S0022109000013508; DOI not confirmed) |
 | R71 | Feigenbaum, J. A. (2001). A statistical analysis of log-periodic precursors to financial crashes. *Quantitative Finance* 1(3), 346–360. | doi:10.1088/1469-7688/1/3/306 |
 | R74 | Ederington, L. H. (1979). The hedging performance of the new futures markets. *Journal of Finance* 34(1), 157–170. Holdings' hedge (0.23, #251). | doi:10.1111/j.1540-6261.1979.tb02077.x (checked on Crossref, 6 Dec 2026) |
+| R75 | Yartseva, A. (2025). The alchemy of multibagger stocks: an empirical investigation of factors that drive outperformance in the stock market. CAFE Working Paper 33, Birmingham City University. | RePEc:akf:cafewp:33 · open-access.bcu.ac.uk/16180 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

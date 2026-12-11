@@ -2,6 +2,11 @@
 //! --release -p gm-api --bin lean_study` (reads `target/five_star/days`; writes
 //! `target/lean_study/results.{json,md}`).
 //!
+//! `-- --market us` (0.28) runs the same test on today's S&P 500 members from Yahoo's adjusted
+//! daily bars (10 years, cached in `target/lean_study_us/bars`; writes `target/lean_study_us`).
+//! Survivorship: only today's members, so falling shares that left the index are missing; the
+//! benchmark is the average of the same members, which takes most of that bias out of the gaps.
+//!
 //! Fixes the 0.20 study's weak points:
 //! - **Universe:** at each date, the shares that traded ₹1 crore on a typical day of the 20
 //!   before it (not today's list).
@@ -29,9 +34,72 @@ struct Row {
     value: f64,
 }
 
-fn main() -> anyhow::Result<()> {
-    let out = Path::new("target/lean_study");
-    std::fs::create_dir_all(out)?;
+/// Session dates, and each share's rows by symbol.
+type Sessions = (Vec<NaiveDate>, HashMap<String, Vec<Row>>);
+
+/// Today's S&P 500 members' adjusted daily bars as the NSE files' shape: session dates, and per
+/// share its rows (previous close is the previous adjusted close, so splits and dividends are in).
+fn us_series(dir: &Path) -> anyhow::Result<Sessions> {
+    use gm_integrations::yahoo::{ChartData, YahooClient};
+    std::fs::create_dir_all(dir)?;
+    let symbols: Vec<String> = include_str!("../index_members/us.txt")
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| l.split('\t').next().map(String::from))
+        .collect();
+    let yahoo = YahooClient::new("https://query1.finance.yahoo.com");
+    let rt = tokio::runtime::Runtime::new()?;
+    let mut charts: Vec<(String, ChartData)> = Vec::new();
+    for (k, sym) in symbols.iter().enumerate() {
+        let path = dir.join(format!("{sym}.json"));
+        let chart = match std::fs::read_to_string(&path) {
+            Ok(t) => serde_json::from_str(&t).ok(),
+            Err(_) => {
+                let c = rt
+                    .block_on(yahoo.chart(sym, "10y"))
+                    .ok()
+                    .map(|c| (*c).clone());
+                if let Some(c) = &c {
+                    std::fs::write(&path, serde_json::to_string(c)?)?;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                c
+            }
+        };
+        if k % 100 == 0 {
+            eprintln!("  {k}/{}", symbols.len());
+        }
+        if let Some(c) = chart {
+            charts.push((sym.clone(), c));
+        }
+    }
+    let mut dates: Vec<NaiveDate> = charts
+        .iter()
+        .flat_map(|(_, c)| c.bars.iter().map(|b| b.date))
+        .collect();
+    dates.sort();
+    dates.dedup();
+    let index: HashMap<NaiveDate, usize> = dates.iter().enumerate().map(|(i, d)| (*d, i)).collect();
+    let mut series = HashMap::new();
+    for (sym, c) in charts {
+        let rows: Vec<Row> = c
+            .bars
+            .windows(2)
+            .filter(|w| w[0].adjusted_close() > 0.0 && w[1].adjusted_close() > 0.0)
+            .map(|w| Row {
+                session: index[&w[1].date],
+                close: w[1].adjusted_close(),
+                prev_close: w[0].adjusted_close(),
+                value: w[1].close * w[1].volume as f64,
+            })
+            .collect();
+        series.insert(sym, rows);
+    }
+    Ok((dates, series))
+}
+
+/// NSE's daily files as session dates and each share's rows.
+fn nse_series() -> anyhow::Result<Sessions> {
     let mut files: Vec<_> = std::fs::read_dir("target/five_star/days")?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
@@ -64,6 +132,22 @@ fn main() -> anyhow::Result<()> {
             }
         }
     }
+    Ok((dates, series))
+}
+
+fn main() -> anyhow::Result<()> {
+    let us = std::env::args().any(|a| a == "us");
+    let out = Path::new(if us {
+        "target/lean_study_us"
+    } else {
+        "target/lean_study"
+    });
+    std::fs::create_dir_all(out)?;
+    let (dates, series) = if us {
+        us_series(&out.join("bars"))?
+    } else {
+        nse_series()?
+    };
     let month_starts: Vec<usize> = (1..dates.len())
         .filter(|&i| dates[i].month() != dates[i - 1].month() && dates[i].year() >= 2016)
         .collect();

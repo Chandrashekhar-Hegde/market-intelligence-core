@@ -140,13 +140,12 @@ pub fn how(d: &api::DayTrade) -> Vec<String> {
     if let Some(s) = &d.study.at_0920 {
         let f = |k: &str| s[k].as_f64().unwrap_or(0.0);
         out.push(format!(
-            "What it has done: on Yahoo's 5-minute bars, {} such trades over the last {} sessions made {} on average after {:.3}% costs, and {:.0}% of them made money. That is not a proven edge (t {:.1}; 2 or more would be).",
+            "What it has done: on Yahoo's 5-minute bars, {} such trades over the last {} sessions made {} on average after {:.3}% costs, and {:.0}% of them made money. That is within chance: not a proven edge.",
             f("trades") as u64,
             f("days") as u64,
             fmt::pct(f("mean")),
             r.cost * 100.0,
             f("win") * 100.0,
-            f("t"),
         ));
     }
     out.push("Why this one: of 13 day-trade rules tested on NSE's files since 2015, it is the only one that kept a profit at a price you could actually get, and only when much of the market opened lower too: on 24 such days over 2 years it made +0.84% a trade at the first trade with the stop. A share that gaps down on its own kept falling, so it is shown but not picked. Shorting shares that opened higher lost money, so no short is offered.".into());
@@ -290,7 +289,7 @@ mod tests {
             h.contains("270 such trades over the last 55 sessions made +0.17%"),
             "{h}"
         );
-        assert!(h.contains("not a proven edge (t 0.9"), "{h}");
+        assert!(h.contains("within chance: not a proven edge"), "{h}");
         // No picks today says so plainly.
         assert!(headline(&answer("open", vec![])).contains("so there is no day trade"));
         assert!(headline(&answer("no_session", vec![])).starts_with("NSE is closed today"));

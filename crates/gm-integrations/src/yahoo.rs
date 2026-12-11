@@ -616,6 +616,8 @@ pub fn validate_range(range: &str) -> Result<&'static str, ProviderError> {
 /// metrics (#87) and the investor formulas (#176: Piotroski, Altman, Greenblatt, Graham) need.
 pub const FUNDAMENTAL_FIELDS: &[&str] = &[
     "TotalRevenue",
+    // Since Dec 2026 Yahoo returns TotalRevenue empty and serves sales here instead.
+    "OperatingRevenue",
     "GrossProfit",
     "OperatingIncome",
     "EBIT",
@@ -692,7 +694,13 @@ pub fn parse_fundamentals(symbol: &str, body: &str) -> Result<Fundamentals, Prov
             if currency.is_none() {
                 currency = point["currencyCode"].as_str().map(str::to_string);
             }
-            into.entry(date).or_default().insert(field.to_string(), raw);
+            let values = into.entry(date).or_default();
+            if field == "OperatingRevenue" {
+                // Revenue when TotalRevenue is missing (Yahoo, Dec 2026); TotalRevenue wins.
+                values.entry("TotalRevenue".to_string()).or_insert(raw);
+            } else {
+                values.insert(field.to_string(), raw);
+            }
         }
     }
     let periods = |m: BTreeMap<NaiveDate, BTreeMap<String, f64>>| {
@@ -1265,6 +1273,25 @@ mod tests {
     const NOT_FOUND: &str = include_str!("../tests/fixtures/yahoo_chart_not_found.json");
     const SEARCH: &str = include_str!("../tests/fixtures/yahoo_search_nifty.json");
     const FUNDAMENTALS: &str = include_str!("../tests/fixtures/yahoo_fundamentals_reliance.json");
+
+    #[test]
+    fn revenue_falls_back_to_operating_revenue_when_total_is_empty() {
+        // Yahoo since Dec 2026: annualTotalRevenue comes back empty, annualOperatingRevenue has it.
+        let point = |v: f64| serde_json::json!({"asOfDate": "2026-03-31", "currencyCode": "INR", "reportedValue": {"raw": v}});
+        let body = |total: Vec<serde_json::Value>| {
+            serde_json::json!({"timeseries": {"error": null, "result": [
+                {"meta": {"type": ["annualOperatingRevenue"]}, "annualOperatingRevenue": [point(5.0)]},
+                {"meta": {"type": ["annualTotalRevenue"]}, "annualTotalRevenue": total},
+            ]}})
+            .to_string()
+        };
+        let f = parse_fundamentals("X.NS", &body(vec![])).unwrap();
+        assert_eq!(f.annual[0].values["TotalRevenue"], 5.0);
+        assert!(!f.annual[0].values.contains_key("OperatingRevenue"));
+        // When Yahoo does send TotalRevenue, it wins.
+        let f = parse_fundamentals("X.NS", &body(vec![point(7.0)])).unwrap();
+        assert_eq!(f.annual[0].values["TotalRevenue"], 7.0);
+    }
 
     #[test]
     fn fundamentals_are_read_by_period_and_line() {

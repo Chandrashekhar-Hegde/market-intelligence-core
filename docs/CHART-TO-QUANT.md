@@ -381,6 +381,21 @@ with numbers.
    - The safer list cut wipe-outs from 22.3% to 12.8% in 2020–23 without lowering the median.
    - Buying after a 30% small-cap fall did best in both halves of the decade, but on few cycles,
      so it is a lean.
+7. **0.28: business numbers instead of price ("Possible multibaggers", `bin/potential`).** The
+   owner asked again for real multibagger potential, in every market. A low price says nothing
+   about potential, so the penny view was removed. In its place, a rule from Yartseva (2025)
+   [R75] (464 US ten-baggers, 2009–24: small, cheap, profitable, high free-cash-flow yield) was
+   fixed before testing:
+   - **The rule:** worth under ₹5,000 crore or $2 billion; profitable; free-cash-flow yield 5% or
+     more; price-to-book 3 or less; sales and profit each up 15% or more; debt at most half of
+     equity. Not banks, lenders or investment companies.
+   - **The test:** Yahoo's statements reach back about four years, so the only honest start is
+     1 July 2024, followed to 10 Dec 2026, on NSE shares and the S&P SmallCap 600.
+   - **Result:** too few to judge. Only 2 NSE companies passed in July 2024 (1.46× and 0.94×,
+     against a median 1.10× for 384 small companies) and 1 in the US (0.56×, against 1.25×). The
+     first run, with banks in, picked 3 and 4 (medians 0.97× and 1.25×), no better.
+   - **On screen:** Experimental lists the companies passing the rule today, labelled "not
+     proven", with this record. It grows into a test as NSE's own results filings add years.
 
 ---
 

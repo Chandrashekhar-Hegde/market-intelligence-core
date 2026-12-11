@@ -263,17 +263,19 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `CONSOLIDATION_MIN` | 5 | Display | At least a trading week of tight bars |
 | `CONSOLIDATION_ATR` | 1.5 | Estimated | A random walk's 5-bar range is about 2.7 ATR (√5 × 1.2), so 1.5 is tight; a steady trend of half an ATR a day breaks it (test) |
 
-## Penny shares (`penny.rs`, 0.25)
+## Possible multibaggers (`bin/potential`, 0.28)
+The penny view and `penny.rs` were removed in 0.28; their study stays in `bin/multibagger`.
+The rule below was fixed before the test was run. Leaving out banks, lenders and investment companies was added after the first run (their free cash flow means nothing); both runs are reported in CHART-TO-QUANT §15.
+
 | Name | Value | Kind | Source |
 |---|---|---|---|
-| `PENNY_PRICE` | ₹20 | Convention | A common Indian cut for "penny" shares; the study reports ₹10, ₹20 and ₹50 bands |
-| `MIN_TRADED` | ₹10 lakh a day | Convention | A typical day's traded value of the last 20 sessions: enough to buy and sell ₹10,000s without moving the price much |
-| `SAFER_MIN_PRICE` | ₹5.20 | Estimated | `bin/multibagger`: the bottom fifth of penny prices, 2016–19 starts (52% wiped out) |
-| `SAFER_MAX_SWING` | 62% a year | Estimated | The top two fifths of swings, 2016–19 starts (42–44% wiped out) |
-| `SAFER_MAX_FALL` | 76% under the 2-year high (78% before the 0.27 corporate-action fix) | Estimated | The fifth furthest below its 2-year high, 2016–19 starts (44% wiped out) |
-| `WINDOW_FALL` | 30% | Estimated | NIFTY Smallcap 100 this far under its 2-year high: penny baskets bought then ended at a median 1.80× (2016–19) and 4.14× (2020–23), against 0.86× and 2.56× at other times |
-| `BASKET` | 20 | Estimated | Baskets of 20 bought the same month were simulated: one share is a lottery ticket, 20 averaged out the wipe-outs |
-| `HOLD_YEARS` | 3 | Estimated | The study's holding period |
+| `SMALL_INR`, `SMALL_USD` | ₹5,000 crore; $2 billion | Convention | Well inside India's small caps (AMFI counts companies ranked 251st and below by worth as small); $2 billion is the usual US small-cap ceiling |
+| `FCF_YIELD` | 5% | Cited | Yartseva (2025): free-cash-flow yield was the strongest of the business numbers for 10-baggers |
+| `MAX_PB` | 3 | Cited | Yartseva (2025): cheap on book value (high book-to-market) |
+| `GROWTH` | 15% a year | Convention | Sales and profit both growing; Yartseva found growth with profitability, not growth alone |
+| `MAX_DE` | 0.5 | Convention | Debt at most half of equity, so a bad year doesn't sink it |
+| `START` | 1 Jul 2024 | Data | Yahoo's statements reach back about four years: the first start with two published years |
+| `PUBLISHED_DAYS` | 90 | Convention | A year's results counted only 90 days after it ended (Indian results come within 60 days, US annual reports within 60–90) |
 
 ## The company side (`company_view.rs`, 0.26)
 | Name | Value | Kind | Source |

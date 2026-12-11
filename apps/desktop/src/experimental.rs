@@ -12,7 +12,10 @@ use crate::{api, day_trade::DayTradeView, tokens, ui};
 pub struct ExperimentalView {
     day: Entity<DayTradeView>,
     calibration: Option<serde_json::Value>,
-    _task: Task<()>,
+    potential: Option<serde_json::Value>,
+    /// The study's request has answered (or failed); the news record can take longer.
+    loaded: bool,
+    _tasks: [Task<()>; 2],
 }
 
 impl ExperimentalView {
@@ -20,15 +23,27 @@ impl ExperimentalView {
         Self {
             day: cx.new(DayTradeView::new),
             calibration: None,
-            _task: cx.spawn(async move |this, cx| {
-                if let Ok(v) = api::calibration().await {
+            potential: None,
+            loaded: false,
+            // Two requests, so the slow news record never holds up the study.
+            _tasks: [
+                cx.spawn(async move |this, cx| {
+                    let p = api::potential().await.ok();
                     this.update(cx, |e, cx| {
-                        e.calibration = Some(v);
+                        (e.potential, e.loaded) = (p, true);
                         cx.notify();
                     })
                     .ok();
-                }
-            }),
+                }),
+                cx.spawn(async move |this, cx| {
+                    let c = api::calibration().await.ok();
+                    this.update(cx, |e, cx| {
+                        e.calibration = c;
+                        cx.notify();
+                    })
+                    .ok();
+                }),
+            ],
         }
     }
 }
@@ -49,9 +64,76 @@ pub fn news_flips_line(c: &serde_json::Value) -> String {
     }
 }
 
+/// Possible multibaggers (`/api/v1/potential`): the rule, then per market how the companies
+/// passing it on the test's start did against every small company, then today's candidates.
+pub fn potential_lines(p: &serde_json::Value) -> Vec<String> {
+    let mut out = vec![format!(
+        "The rule, fixed before testing: {}.",
+        p["rule"].as_str().unwrap_or("")
+    )];
+    let start = p["start"].as_str().unwrap_or("");
+    let to = p["to"].as_str().unwrap_or("");
+    for m in p["markets"].as_array().into_iter().flatten() {
+        let (all, rule) = (&m["all"], &m["rule"]);
+        let x = |v: &serde_json::Value| {
+            v["median"]
+                .as_f64()
+                .map_or("–".to_string(), |x| format!("{x:.2}×"))
+        };
+        let pc = |v: &serde_json::Value, k: &str| {
+            format!("{:.0}%", v[k].as_f64().unwrap_or(0.0) * 100.0)
+        };
+        let market = m["market"].as_str().unwrap_or("");
+        out.push(match rule["n"].as_u64().unwrap_or(0) {
+            0 => format!("{market}: no small company passed the rule on {start}, so there is no record yet."),
+            n => format!(
+                "{market}, from {start} to {to}: the {n} passing the rule ended at a median {} ({} doubled, {} lost half or more); every small company with the same data ({}) ended at {} ({} doubled, {} lost half).",
+                x(rule),
+                pc(rule, "doubled"),
+                pc(rule, "lost_half"),
+                crate::fmt::count(all["n"].as_u64().unwrap_or(0) as usize),
+                x(all),
+                pc(all, "doubled"),
+                pc(all, "lost_half"),
+            ),
+        });
+    }
+    out
+}
+
+/// Today's candidates in one market: "Name (SYMBOL, ₹1,234 crore)", smallest first.
+pub fn candidates(m: &serde_json::Value) -> Vec<String> {
+    let mut c: Vec<&serde_json::Value> = m["candidates_now"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    c.sort_by(|a, b| {
+        a["cap"]
+            .as_f64()
+            .unwrap_or(0.0)
+            .total_cmp(&b["cap"].as_f64().unwrap_or(0.0))
+    });
+    c.iter()
+        .map(|v| {
+            let sym = v["symbol"].as_str().unwrap_or("");
+            format!(
+                "{} ({sym}, {})",
+                v["name"].as_str().unwrap_or(sym),
+                crate::fmt::big(
+                    v["cap"].as_f64().unwrap_or(0.0),
+                    v["currency"].as_str().unwrap_or("")
+                )
+            )
+        })
+        .collect()
+}
+
 impl Render for ExperimentalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::ready(window, cx, "experimental");
+        if self.loaded {
+            crate::ready(window, cx, "experimental");
+        }
         let muted = cx.theme().muted_foreground;
         v_flex()
             .w_full()
@@ -76,11 +158,56 @@ impl Render for ExperimentalView {
                         "News can hold a share's lean back on Today (Wait or Avoid), never make it Buy now: on NSE, news showed no edge after its day.",
                     )),
             )
+            .child(
+                ui::card(cx)
+                    .mt_3()
+                    .child(div().text_lg().font_weight(FontWeight::BOLD).child("Possible multibaggers: not proven"))
+                    .children(self.potential.as_ref().map_or_else(
+                        || vec![div().text_sm().child("Loading the study…")],
+                        |p| {
+                            let mut rows: Vec<_> = potential_lines(p).into_iter().map(|l| div().text_sm().child(l)).collect();
+                            for m in p["markets"].as_array().into_iter().flatten() {
+                                let c = candidates(m);
+                                rows.push(div().mt_2().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!(
+                                    "Passing the rule now, {} ({}, as of {})",
+                                    m["market"].as_str().unwrap_or(""),
+                                    crate::fmt::count(c.len()),
+                                    p["to"].as_str().unwrap_or("")
+                                )));
+                                rows.push(div().text_sm().text_color(muted).child(if c.is_empty() { "None.".to_string() } else { c.join(" · ") }));
+                            }
+                            rows
+                        },
+                    ))
+                    .child(div().text_xs().text_color(muted).child(
+                        "A list to research, not a call: one test of about two years is not proof. Companies Yahoo no longer lists are missing from both groups, which flatters them. One small company is a lottery ticket; if at all, spread money across several.",
+                    )),
+            )
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_multibagger_study_reads_as_sentences() {
+        let p = serde_json::json!({"start": "2024-07-01", "to": "2026-12-10", "rule": "small, cheap",
+            "markets": [
+                {"market": "NSE", "all": {"n": 900, "median": 1.1, "doubled": 0.12, "lost_half": 0.08},
+                 "rule": {"n": 20, "median": 1.4, "doubled": 0.25, "lost_half": 0.05},
+                 "candidates_now": [{"symbol": "B.NS", "name": "Bee", "cap": 4e10, "currency": "INR"},
+                                    {"symbol": "A.NS", "name": "Aye", "cap": 1e10, "currency": "INR"}]},
+                {"market": "US", "all": {"n": 500}, "rule": {"n": 0}, "candidates_now": []}]});
+        let l = super::potential_lines(&p);
+        assert_eq!(l[0], "The rule, fixed before testing: small, cheap.");
+        assert_eq!(
+            l[1],
+            "NSE, from 2024-07-01 to 2026-12-10: the 20 passing the rule ended at a median 1.40× (25% doubled, 5% lost half or more); every small company with the same data (900) ended at 1.10× (12% doubled, 8% lost half)."
+        );
+        assert!(l[2].starts_with("US: no small company passed"));
+        let c = super::candidates(&p["markets"][0]);
+        assert_eq!(c[0], "Aye (A.NS, ₹1,000 crore)");
+    }
+
     #[test]
     fn the_news_record_reads_as_a_sentence() {
         let c = serde_json::json!({"news_flips": {"recorded": 2753,
