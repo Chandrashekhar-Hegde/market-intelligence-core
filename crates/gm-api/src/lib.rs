@@ -3409,7 +3409,7 @@ async fn openapi() -> Json<serde_json::Value> {
                 "get": {
                     "summary": "An exchange screened: NSE whole, BSE as the BSE listings of NSE's shares, elsewhere the main index's members. What to consider and what to avoid, each with its reason",
                     "parameters": [
-                        { "name": "market", "in": "query", "required": false, "schema": { "type": "string", "enum": ["nse", "bse", "us", "uk", "de", "eu", "jp", "hk", "cn", "sg", "fx", "cmd"], "default": "nse" } },
+                        { "name": "market", "in": "query", "required": false, "schema": { "type": "string", "enum": ["nse", "bse", "nyse", "nasdaq", "us", "uk", "de", "eu", "jp", "hk", "cn", "sg", "fx", "cmd"], "default": "nse" } },
                         { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "buy_now", "momentum", "five_star", "all"], "default": "consider" } },
                         { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["stock", "etf", "all"], "default": "all" } },
                         { "name": "q", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Part of a symbol or company name." },
@@ -4888,6 +4888,18 @@ mod tests {
             "failed": ["1111.T"],
             "items": [listing("7203.T", "consider"), listing("9999.T", "avoid")],
             "sparks": { "7203.T": [2900.0, 2950.0, 3000.0] },
+        }, "nasdaq": {
+            "as_of": "2026-11-28", "refreshed": "2026-11-28T20:00:00Z", "currency": "USD",
+            "inr_rate": 84.0, "names": {}, "failed": [],
+            "items": [
+                {"symbol": "SLOW", "etf": false, "n_days": 1230, "median_value": 5e9, "vol_annual": 0.25,
+                 "return_1y": 0.1, "worst_fall_1y": -0.2, "last_close": 30.0, "momentum_12_1": 0.05,
+                 "verdict": "consider", "lean": "buy_now", "reasons": ["Above its 200-day average, calm."]},
+                {"symbol": "FAST", "etf": false, "n_days": 1230, "median_value": 5e9, "vol_annual": 0.25,
+                 "return_1y": 0.9, "worst_fall_1y": -0.2, "last_close": 30.0, "momentum_12_1": 0.8,
+                 "verdict": "consider", "lean": "buy_now", "reasons": []},
+            ],
+            "sparks": {},
         }});
         std::fs::write(dir.join("markets.json"), boards.to_string()).unwrap();
         let app = build_app(ApiConfig {
@@ -4899,7 +4911,24 @@ mod tests {
         .unwrap();
         let (status, jp) = get_json(app.clone(), "/api/v1/universe?market=jp").await;
         assert_eq!(status, StatusCode::OK, "{jp}");
-        assert_eq!(jp["markets"].as_array().unwrap().len(), 12, "{jp}");
+        assert_eq!(jp["markets"].as_array().unwrap().len(), 14, "{jp}");
+        // 0.29: the NYSE and NASDAQ boards. No Buy now / Avoid outside NSE (the lean showed no
+        // edge in the US); the row's lights are facts in its reasons. Momentum: strongest first,
+        // with the US result.
+        let (_, nq) = get_json(app.clone(), "/api/v1/universe?market=nasdaq").await;
+        assert!(nq["leans"]["SLOW"]["action"].is_null(), "{nq}");
+        assert_eq!(nq["lean_tested"], false);
+        assert_eq!(
+            nq["items"][0]["reasons"][0],
+            "Above its 200-day average, calm."
+        );
+        assert!(
+            nq["note"].as_str().unwrap().contains("Nasdaq Trader"),
+            "{nq}"
+        );
+        let (_, mo) = get_json(app.clone(), "/api/v1/universe?market=nasdaq&view=momentum").await;
+        assert_eq!(mo["items"][0]["symbol"], "FAST", "{mo}");
+        assert!(mo["note"].as_str().unwrap().contains("t 1.7"), "{mo}");
         assert_eq!(jp["suffix"], "", "members carry their own suffix");
         assert_eq!(jp["currency"], "JPY");
         assert_eq!(

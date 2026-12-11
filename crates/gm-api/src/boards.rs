@@ -19,10 +19,19 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 
 /// Code, name, index and the member file. Beijing's exchange is left out: Yahoo doesn't carry it.
-pub const MARKETS: [(&str, &str, &str, &str); 10] = [
+/// The NYSE and NASDAQ boards (0.29) have no member file: their members are every common stock
+/// in Nasdaq Trader's daily directory (`us_listings`).
+pub const MARKETS: [(&str, &str, &str, &str); 12] = [
+    (
+        "nyse",
+        "US (NYSE)",
+        "NYSE and NYSE American common stocks",
+        "",
+    ),
+    ("nasdaq", "US (NASDAQ)", "NASDAQ common stocks", ""),
     (
         "us",
-        "US (NYSE, NASDAQ)",
+        "US (S&P 500)",
         "S&P 500",
         include_str!("index_members/us.txt"),
     ),
@@ -89,6 +98,11 @@ pub fn is_curated(code: &str) -> bool {
     matches!(code, "fx" | "cmd")
 }
 
+/// The boards whose members are every listed common stock (0.29).
+pub fn is_listing_board(code: &str) -> bool {
+    matches!(code, "nyse" | "nasdaq")
+}
+
 /// History asked for: five years, so the screen's 500-day minimum is met everywhere.
 const RANGE: &str = "5y";
 /// A pause between symbols, to be a polite client.
@@ -153,12 +167,27 @@ fn save(state: &AppState) {
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         loop {
+            // Every US common stock by board, from today's directory (0.29); empty if it failed,
+            // which leaves those boards as they were.
+            let listings =
+                gm_integrations::us_listings::fetch(&gm_integrations::bhavcopy::client())
+                    .await
+                    .inspect_err(|error| tracing::warn!(%error, "US listings not fetched"))
+                    .unwrap_or_default();
             // The curated lists first: twenty symbols, against hundreds for an exchange.
             let order = MARKETS
                 .iter()
                 .filter(|m| is_curated(m.0))
                 .chain(MARKETS.iter().filter(|m| !is_curated(m.0)));
             for &(code, _, _, file) in order {
+                let listed: Vec<(&str, &str)> = listings
+                    .iter()
+                    .filter(|l| l.board == code)
+                    .map(|l| (l.symbol.as_str(), l.name.as_str()))
+                    .collect();
+                if is_listing_board(code) && listed.is_empty() {
+                    continue;
+                }
                 let fresh = state
                     .markets
                     .read()
@@ -170,7 +199,12 @@ pub fn spawn(state: AppState) {
                     .and_then(|b| b.refreshed)
                     .is_some_and(|t| Utc::now() - t < STALE);
                 if !fresh {
-                    refresh(&state, code, &members(file), PACE).await;
+                    let members = if is_listing_board(code) {
+                        listed
+                    } else {
+                        members(file)
+                    };
+                    refresh(&state, code, &members, PACE).await;
                 }
             }
             tokio::time::sleep(Duration::from_secs(30 * 60)).await;
@@ -181,6 +215,13 @@ pub fn spawn(state: AppState) {
 /// Fetches every member and screens them; a member that fails is counted, never shown empty.
 pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pace: Duration) {
     let mut board = Board::default();
+    // A board seen for the first time is shown as it fills (0.29: the US boards take over an
+    // hour); one already shown stays until the new one is complete.
+    let first = !state
+        .markets
+        .read()
+        .expect("markets lock")
+        .contains_key(code);
     // Each chart is screened as it arrives and dropped, so a market's five-year histories are
     // never all in memory at once. The rupee rate is fetched once the currency is known.
     for (symbol, name) in members {
@@ -222,6 +263,13 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
             }
             _ => board.failed.push(symbol.to_string()),
         }
+        if first && (board.items.len() + board.failed.len()).is_multiple_of(250) {
+            state
+                .markets
+                .write()
+                .expect("markets lock")
+                .insert(code.to_string(), board.clone());
+        }
         tokio::time::sleep(pace).await;
     }
     if !is_curated(code) {
@@ -244,11 +292,44 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
     save(state);
 }
 
-/// The row's Buy now / Wait / Avoid, from its own adjusted closes.
+/// The row's lean from its own adjusted closes, and its lights as facts (0.29). Explore shows
+/// only the facts outside NSE: the lean was tested on NSE, and in the US it showed no edge.
 fn with_lean(mut s: Screened, c: &gm_integrations::yahoo::ChartData) -> Screened {
     let closes: Vec<f64> = c.bars.iter().map(|b| b.adjusted_close()).collect();
     s.lean = gm_domain::analysis::lean::lean(&closes, None, None).map(|l| l.action);
+    if let Some(facts) = lights(&closes) {
+        s.reasons.insert(0, facts);
+    }
     s
+}
+
+/// The lean's four lights in words: "Above its 200-day average, up over the year, calm."
+pub fn lights(closes: &[f64]) -> Option<String> {
+    use gm_domain::analysis::lean::State;
+    let p = (*gm_domain::analysis::lean::patterns(closes).last()?)?;
+    let pick = |st: State, yes: &'static str, no: &'static str| match st {
+        State::For => Some(yes),
+        State::Against => Some(no),
+        _ => None,
+    };
+    let words: Vec<&str> = [
+        pick(
+            p[0],
+            "above its 200-day average",
+            "below its 200-day average",
+        ),
+        pick(p[1], "up over the year", "down over the year"),
+        pick(p[2], "calm", "swinging more than usual"),
+        (p[3] == State::Against).then_some("a big fall this month"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut s = words.join(", ");
+    if let Some(c) = s.get_mut(..1) {
+        c.make_ascii_uppercase();
+    }
+    (!s.is_empty()).then(|| format!("{s}."))
 }
 
 /// The NSE screen on Yahoo bars: adjusted log returns, and traded value in rupees.
@@ -332,6 +413,21 @@ mod tests {
     }
 
     #[test]
+    fn the_lights_read_as_facts() {
+        // A steady riser for 300 days: above its average and up over the year.
+        let closes: Vec<f64> = (0..300)
+            .map(|k| 100.0 * (0.001 * k as f64).exp() * if k % 2 == 0 { 1.002 } else { 0.998 })
+            .collect();
+        let l = lights(&closes).unwrap();
+        assert!(
+            l.starts_with("Above its 200-day average, up over the year"),
+            "{l}"
+        );
+        assert!(l.ends_with('.'));
+        assert!(lights(&closes[..50]).is_none());
+    }
+
+    #[test]
     fn every_member_file_parses_with_the_market_s_own_suffixes() {
         let suffixes: HashMap<&str, &[&str]> = HashMap::from([
             ("us", &[""][..]),
@@ -351,6 +447,11 @@ mod tests {
             ("cmd", &["=F"][..]),
         ]);
         for (code, _, index, file) in MARKETS {
+            // The NYSE and NASDAQ boards come from the daily directory (us_listings' test).
+            if is_listing_board(code) {
+                assert!(file.is_empty());
+                continue;
+            }
             let m = members(file);
             // Curated lists are short and cite their own source (RBI, NSE, Yahoo).
             if is_curated(code) {

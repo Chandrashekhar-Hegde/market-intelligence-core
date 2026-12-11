@@ -805,6 +805,7 @@ pub async fn universe(
         let fits = |s: &Screened| match view {
             "avoid" => s.verdict == Verdict::Avoid,
             "all" => true,
+            "momentum" => s.verdict == Verdict::Consider && !s.etf && s.momentum_12_1.is_some(),
             _ => s.verdict == Verdict::Consider,
         };
         let matches = |s: &Screened| {
@@ -816,7 +817,17 @@ pub async fn universe(
             })
         };
         let mut items: Vec<&Screened> = b.items.iter().filter(|s| fits(s) && matches(s)).collect();
-        sort_rows(&mut items, q.sort.as_deref());
+        if view == "momentum" {
+            // The past year's strongest movers, as on NSE (0.29): the top 30 by 12-1 momentum.
+            items.sort_by(|a, b| {
+                b.momentum_12_1
+                    .unwrap_or(0.0)
+                    .total_cmp(&a.momentum_12_1.unwrap_or(0.0))
+            });
+            items.truncate(gm_domain::analysis::screen::MOMENTUM_TOP);
+        } else {
+            sort_rows(&mut items, q.sort.as_deref());
+        }
         items.truncate(q.limit.unwrap_or(200).min(2000));
         let consider = b
             .items
@@ -838,7 +849,13 @@ pub async fn universe(
             "n_consider": consider,
             "n_avoid": b.items.len() - consider,
             "note": if b.refreshed.is_none() {
-                format!("{name}: the {index} members are being fetched (one a second); this list fills in within the hour.")
+                format!("{name}: the {index} are being fetched (one a second); {} so far, and the list fills in as they arrive.", b.items.len())
+            } else if view == "momentum" {
+                US_MOMENTUM.to_string()
+            } else if crate::boards::is_listing_board(code) {
+                format!("{name}: {} {index} from Nasdaq Trader's daily symbol directory, screened on five years of Yahoo daily prices{}. Each row's lights are facts, not advice: the lean was tested on NSE, and on US shares it showed no edge. Shares that left the exchange are missing (Yahoo drops them).",
+                    b.items.len() + b.failed.len(),
+                    if b.failed.is_empty() { String::new() } else { format!(" ({} not answered by Yahoo this time)", b.failed.len()) })
             } else if *code == "fx" {
                 format!("{name}: {index}, screened on five years of Yahoo daily prices for history and swings only: currency pairs report no trading volume. Each pair is priced in its second currency (USD/INR in rupees, EUR/USD in dollars). RBI lets residents trade forex only in the pairs on Indian exchanges; each row says whether it is one, and the rest are watch only.")
             } else if crate::boards::is_curated(code) {
@@ -849,10 +866,12 @@ pub async fn universe(
                     if b.failed.is_empty() { String::new() } else { format!(" ({} not answered by Yahoo this time)", b.failed.len()) },
                     crate::boards::source(file).rsplit_once('(').map_or("", |(_, d)| d.trim_end_matches(')')))
             },
-            "source": if crate::boards::is_curated(code) { "Yahoo Finance daily bars; list chosen from NSE's currency derivatives and RBI's rules" } else { "Yahoo Finance daily bars; members from Wikipedia" },
+            "source": if crate::boards::is_curated(code) { "Yahoo Finance daily bars; list chosen from NSE's currency derivatives and RBI's rules" } else if crate::boards::is_listing_board(code) { "Yahoo Finance daily bars; members from Nasdaq Trader's symbol directory" } else { "Yahoo Finance daily bars; members from Wikipedia" },
             "names": names,
-            // Each row's lean and its last month of closes.
-            "leans": items.iter().map(|s| (&s.symbol, serde_json::json!({"action": s.lean, "spark": b.sparks.get(&s.symbol)}))).collect::<HashMap<_, _>>(),
+            // Each row's last month of closes. No Buy now / Avoid outside NSE (0.29): the lean was
+            // tested on NSE and showed no edge in the US; the row's lights are in its reasons.
+            "leans": items.iter().map(|s| (&s.symbol, serde_json::json!({"action": null, "spark": b.sparks.get(&s.symbol)}))).collect::<HashMap<_, _>>(),
+            "lean_tested": false,
             "items": items,
         }));
     }
@@ -1066,6 +1085,9 @@ pub async fn universe(
         "items": items,
     }))
 }
+
+/// The momentum list outside NSE (0.29), with the US test (`bin/lean_study --market us`).
+const US_MOMENTUM: &str = "The 30 that rose most over the past year (leaving out the last month), among those that pass the safety checks. A list, not a proven edge outside India: on today's S&P 500 since 2017 the top tenth by this measure beat the average share by 0.82% a month, positive in both halves but within chance (t 1.7, short of 2). On NSE the same list passed (+0.70% a month, t 2.9).";
 
 /// NIFTY 50 now, for Explore's header (0.29): today's move and where it stands against its
 /// 200-day average. A falling market does not change the leans: on NSE since 2016, Buy now months

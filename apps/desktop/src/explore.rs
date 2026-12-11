@@ -214,12 +214,19 @@ impl ExploreView {
         matches!(self.market.as_str(), "nse" | "bse")
     }
 
+    /// The US boards (0.29): NYSE, NASDAQ and the S&P 500, with the momentum list.
+    fn us(&self) -> bool {
+        matches!(self.market.as_str(), "nyse" | "nasdaq" | "us")
+    }
+
     fn choose_market(&mut self, code: String, cx: &mut Context<Self>) {
         self.market = code;
         if !self.india() {
             // Funds, ETFs and the momentum lean are India's (the lean was tested on NSE only).
             self.kind = "all";
-            if matches!(self.view, "momentum" | "five_star" | "buy_now") {
+            if matches!(self.view, "five_star" | "buy_now")
+                || (self.view == "momentum" && !self.us())
+            {
                 self.view = "consider";
             }
         }
@@ -308,6 +315,9 @@ impl Render for ExploreView {
                     .items_center()
                     .child(self.tab("v-consider", "Passes safety checks", Some("consider"), None, cx))
                     .child(self.tab("v-avoid", "Avoid: hard to sell or risky", Some("avoid"), None, cx))
+                    .when(self.us(), |r| {
+                        r.child(self.tab("v-momentum", "Rose most in a year", Some("momentum"), None, cx))
+                    })
                     .when(india, |r| {
                         r.child(self.tab("v-buy-now", "Buy now", Some("buy_now"), None, cx))
                             .child(self.tab("v-momentum", "Rose most in a year", Some("momentum"), None, cx))
@@ -861,6 +871,12 @@ fn what_happened(funds: &[crate::api::Fund]) -> Option<String> {
 /// What each action means, with how it did across NSE (`guide::LEAN_STUDY`).
 fn what_to_do_key(india: bool, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
+    if !india {
+        // 0.29: no Buy now / Wait / Avoid outside India, and no NSE figures quoted as if local.
+        return crate::ui::card(cx).mt_2().text_sm().child(
+            "Outside India the rows show no Buy now, Wait or Avoid. Each row states its lights as facts: where it stands against its 200-day average, the past year, how much it swings, any big fall this month. The lean was tested on NSE, where Buy now beat the average share by 0.84% a month; on today's S&P 500 since 2016 it showed no edge, and other markets are untested. \"Passes safety checks\" and \"Avoid\" are about how easy it is to sell and how risky it is, not forecasts.",
+        );
+    }
     let study = |a: Option<LeanAction>| {
         crate::guide::LEAN_STUDY
             .iter()
@@ -898,11 +914,7 @@ fn what_to_do_key(india: bool, cx: &App) -> Div {
             "Any NSE share on any day: {:.0}%, {}. Tested on 1,185 NSE shares, 2016 to 2026. The edge is small and holds on average, not for every share: spread money over several, and open a row for its stop and amount.{}",
             p * 100.0,
             fmt::pct(m),
-            if india {
-                ""
-            } else {
-                " Outside India the same rule is applied but these figures are NSE's: following the past year's trend in futures, currencies and share indices is the original finding of Moskowitz, Ooi and Pedersen (2012), not tested here."
-            }
+            ""
         )))
 }
 
@@ -1012,6 +1024,15 @@ mod tests {
                 window.find("m-nse").visible(),
                 "the picker stays while loading"
             );
+            // 0.29: the US boards keep the momentum list (with its US result in the note).
+            view.update(cx, |v, cx| {
+                v.view = "momentum";
+                v.choose_market("nasdaq".to_string(), cx);
+                assert_eq!(v.view, "momentum");
+            });
+            window.render_frame(cx);
+            assert!(window.find("v-momentum").visible());
+            assert!(window.try_find("v-five-star").is_none(), "5-Star is NSE's");
         })
         .unwrap();
     }

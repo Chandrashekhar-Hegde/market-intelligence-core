@@ -91,6 +91,7 @@ crates/
     src/yahoo_stream.rs Yahoo live WebSocket → protobuf ticks → broadcast (shared upstream)
     src/markets.rs      suffix → home-market benchmark + TradingView name (34 exchanges + US)
     src/{bhavcopy,news,amfi,openfigi,llm}.rs   NSE files, news feeds, funds, search backup, the model
+    src/us_listings.rs  every US common stock by exchange (Nasdaq Trader's directory), for the NYSE and NASDAQ boards
     tests/fixtures/     recorded Yahoo responses and stream frames
   gm-api/             Axum HTTP: /api/v1/{instruments/search,bars,quote,live,analyze,compare,why,...},
                       access gate, CORS

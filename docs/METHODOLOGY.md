@@ -575,6 +575,26 @@ Business numbers, not price: the rule and its first test are in `docs/CHART-TO-Q
   sales as `OperatingRevenue`. The parser takes the second when the first is missing, which also
   restored sales in the company checks on Instrument.
 
+## The momentum list in the US; the NYSE and NASDAQ boards (0.29)
+**The test** (`bin/lean_study`, `momentum.md`): each month, the top tenth of eligible shares
+by 12-1 momentum against the average eligible share, t over months.
+
+| Market | Months | Over the average share | 2016–20 | 2021–26 |
+|---|---|---|---|---|
+| NSE (liquid shares) | 130 | +0.70% a month (t 2.9) | +0.64% (t 1.6) | +0.75% (t 2.5) |
+| US (today's S&P 500) | 107 | +0.82% a month (t 1.7) | +0.61% (t 1.2) | +0.92% (t 1.4) |
+
+- **NSE** reproduces the 0.26 result (+0.71%, t 3.6 on the earlier sample), which checks the
+  code.
+- **The US** is positive in both halves but within chance, so the US list says "a list, not a
+  proven edge".
+- **The boards:** Explore's NYSE and NASDAQ boards hold every listed common stock (Nasdaq
+  Trader's directory), screened like the other boards on five years of Yahoo bars:
+  - safety checks;
+  - the momentum list;
+  - each row's lights as facts (`boards::lights`), with no Buy now / Avoid.
+- **Survivorship:** shares that left the exchange are missing (Yahoo drops them).
+
 ## Buy now in a falling market; the lean in the session (0.29, `bin/lean_study`)
 The owner saw Explore saying Buy now while NIFTY fell. Tested before changing anything: Buy now
 months on NSE since 2016, absolute money after costs, by NIFTY's state at the month start

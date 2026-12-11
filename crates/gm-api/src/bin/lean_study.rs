@@ -154,6 +154,8 @@ fn main() -> anyhow::Result<()> {
     let last = dates.len() - 1;
     // (session, pattern, forward net return)
     let mut obs: Vec<(usize, lean::Pattern, f64)> = Vec::new();
+    // (session, 12-1 momentum, forward net return): for the top-tenth test (0.29).
+    let mut mom: Vec<(usize, f64, f64)> = Vec::new();
     for rows in series.values() {
         if rows.len() < 300 {
             continue;
@@ -188,6 +190,9 @@ fn main() -> anyhow::Result<()> {
                 .last();
             let fwd = end.map_or(0.0, |(_, l)| l / level[i] - 1.0);
             obs.push((s, p, fwd - COST));
+            if i >= 252 {
+                mom.push((s, level[i - 21] / level[i - 252] - 1.0, fwd - COST));
+            }
         }
     }
     // 0.29: Buy now in a falling market. Absolute money after costs (what a buyer keeps), by
@@ -257,6 +262,58 @@ fn main() -> anyhow::Result<()> {
         }
         std::fs::write(out.join("market_state.md"), &md)?;
         println!("{md}");
+    }
+    // 0.29: the momentum list's test, as on NSE (bin/physics): each month the top tenth of
+    // eligible shares by 12-1 momentum against the average eligible share, t over months.
+    {
+        let mut months: BTreeMap<usize, Vec<(f64, f64)>> = BTreeMap::new();
+        for (s, m, r) in &mom {
+            if m.is_finite() {
+                months.entry(*s).or_default().push((*m, *r));
+            }
+        }
+        let gaps: Vec<(usize, f64)> = months
+            .iter()
+            .filter(|(_, v)| v.len() >= 50)
+            .map(|(s, v)| {
+                let mut v = v.clone();
+                v.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let avg = v.iter().map(|x| x.1).sum::<f64>() / v.len() as f64;
+                let top = &v[..v.len() / 10];
+                (
+                    *s,
+                    top.iter().map(|x| x.1).sum::<f64>() / top.len() as f64 - avg,
+                )
+            })
+            .collect();
+        let stat = |g: &[f64]| {
+            let n = g.len() as f64;
+            let m = g.iter().sum::<f64>() / n.max(1.0);
+            let sd = (g.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.0).max(1.0)).sqrt();
+            (m, if sd > 0.0 { m / (sd / n.sqrt()) } else { 0.0 })
+        };
+        let all: Vec<f64> = gaps.iter().map(|g| g.1).collect();
+        let half = |early: bool| -> Vec<f64> {
+            gaps.iter()
+                .filter(|(s, _)| (dates[*s].year() <= 2020) == early)
+                .map(|g| g.1)
+                .collect()
+        };
+        let (m, t) = stat(&all);
+        let (a, ta) = stat(&half(true));
+        let (b, tb) = stat(&half(false));
+        let line = format!(
+            "| Top tenth by 12-1 momentum, against the average share | {} months | {:+.2}% a month (t {:.1}) | 2016-20 {:+.2}% (t {:.1}) | 2021-26 {:+.2}% (t {:.1}) |\n",
+            all.len(),
+            m * 100.0,
+            t,
+            a * 100.0,
+            ta,
+            b * 100.0,
+            tb
+        );
+        std::fs::write(out.join("momentum.md"), &line)?;
+        println!("{line}");
     }
     // The average eligible share each month.
     let mut market: HashMap<usize, (f64, usize)> = HashMap::new();
