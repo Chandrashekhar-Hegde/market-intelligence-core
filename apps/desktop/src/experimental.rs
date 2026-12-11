@@ -120,23 +120,30 @@ pub fn intraday_study_lines(study: &serde_json::Value) -> Vec<String> {
     }
     let passed = rows.iter().filter(|r| r["passes"] == true).count();
     let mut out = vec![if passed == 0 {
-        "Tested on the last 60 sessions with each market's costs: none of the rules passed (t of 3 or more and positive in both halves), so every signal here is experimental.".to_string()
+        "Tested on the last 60 sessions with each market's costs: none of the rules showed a clear edge holding in both halves, so every signal here is experimental.".to_string()
     } else {
         format!(
-            "Tested on the last 60 sessions with each market's costs: {passed} passed (t of 3 or more and positive in both halves)."
+            "Tested on the last 60 sessions with each market's costs: {passed} showed a clear edge holding in both halves."
         )
     }];
     out.extend(rows.iter().map(|r| {
         format!(
-            "{} · {} · {}: {} trades, {:+.3}% on average after costs, {:.0}% made money (t {:.1}){}.",
+            "{} · {} · {}: {} trades, {:+.3}% on average after costs, {:.0}% made money; {}.",
             r["market"].as_str().unwrap_or(""),
             r["rule"].as_str().unwrap_or(""),
-            if r["side"] == "long" { "buy" } else { "sell short" },
+            if r["side"] == "long" {
+                "buy"
+            } else {
+                "sell short"
+            },
             r["trades"],
             r["mean"].as_f64().unwrap_or(0.0) * 100.0,
             r["win"].as_f64().unwrap_or(0.0) * 100.0,
-            r["t"].as_f64().unwrap_or(0.0),
-            if r["passes"] == true { ", passes" } else { "" }
+            match (r["passes"] == true, r["t"].as_f64().unwrap_or(0.0)) {
+                (true, _) => "a clear edge",
+                (false, t) if t <= -2.0 => "lost reliably",
+                _ => "within chance",
+            }
         )
     }));
     out
@@ -379,10 +386,10 @@ mod tests {
         let study = serde_json::json!({"rows": [{"market": "NSE", "rule": "Opening range, 15 minutes", "side": "short",
             "trades": 900, "mean": -0.0008, "win": 0.41, "t": -1.2, "passes": false}]});
         let l = super::intraday_study_lines(&study);
-        assert!(l[0].contains("none of the rules passed"));
+        assert!(l[0].contains("none of the rules showed a clear edge"));
         assert_eq!(
             l[1],
-            "NSE · Opening range, 15 minutes · sell short: 900 trades, -0.080% on average after costs, 41% made money (t -1.2)."
+            "NSE · Opening range, 15 minutes · sell short: 900 trades, -0.080% on average after costs, 41% made money; within chance."
         );
     }
 
