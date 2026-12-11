@@ -617,6 +617,20 @@ The rule is in CHART-TO-QUANT §15 step 8, written before the test. It has three
   - the US from Yahoo for today's NYSE and NASDAQ listings, so US losses are understated.
 - **Results:** below.
 
+**Result (11 Dec 2026)**, the median multiple to date and the share that lost half or more:
+
+| Market | Start | Every penny share with statements | Passing the rule |
+|---|---|---|---|
+| NSE | 1 Jul 2024 | 146: 0.61×, 34% lost half | 6: 0.56×, 50% |
+| NSE | 1 Jan 2025 | 161: 0.58×, 34% | 6: 0.49×, 67% |
+| NYSE | 1 Jul 2024 | 131: 1.05×, 21% | 1: 1.46× |
+| NYSE | 1 Jan 2025 | 156: 0.89×, 26% | 2: 1.19× |
+| NASDAQ | 1 Jul 2024 | 350: 0.94×, 31% | 5: 1.13×, 40% |
+| NASDAQ | 1 Jan 2025 | 451: 0.70×, 39% | 4: 1.35×, 0% |
+
+Not proven anywhere. On NSE the rule's picks did worse than the average penny share. In the US
+they did a little better, but on 1–5 shares.
+
 **Live** (`penny::build`, every 12 hours):
 - every tradeable penny share on NSE (the exchange store), NYSE and NASDAQ (the boards) is
   checked with its latest statements;

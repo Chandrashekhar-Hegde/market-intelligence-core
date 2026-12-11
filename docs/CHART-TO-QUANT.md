@@ -423,6 +423,19 @@ with numbers.
      - NSE prices come from NSE's own files, so shares that crashed or stopped trading stay
        in.
      - US prices come from Yahoo, which drops delisted shares, so US losses are understated.
+   - **Result (11 Dec 2026): not proven, and on NSE the rule did worse than penny shares in
+     general.**
+     - **NSE:** from Jul 2024, 6 passed, median 0.56× and half lost half or more, against 146
+       penny shares at 0.61× (34% lost half). From Jan 2025, 6 passed, 0.49× and 67% lost half,
+       against 161 at 0.58×. No NSE penny share with statements reached 5×. The typical one lost
+       about 40%.
+     - **NYSE:** 1 and 2 passed (1.46×; median 1.19×), against 131 and 156 at 1.05× and 0.89×.
+     - **NASDAQ:** 5 and 4 passed (median 1.13× and 1.35×, one reaching 5.2× and another
+       3.4×), against 350 and 451 at 0.94× and 0.70× (9% and 3% touched 10×).
+     - The US picks did a little better, but 1–5 shares is luck-sized, and Yahoo's US data
+       leaves out those that were delisted.
+     - **On screen:** the list stays in Experimental with these numbers. Today 12 pass on NSE,
+       3 on NYSE and 7 on NASDAQ.
 
 ---
 
