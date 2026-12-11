@@ -1525,12 +1525,15 @@ pub fn live_words(open: bool, behind_secs: Option<i64>, session: Option<&str>) -
     };
     match (open, behind_secs) {
         (false, _) => "Market closed".into(),
-        (true, _) if !session.is_empty() => format!("Market open{session}"),
+        // Yahoo carries no overnight trades (checked 11 Dec 2026): the price is the day's last.
+        (true, Some(s)) if s > 60 && session.starts_with(" (overnight") => format!(
+            "Market open{session}, but our price source has no overnight trades: this is the day session's last price"
+        ),
         (true, Some(s)) if s > 60 => format!(
-            "Market open, but this price is {} min old (a delayed feed, or no trades since)",
+            "Market open{session}, but this price is {} min old (a delayed feed, or no trades since)",
             (s + 30) / 60
         ),
-        (true, _) => "Market open, live (checked every 2 s)".into(),
+        (true, _) => format!("Market open{session}, live (checked every 2 s)"),
     }
 }
 
@@ -2287,7 +2290,7 @@ pub fn why_rows(v: &serde_json::Value) -> Vec<(i64, String)> {
         .map(|s| {
             let rung = match s["rung"].as_str() {
                 Some("lean") => "tested on NSE, a lean",
-                Some("context") => "context",
+                Some("context") => "",
                 Some("tested-none") => "tested here: no edge found",
                 Some("untested-here") => "not tested on this market",
                 _ => "a reason, not tested",
@@ -2300,9 +2303,14 @@ pub fn why_rows(v: &serde_json::Value) -> Vec<(i64, String)> {
             (
                 s["direction"].as_i64().unwrap_or(0),
                 format!(
-                    "{} {mark} {} ({rung})",
+                    "{} {mark} {}{}",
                     s["side"].as_str().unwrap_or(""),
-                    s["text"].as_str().unwrap_or("")
+                    s["text"].as_str().unwrap_or(""),
+                    if rung.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({rung})")
+                    }
                 ),
             )
         })
@@ -2498,7 +2506,7 @@ mod tests {
                 ),
                 (
                     1,
-                    "Market ↑ NIFTY 50 is 8.0% above its 200-day average. (context)".to_string()
+                    "Market ↑ NIFTY 50 is 8.0% above its 200-day average.".to_string()
                 ),
             ]
         );
@@ -2549,7 +2557,11 @@ mod tests {
         assert_eq!(live_words(false, Some(900), None), "Market closed");
         assert_eq!(
             live_words(true, Some(30), Some("overnight")),
-            "Market open (overnight session: limit orders only)"
+            "Market open (overnight session: limit orders only), live (checked every 2 s)"
+        );
+        assert!(
+            live_words(true, Some(7 * 3600), Some("overnight"))
+                .ends_with("this is the day session's last price")
         );
     }
 

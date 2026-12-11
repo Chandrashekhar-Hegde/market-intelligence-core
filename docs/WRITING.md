@@ -41,6 +41,13 @@ to the instructions Gemini gets when it words an answer. Owner's rule, 30 Nov an
   "Show the real maths" requires.
 - Everywhere else, the guard test `tokens::tests::main_screens_speak_plainly` fails on the
   jargon in the table above. `chances_are_percentages_not_frequencies` fails on "in 100".
+- **Keep meaningful technical terms; remove unnecessary jargon** (owner, 10 Dec 2026). A term
+  stays when the reader uses it: EBITDA, RSI, MACD, the 200-day average, index fund, SIP,
+  momentum. Don't swap each one for an explanation. What goes is jargon that tells the reader
+  nothing: internal labels, statistics such as a t-value in a sentence ("(t 2.9)"; say "in both
+  halves of the decade" instead), "pooled", "point in time", "Bonferroni", "kernel", file names
+  such as `bin/…`, and the same caveat repeated on every row. Statistics belong under "How this
+  is worked out". The guard test bans these labels too.
 
 ## Sentences
 

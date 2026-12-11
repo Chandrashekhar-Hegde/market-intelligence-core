@@ -409,6 +409,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/news", get(news))
         .route("/api/v1/desk", get(desk))
         .route("/api/v1/calibration", get(calibration))
+        .route("/api/v1/potential", get(potential))
         .route("/api/v1/calibration/import", post(import_calibration))
         .route("/api/v1/today", get(today::today))
         .route("/api/v1/brief", get(brief::brief))
@@ -2794,6 +2795,12 @@ async fn calibrate(
     Ok((json, weights))
 }
 
+/// Possible multibaggers (0.28, Experimental): the business rule, its test from mid-2024 in each
+/// market, and the companies passing it at the study's last run (`bin/potential`).
+async fn potential() -> Json<serde_json::Value> {
+    Json(serde_json::from_str(include_str!("potential.json")).unwrap_or_default())
+}
+
 /// The calibration run so far: what was recorded, what prices did after each kind of news, and
 /// the fitted weights the news vote uses.
 async fn calibration(
@@ -3429,6 +3436,12 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/potential": {
+                "get": {
+                    "summary": "Possible multibaggers (Experimental): the business rule, its test from 1 July 2024 on NSE and US small caps, and the companies passing it at the study's last run",
+                    "responses": { "200": { "description": "The study and today's candidates" } }
+                }
+            },
             "/api/v1/calibration": {
                 "get": {
                     "summary": "The news calibration run: recorded headlines and the average move 1 and 5 sessions after each kind of news",
@@ -3782,6 +3795,7 @@ mod tests {
             "/api/v1/desk",
             "/api/v1/projection",
             "/api/v1/calibration",
+            "/api/v1/potential",
             "/api/v1/today",
             "/api/v1/health/detail",
             "/api/v1/explain",
@@ -5059,83 +5073,6 @@ mod tests {
             "{reasons:?}"
         );
         let _ = std::fs::remove_dir_all(&app_state_dir);
-    }
-
-    /// The penny view (0.25): tradeable shares under ₹20 only, the safer list first, each with
-    /// why it is or isn't on it, the small-cap cycle from the stored index closes, the study.
-    #[tokio::test]
-    async fn the_penny_view_lists_the_safer_list_first_with_the_cycle() {
-        let dir = std::env::temp_dir().join(format!("gm-penny-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let day0 = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-        let days: Vec<chrono::NaiveDate> = (0..300).map(|i| day0 + chrono::Days::new(i)).collect();
-        let moves = [-0.01, 0.0, 0.01];
-        let series = |price: f64, value: f64| -> Vec<serde_json::Value> {
-            (0..300)
-                .map(|i| serde_json::json!([i, price, moves[i % 3], value]))
-                .collect()
-        };
-        // Small caps fell from 100 to 60 over the last 100 days: the window is open.
-        let indices: serde_json::Map<String, serde_json::Value> = days
-            .iter()
-            .enumerate()
-            .map(|(i, d)| {
-                let sc = if i < 200 {
-                    100.0
-                } else {
-                    100.0 - 0.4 * (i - 199) as f64
-                };
-                (d.to_string(), serde_json::json!([20000.0, sc]))
-            })
-            .collect();
-        let store = serde_json::json!({
-            "days": days, "holidays": [], "indices": indices,
-            "series": {
-                "SAFE": series(12.0, 5e6),       // a penny share on the safer list
-                "CHEAP": series(3.0, 5e7),       // under ₹5.20: not safer, but traded more
-                "THIN": series(10.0, 1e5),       // under ₹10 lakh a day: not listed
-                "BIG": series(500.0, 1e9),       // not a penny share
-            },
-        });
-        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
-        let app = build_app(ApiConfig {
-            yahoo_base_url: Some("http://127.0.0.1:9".into()),
-            data_dir: Some(dir.clone()),
-            ..ApiConfig::default()
-        })
-        .await
-        .unwrap();
-        let (status, body) = get_json(app, "/api/v1/universe?market=nse&view=penny").await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let syms: Vec<&str> = body["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|i| i["symbol"].as_str().unwrap())
-            .collect();
-        assert_eq!(
-            syms,
-            ["SAFE", "CHEAP"],
-            "safer first, then by traded value: {body}"
-        );
-        let p = &body["penny"];
-        assert_eq!(p["checks"]["SAFE"]["safer"], true);
-        assert!(
-            p["checks"]["CHEAP"]["why_not"]
-                .as_str()
-                .unwrap()
-                .starts_with("under ₹5.20")
-        );
-        assert_eq!(p["safer"], 1);
-        assert_eq!(p["cycle"]["window_open"], true, "{p}");
-        assert!(
-            p["study"]["baskets_of_20"]["2020_23_rule_after_fall"]["median"]
-                .as_f64()
-                .unwrap()
-                > 1.0
-        );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The day trade's route (0.24) says its rule and the study behind it, and before a scan

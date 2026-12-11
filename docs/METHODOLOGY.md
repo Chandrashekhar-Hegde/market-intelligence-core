@@ -445,7 +445,7 @@ The app's standing advice to a holder is "hold less when it moves more than usua
     each trading day's 1-minute bars for the NIFTY 50 and NIFTY (`intraday/<date>.jsonl` on the
     volume) to test the gap-down pattern on enough days.
 
-## Penny shares and multibaggers (0.25: `bin/multibagger`, `analysis/penny.rs`)
+## Penny shares and multibaggers (0.25: `bin/multibagger`; the view was removed in 0.28)
 **The study.**
 - **Data:** NSE's daily files from 2015, every EQ listing including the delisted (no
   survivorship bias). Prices are chained from each day's close over its previous close, so splits
@@ -491,12 +491,10 @@ The app's standing advice to a holder is "hold less when it moves more than usua
     baskets lost money.
   - **Caveat:** the window months come from few crashes (2018–19 and 2020), so this is a lean.
 
-**What the app does.**
-- Explore's "Penny shares" view lists every tradeable penny share, the safer list first.
-- Each row says whether it is on the safer list and why not; a pump warning today keeps a share
-  off it.
-- The card shows today's small-cap window and the numbers above.
-- It recommends a basket of 20, never one share, and never names "the next 10×".
+**What the app did (0.25–0.27).** Explore's "Penny shares" view listed every tradeable penny
+share with the safer list first and recommended baskets of 20. **Removed in 0.28:** price alone
+can't find a multibagger (the score test above failed), and a low price says nothing about
+potential. The business rule in "Possible multibaggers (0.28)" replaced it, in Experimental.
 
 ## Chart tools (0.24, `indicators.rs`)
 These are drawing tools on the Instrument chart. None drives a call: none has a CHART-TO-QUANT
@@ -560,6 +558,38 @@ news-driven Buy nows have no record. So news can turn a share to Wait, never to 
   09:15 the open has priced them in.
 
 **The day trade needs a market-wide gap-down:** see "Day trades" (breadth 30%).
+
+## Possible multibaggers (0.28, `bin/potential`, Experimental)
+Business numbers, not price: the rule and its first test are in `docs/CHART-TO-QUANT.md` §15
+(step 7), with the constants in `docs/CONSTANTS.md`.
+- **Data:** Yahoo's yearly statements (revenue, net income, free cash flow, debt, equity, shares)
+  and adjusted daily closes. A year counts only 90 days after it ends. Worth = price × shares.
+- **Universe:** NSE shares that traded ₹1 crore on the last day of NSE's files (1,548), and the
+  S&P SmallCap 600 (604) from Wikipedia's list. "Every small company" is those with both years'
+  statements before the start and worth under the size line then.
+- **Survivorship:** companies Yahoo no longer lists are missing from both groups.
+- **Result (1 Jul 2024 to 10 Dec 2026):** 2 NSE and 1 US company passed; too few to say
+  anything. The app lists today's passes (4 on NSE, none in the US on 10 Dec) under
+  Experimental, as research, never as a call.
+- **Yahoo revenue (found here, 11 Dec 2026):** Yahoo now returns `TotalRevenue` empty and serves
+  sales as `OperatingRevenue`. The parser takes the second when the first is missing, which also
+  restored sales in the company checks on Instrument.
+
+## The lean in the US (0.28, `bin/lean_study --market us`)
+The same test on today's S&P 500 members (503 with bars), Yahoo's adjusted daily closes from
+December 2016 to December 2026, the first session of each month, against the average member.
+- **Buy now (rising and calm):** −0.00% a month over the average share (t 0.0; 19,840
+  share-months). Avoid: −0.08% (t −0.4). No vote of the lean separates anything (all |t| < 1).
+- **Urgent sell** (a fall of twice the usual day under the 200-day average): +0.04% over 21
+  sessions (t 0.2), so nothing.
+- **Trailing sell** (10% under the month's high): the wrong way round. Those shares *beat* the
+  average by 0.87% over 21 sessions (t 3.4), more in 2016–20 (+1.51%) than in 2021–26 (+0.53%):
+  large US shares bounced back after a dip.
+- **Survivorship:** only today's members, so shares that fell out of the index are missing. The
+  benchmark is the same members, which takes most of that out of the gaps, not all.
+- **What the app does:** a US share's Maths side says the lean was tested there and showed no
+  edge (rung `tested-none`). Sell now stays NSE-only. The lean's lights are still shown, as
+  facts, not as advice.
 
 ## Sell now (0.24, `lean::sell_now`)
 - A holding is **Sell now** when its price is at or under the lean's stop (`lean::stop_for`: the

@@ -1,0 +1,92 @@
+{
+  "markets": [
+    {
+      "all": {
+        "doubled": 0.18229166666666666,
+        "five": 0.013020833333333334,
+        "lost_half": 0.08854166666666667,
+        "median": 1.0971771931311012,
+        "n": 384,
+        "ten": 0.005208333333333333
+      },
+      "candidates_now": [
+        {
+          "cap": 11145075119.7,
+          "currency": "INR",
+          "name": "The Andhra Sugars Limited",
+          "price": 82.23,
+          "symbol": "ANDHRSUGAR.NS"
+        },
+        {
+          "cap": 33835587438.27,
+          "currency": "INR",
+          "name": "Hubtown Limited",
+          "price": 238.11,
+          "symbol": "HUBTOWN.NS"
+        },
+        {
+          "cap": 8365670186.280001,
+          "currency": "INR",
+          "name": "Indosolar Limited",
+          "price": 201.08,
+          "symbol": "WAAREEINDO.NS"
+        },
+        {
+          "cap": 4602957319.7300005,
+          "currency": "INR",
+          "name": "Omax Autos Limited",
+          "price": 215.21,
+          "symbol": "OMAXAUTO.NS"
+        }
+      ],
+      "market": "NSE",
+      "picked_then": [
+        {
+          "multiple": 1.4597909936427356,
+          "symbol": "MANINDS.NS"
+        },
+        {
+          "multiple": 0.9401954471287279,
+          "symbol": "VINDHYATEL.NS"
+        }
+      ],
+      "rule": {
+        "doubled": 0.0,
+        "five": 0.0,
+        "lost_half": 0.0,
+        "median": 1.4597909936427356,
+        "n": 2,
+        "ten": 0.0
+      }
+    },
+    {
+      "all": {
+        "doubled": 0.20300751879699247,
+        "five": 0.022556390977443608,
+        "lost_half": 0.045112781954887216,
+        "median": 1.2509611110343004,
+        "n": 133,
+        "ten": 0.0
+      },
+      "candidates_now": [],
+      "market": "US",
+      "picked_then": [
+        {
+          "multiple": 0.5607916655973122,
+          "symbol": "THRM"
+        }
+      ],
+      "rule": {
+        "doubled": 0.0,
+        "five": 0.0,
+        "lost_half": 0.0,
+        "median": 0.5607916655973122,
+        "n": 1,
+        "ten": 0.0
+      }
+    }
+  ],
+  "rule": "not a bank, lender or investment company; small (under ₹5,000 cr / $2 bn), profitable, free-cash-flow yield ≥ 5%, price-to-book ≤ 3, sales and profit each up ≥ 15% on the year, debt ≤ half of equity",
+  "start": "2024-07-01",
+  "to": "2026-12-11"
+}

@@ -401,6 +401,14 @@ mod tests {
             "p = ",
             "regime",
             "volatility",
+            // Internal labels and statistics (0.28: unnecessary jargon only; meaningful terms
+            // such as EBITDA, RSI or the 200-day average stay).
+            "(t ",
+            "Bonferroni",
+            "pooled",
+            "point in time",
+            "kernel",
+            "bin/",
         ];
         let mut found = Vec::new();
         for entry in std::fs::read_dir(dir).unwrap() {

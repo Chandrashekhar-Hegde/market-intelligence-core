@@ -771,9 +771,6 @@ pub struct Universe {
     /// By symbol, for the rows sent (NSE and BSE only).
     #[serde(default)]
     pub leans: std::collections::HashMap<String, RowLean>,
-    /// The penny view's checks, small-cap cycle, rule and study (0.25).
-    #[serde(default)]
-    pub penny: Option<serde_json::Value>,
 }
 
 /// One symbol's latest streamed trade.
@@ -1221,6 +1218,11 @@ pub async fn why(symbol: &str) -> Result<Value, String> {
 /// The news recorder's calibration, including the news-moved leans' live record (0.28).
 pub async fn calibration() -> Result<Value, String> {
     get("/api/v1/calibration").await
+}
+
+/// Possible multibaggers: the business rule's study and today's candidates (0.28).
+pub async fn potential() -> Result<Value, String> {
+    get("/api/v1/potential").await
 }
 
 /// Today's chart signals on a share, each with its NSE record, beside the maths (0.26).

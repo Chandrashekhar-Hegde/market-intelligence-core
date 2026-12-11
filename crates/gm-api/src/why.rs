@@ -12,8 +12,8 @@ use gm_domain::analysis::lean::Action;
 use crate::AppState;
 
 /// The lean's NSE records (`bin/lean_study`, 0.26).
-const BUY_RECORD: &str = "On NSE since 2016, shares rising and calm like this beat the average share by 0.84% a month (t 2.9), in both halves of the decade. A lean, not a proven edge.";
-const AVOID_RECORD: &str = "On NSE since 2016, shares the lean said to avoid trailed the average share by 1.00% a month (t −5.6).";
+const BUY_RECORD: &str = "On NSE since 2016, shares rising and calm like this beat the average share by 0.84% a month, in both halves of the decade. A lean, not a proven edge.";
+const AVOID_RECORD: &str = "On NSE since 2016, shares the lean said to avoid trailed the average share by 1.00% a month, in both halves of the decade.";
 
 /// NIFTY 50 against its 200-day average, and the small-cap cycle, from the stored index closes.
 pub fn market(store: &crate::exchange::Store) -> (i8, String) {
@@ -23,14 +23,18 @@ pub fn market(store: &crate::exchange::Store) -> (i8, String) {
         let avg = nifty[nifty.len() - 200..].iter().sum::<f64>() / 200.0;
         nifty[nifty.len() - 1] / avg - 1.0
     });
-    match (trend, gm_domain::analysis::penny::cycle(&small)) {
-        (Some(t), Some(c)) => (
+    // Small caps against their high over the stored two years (NIFTY Smallcap 100).
+    let small_fall = (small.len() >= 200).then(|| {
+        small[small.len() - 1] / small.iter().copied().fold(f64::NEG_INFINITY, f64::max) - 1.0
+    });
+    match (trend, small_fall) {
+        (Some(t), Some(fall)) => (
             if t > 0.0 { 1 } else { -1 },
             format!(
                 "NIFTY 50 is {:.1}% {} its 200-day average; small caps are {:.0}% under their 2-year high.",
                 t.abs() * 100.0,
                 if t > 0.0 { "above" } else { "below" },
-                -c.fall_from_high * 100.0
+                -fall * 100.0
             ),
         ),
         _ => (0, "The market's trend is still loading.".to_string()),
@@ -348,9 +352,23 @@ async fn other(state: &AppState, symbol: &str) -> Option<serde_json::Value> {
             } else {
                 (None, None)
             };
+            // A US listing (no exchange suffix, in dollars): the lean was tested there and failed
+            // (bin/lean_study --market us, 0.28: Buy now −0.00% a month over the average share).
+            let us = !symbol.contains('.') && meta.currency.as_deref() == Some("USD");
+            let (rung, record) = if us {
+                (
+                    "tested-none",
+                    "Tested on today's S&P 500 shares since 2016, the lean showed no edge there: shares it said to buy did no better than the average share.",
+                )
+            } else {
+                (
+                    "untested-here",
+                    "The lean was tested on NSE shares only, not on this market.",
+                )
+            };
             let mut sides = vec![
-                serde_json::json!({"side": "Maths", "direction": maths.0, "rung": "untested-here",
-                    "text": format!("{} {trend} The lean was tested on NSE shares only, not on this market.", maths.1)}),
+                serde_json::json!({"side": "Maths", "direction": maths.0, "rung": rung,
+                    "text": format!("{} {trend} {record}", maths.1)}),
                 serde_json::json!({"side": "Market", "direction": market.0, "rung": "context", "text": market.1}),
             ];
             if let Some((d, t)) = company {
