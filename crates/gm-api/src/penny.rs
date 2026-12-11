@@ -166,7 +166,21 @@ pub(crate) fn spawn(state: crate::AppState) {
             }
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
         }
-        if age_hours(&state).is_some_and(|h| h < 12) {
+        // A saved list is trusted only if this job made it (it records how many it checked and
+        // the multibaggers) with both US boards complete, and it is under 12 hours old.
+        let complete = state
+            .penny
+            .read()
+            .expect("penny lock")
+            .as_ref()
+            .is_some_and(|v| {
+                v.get("checked").is_some()
+                    && v.get("multibaggers").is_some()
+                    && ["NYSE", "NASDAQ"]
+                        .iter()
+                        .all(|m| v["markets"].get(*m).is_some())
+            });
+        if complete && age_hours(&state).is_some_and(|h| h < 12) {
             tokio::time::sleep(EVERY).await;
         }
         loop {
