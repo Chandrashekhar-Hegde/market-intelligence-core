@@ -118,7 +118,11 @@ impl<'a> Held<'a> {
             recent: &item.spark[n.saturating_sub(gm_domain::analysis::lean::TRAIL_DAYS)..],
             currency: item.currency.as_deref().unwrap_or("INR"),
             nse: (item.symbol.ends_with(".NS") || item.symbol.ends_with(".BO"))
-                && item.instrument_type.as_deref() != Some("ETF"),
+                && item.instrument_type.as_deref() != Some("ETF")
+                && !gm_domain::analysis::screen::is_etf(
+                    item.symbol.split('.').next().unwrap_or(""),
+                    None,
+                ),
         }
     }
 }

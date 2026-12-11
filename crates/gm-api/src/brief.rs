@@ -145,7 +145,10 @@ pub fn facts(
         // Only where it was tested (principle 1, frozen 10 Dec 2026): NSE and BSE shares, not funds.
         .filter(|i| {
             let s = i["symbol"].as_str().unwrap_or("");
-            (s.ends_with(".NS") || s.ends_with(".BO")) && i["instrument_type"] != "ETF"
+            // ETFs by type or by name (SILVERBEES carries no type on the Today list, 0.29).
+            (s.ends_with(".NS") || s.ends_with(".BO"))
+                && i["instrument_type"] != "ETF"
+                && !gm_domain::analysis::screen::is_etf(s.split('.').next().unwrap_or(s), i["name"].as_str())
         })
         .filter_map(|i| {
             let price = i["last_price"].as_f64()?;
@@ -723,8 +726,11 @@ mod tests {
         // The same fall on a US share: the rules were tested on NSE shares only, so not listed.
         let mut us = under.clone();
         us["symbol"] = serde_json::json!("SPY");
+        // An ETF without a type on the row (SILVERBEES on production, 11 Dec 2026): not listed.
+        let mut fund = under.clone();
+        fund["symbol"] = serde_json::json!("SILVERBEES.NS");
         let f = facts(
-            &[under, above, us],
+            &[under, above, us, fund],
             &serde_json::json!({}),
             &Default::default(),
         );
