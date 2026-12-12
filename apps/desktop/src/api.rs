@@ -1243,6 +1243,11 @@ pub async fn intraday_signals() -> Result<Value, String> {
     get("/api/v1/intraday_signals").await
 }
 
+/// The multi-timeframe structure read, its live record and its test (0.30).
+pub async fn structure() -> Result<Value, String> {
+    get("/api/v1/structure").await
+}
+
 /// Possible multibaggers: the business rule's study and today's candidates (0.28).
 pub async fn potential() -> Result<Value, String> {
     get("/api/v1/potential").await

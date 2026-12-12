@@ -84,6 +84,10 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R76 | Crabel, T. (1990). *Day Trading with Short Term Price Patterns and Opening Range Breakout.* Traders Press, Greenville SC. | ISBN 0-934380-17-1 |
 | R77 | SEBI (2024). SEBI study finds that 7 out of 10 individual intraday traders in equity cash segment make losses. Press release 37/2024, 24 July 2024. | sebi.gov.in/media-and-notifications/press-releases/jul-2024/…_84948.html |
 | R78 | SEBI (2024). Updated SEBI study reveals 93% of individual traders incurred losses in equity F&O between FY22 and FY24. Press release, 23 September 2024. | sebi.gov.in/media-and-notifications/press-releases/sep-2024/…_86906.html |
+| R79 | Osler, C. L. (2000). Support for resistance: technical analysis and intraday exchange rates. *FRBNY Economic Policy Review* 6(2). | newyorkfed.org/research/epr/00v06n2/0007osle |
+| R80 | Park, C.-H. & Irwin, S. H. (2007). What do we know about the profitability of technical analysis? *Journal of Economic Surveys* 21(4), 786–826. | RePEc:bla:jecsur:v:21:y:2007:i:4:p:786-826 |
+| R81 | Lo, A. W., Mamaysky, H. & Wang, J. (2000). Foundations of technical analysis: computational algorithms, statistical inference, and empirical implementation. *Journal of Finance* 55(4), 1705–1765. | RePEc:bla:jfinan:v:55:y:2000:i:4:p:1705-1765 · NBER w7613 |
+| R82 | Kaminski, K. M. & Lo, A. W. (2014). When do stop-loss rules stop losses? *Journal of Financial Markets* 18, 234–254. | RePEc:eee:finmar:v:18:y:2014:i:c:p:234-254 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

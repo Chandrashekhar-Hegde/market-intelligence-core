@@ -575,6 +575,43 @@ Business numbers, not price: the rule and its first test are in `docs/CHART-TO-Q
   sales as `OperatingRevenue`. The parser takes the second when the first is missing, which also
   restored sales in the company checks on Instrument.
 
+## Multi-timeframe structure (0.30, `analysis/structure.rs`, `bin/structure`, `gm-api/src/structure.rs`)
+**The method** is a trader's, described to the owner on 12 Dec 2026:
+- the higher timeframe's trend and its supply and demand zones;
+- a lower-timeframe break of structure after a zone touch;
+- the stop at the structure;
+- 1:2 to 1:4 targets, half out at 1:1.
+
+**The rules** were fixed as exact definitions in CHART-TO-QUANT §21 before testing (commit
+`f786ec5`).
+
+**The test:**
+- Yahoo's bars: 2 years of hourly, 60 days of 5-minute;
+- three pairs: daily→1h, 4h→15m, 1h→5m;
+- NSE's 300 most traded, the S&P 500, six currency pairs, gold and silver;
+- each market's costs;
+- a placebo of random entries in the same higher-timeframe trend with the same stops and exits;
+- t ≥ 3 over months, both halves, beating the placebo, a deflated Sharpe ≥ 0.95 across the 72
+  variants.
+
+**Result:** none passed. Currencies lost about their costs on every pair. NSE lost on every
+pair. US 4h→15m and metals daily→1h were slightly positive but within chance. Details in
+CHART-TO-QUANT §21.
+
+**Live** (every 5 minutes):
+- the same rules on today's bars, for the 30 most traded NSE and US shares, the pairs, and gold
+  and silver;
+- the daily→1h and 1h→5m reads, each with trend, live zones and today's setup (entry, stop,
+  1:2 and 1:3 targets, result so far);
+- 1h→5m setups are scored after their session into `structure.jsonl` (1:2, half at 1:1);
+- `/api/v1/structure`.
+
+**Research sources considered:**
+- Dukascopy's free history host could not be reached from the build machine's network, so
+  multi-year minute history waits for an OANDA practice token.
+- Zerodha's free API has no market data (₹500 a month with history).
+- MT5 needs a Windows terminal and a broker.
+
 ## Intraday signals: NSE, US and currencies (0.29, `analysis/intraday.rs`, `bin/intraday`, `gm-api/src/intraday.rs`)
 **The test** (CHART-TO-QUANT §20):
 - opening-range breakouts (15 and 30 minutes) and the VWAP pullback, long and short;

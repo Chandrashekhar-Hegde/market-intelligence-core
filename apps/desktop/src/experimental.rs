@@ -14,9 +14,10 @@ pub struct ExperimentalView {
     calibration: Option<serde_json::Value>,
     potential: Option<serde_json::Value>,
     intraday: Option<serde_json::Value>,
+    structure: Option<serde_json::Value>,
     /// The study's request has answered (or failed); the news record can take longer.
     loaded: bool,
-    _tasks: [Task<()>; 3],
+    _tasks: [Task<()>; 4],
 }
 
 impl ExperimentalView {
@@ -26,6 +27,7 @@ impl ExperimentalView {
             calibration: None,
             potential: None,
             intraday: None,
+            structure: None,
             loaded: false,
             // Two requests, so the slow news record never holds up the study.
             _tasks: [
@@ -36,6 +38,24 @@ impl ExperimentalView {
                         cx.notify();
                     })
                     .ok();
+                }),
+                // The structure read moves every 5 minutes: asked again every minute.
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        let v = api::structure().await.ok();
+                        if this
+                            .update(cx, |e, cx| {
+                                e.structure = v;
+                                cx.notify();
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(60))
+                            .await;
+                    }
                 }),
                 // Intraday signals move every 5 minutes: asked again every minute.
                 cx.spawn(async move |this, cx| {
@@ -82,6 +102,63 @@ pub fn news_flips_line(c: &serde_json::Value) -> String {
         ),
         _ => "Leans changed by news are recorded and scored once their day has passed; none scored yet.".to_string(),
     }
+}
+
+/// One structure setup in words: "Buy now: Reliance (RELIANCE.NS), 1h→5m: trend up, back from a
+/// demand zone and broke its last swing. In at 1412.30, stop 1398.00, targets 1440.90 (1:2) and
+/// 1455.20 (1:3); so far +0.31% after costs."
+pub fn structure_setup(row: &serde_json::Value, read: &serde_json::Value) -> Option<String> {
+    let s = &read["setup"];
+    if s.is_null() {
+        return None;
+    }
+    let sym = row["symbol"].as_str().unwrap_or("");
+    let long = s["side"] == "long";
+    let f = |k: &str| s[k].as_f64().unwrap_or(0.0);
+    let state = if s["stopped"] == true {
+        "Stopped out"
+    } else if long {
+        "Buy now"
+    } else {
+        "Sell short now"
+    };
+    Some(format!(
+        "{state}: {} ({sym}), {}: trend {}, back from a {} zone and broke its last swing. In at {:.2}, stop {:.2}, targets {:.2} (1:2) and {:.2} (1:3); so far {:+.2}% after costs.",
+        row["name"].as_str().unwrap_or(sym),
+        read["pair"].as_str().unwrap_or(""),
+        read["trend"].as_str().unwrap_or(""),
+        if long { "demand" } else { "supply" },
+        f("entry"),
+        f("stop"),
+        f("target_2"),
+        f("target_3"),
+        f("so_far") * 100.0
+    ))
+}
+
+/// The structure test in plain words: whether any variant beat its random-entry placebo.
+pub fn structure_study_lines(study: &serde_json::Value) -> Vec<String> {
+    let rows = study["rows"].as_array().cloned().unwrap_or_default();
+    if rows.is_empty() {
+        return vec!["The test of these rules is being run.".to_string()];
+    }
+    let passed = rows.iter().filter(|r| r["passes"] == true).count();
+    let beat = rows
+        .iter()
+        .filter(|r| r["beats_placebo_t"].as_f64().unwrap_or(0.0) >= 2.0)
+        .count();
+    vec![if passed == 0 {
+        format!(
+            "Tested on Yahoo's bars (2 years hourly, 60 days of 5-minute) across {} variants: none showed a clear edge after costs; {} did clearly better than random entries in the same trend.",
+            rows.len(),
+            beat
+        )
+    } else {
+        format!(
+            "Tested on Yahoo's bars: {passed} of {} variants showed a clear edge after costs and beat random entries.",
+            rows.len()
+        )
+    }]
 }
 
 /// One live intraday signal in words: "Buy now: Reliance (RELIANCE.NS), opening range 15
@@ -322,6 +399,34 @@ impl Render for ExperimentalView {
                         rows
                     })),
             )
+            .child(
+                ui::card(cx)
+                    .mt_3()
+                    .child(div().text_lg().font_weight(FontWeight::BOLD).child("Structure: higher timeframe trend, lower timeframe entry"))
+                    .child(div().text_sm().child(
+                        "The higher timeframe (daily, or hourly) gives the trend and the supply and demand zones; the lower timeframe (hourly, or 5-minute) must break its last swing the same way after touching a zone. Stop at that swing, targets 1:2 and 1:3, half out at 1:1. Not a proven edge.",
+                    ))
+                    .children(self.structure.as_ref().map_or_else(Vec::new, |v| {
+                        let mut rows = Vec::new();
+                        for market in ["NSE", "US", "FX", "Metals"] {
+                            let list = v["markets"][market].as_array().cloned().unwrap_or_default();
+                            let setups: Vec<String> = list
+                                .iter()
+                                .flat_map(|row| {
+                                    row["reads"].as_array().cloned().unwrap_or_default().into_iter().filter_map(move |r| structure_setup(row, &r))
+                                })
+                                .collect();
+                            rows.push(div().mt_2().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!(
+                                "{market}: {} read, {} setups today",
+                                list.len(),
+                                setups.len()
+                            )));
+                            rows.extend(setups.into_iter().take(8).map(|l| div().text_sm().child(l)));
+                        }
+                        rows.extend(structure_study_lines(&v["study"]).into_iter().map(|l| div().mt_1().text_xs().text_color(muted).child(l)));
+                        rows
+                    })),
+            )
             .child(div().mt_3().text_lg().font_weight(FontWeight::BOLD).child("Day trades"))
             .child(self.day.clone())
             .child(
@@ -385,6 +490,20 @@ impl Render for ExperimentalView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_structure_setup_reads_as_a_sentence() {
+        let row = serde_json::json!({"symbol": "RELIANCE.NS", "name": "Reliance"});
+        let read = serde_json::json!({"pair": "1h→5m", "trend": "up", "setup": {"side": "long", "entry": 1412.3,
+            "stop": 1398.0, "target_2": 1440.9, "target_3": 1455.2, "so_far": 0.0031, "stopped": false}});
+        assert_eq!(
+            super::structure_setup(&row, &read).unwrap(),
+            "Buy now: Reliance (RELIANCE.NS), 1h→5m: trend up, back from a demand zone and broke its last swing. In at 1412.30, stop 1398.00, targets 1440.90 (1:2) and 1455.20 (1:3); so far +0.31% after costs."
+        );
+        assert!(super::structure_setup(&row, &serde_json::json!({"setup": null})).is_none());
+        let study = serde_json::json!({"rows": [{"passes": false, "beats_placebo_t": 0.4}]});
+        assert!(super::structure_study_lines(&study)[0].contains("none showed a clear edge"));
+    }
+
     #[test]
     fn intraday_signals_and_the_test_read_as_sentences() {
         let r = serde_json::json!({"symbol": "RELIANCE.NS", "name": "Reliance", "rule": "Opening range, 15 minutes",

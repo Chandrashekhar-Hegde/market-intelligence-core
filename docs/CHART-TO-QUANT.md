@@ -620,6 +620,114 @@ with numbers.
    The live signals (Experimental → Intraday) are shown as rules with this record and a live
    record that grows each session, never as a way to make 10% in an hour.
 
+## 21. "Higher timeframe sets the trend, lower timeframe confirms the entry"
+1. **Original idea.** From a trader the owner met (feedback pasted 12 Dec 2026).
+   - The higher timeframe (weekly, daily, 4h, 1h) sets the trend and the supply and demand
+     areas.
+   - The lower timeframe confirms the entry with a break of structure: daily→1h, 4h→15m,
+     1h→5m, 30m→3m, 15m→1m.
+   - Never trade the lower timeframe against the higher. The stop goes at the structure's high
+     or low.
+   - Targets are 1:2, 1:3 or 1:4, with half closed at 1:1 rather than moving the stop to break
+     even.
+   - Expect losing streaks: "the next 15 trades recover them".
+2. **What we did.** The method was written as exact rules (`analysis/structure.rs`), **fixed
+   here on 12 Dec 2026 before any test ran**, then tested on every market (`bin/structure`)
+   against a placebo, after costs.
+   - **Swings:** a bar whose high (low) is the highest (lowest) of the 2 bars either side
+     (`indicators::swings`, side 2). A swing is known only 2 bars after it.
+   - **Trend** on the higher timeframe's closed candles, from its last two known swing highs
+     and lows:
+     - higher highs and higher lows: **up**;
+     - lower highs and lower lows: **down**;
+     - otherwise **none**, and no trade.
+   - **Zones:**
+     - **Demand:** when a higher-timeframe close breaks above the last known swing high, the
+       zone is the last down-candle between the last known swing low and that break, from its
+       low to the top of its body. It counts until a higher-timeframe close below its low.
+     - **Supply** is the same the other way round.
+     - The 3 most recent live zones count.
+   - **Entry (long):**
+     - the higher-timeframe trend is up;
+     - a lower-timeframe bar has traded into a live demand zone within the last 24
+       lower-timeframe bars;
+     - a lower-timeframe close then breaks above the last known lower-timeframe swing high (a
+       break of structure or a change of character);
+     - in at that close.
+     - Short is the same the other way round.
+   - **Stop:** the last known lower-timeframe swing low (high) beyond the entry; no trade if
+     there is none. A gap past it is taken in full.
+   - **Targets:**
+     - entry ± 2, 3 or 4 times the risk, each tested apart;
+     - management A: all out at the target;
+     - management B (the trader's): half out at 1:1, the rest at the target, stop unchanged.
+   - **Time limit:**
+     - intraday pairs: out at the session's last bar;
+     - daily→1h: out after 5 days.
+     - One trade at a time per instrument and pair.
+   - **Pairs on Yahoo's data** (the owner's choice, 12 Dec):
+     - daily→1h on 2 years of hourly bars (the daily candle built from them);
+     - 4h→15m and 1h→5m on 60 days of 5-minute bars (4h from hourly);
+     - 15m→1m waits for multi-year minute history (OANDA, when its token is added).
+   - **Markets, all at once:**
+     - NSE's 300 most traded shares;
+     - the S&P 500;
+     - EUR/USD, GBP/USD, USD/JPY, USD/INR, EUR/INR, GBP/INR;
+     - gold and silver futures.
+   - **Costs a round trip:**
+     - NSE: 0.126% intraday; 0.25% plus the DP charge for daily→1h;
+     - US: 0.02%;
+     - currencies and metals: 0.072%.
+   - **Placebo** (Osler 2000's design): the same number of entries at random lower-timeframe
+     bars where the higher-timeframe trend agrees, with the same stop, targets and management.
+     Seeded, so reproducible.
+   - **The bar to pass:**
+     - t of 3 or more over months;
+     - positive in both halves of the data;
+     - better than its placebo (t of the difference 2 or more);
+     - a deflated Sharpe ratio of 0.95 or more for the number of variants tried
+       (`setup::deflated_sharpe`).
+3. **The maths.**
+   - Risk R = |entry − stop|. A trade's result is side × (exit − entry) / entry − cost, also
+     shown in R.
+   - Under management B, the result is ½ of the first half's exit plus ½ of the rest's.
+   - A 1:m target needs a win rate above 1/(1 + m), before costs, to break even:
+     - 1:2 → 33%;
+     - 1:3 → 25%;
+     - 1:4 → 20%.
+   - Target-first odds under a random walk: `sizing::target_first`.
+4. **Who.** Market-structure trading, often taught as "smart money concepts" (break of
+   structure, change of character, order blocks, supply and demand zones); multi-timeframe
+   alignment.
+5. **References.** None test this method directly; the related evidence is:
+   - Osler (2000) on support and resistance in FX;
+   - Park & Irwin (2007) on technical rules;
+   - Lo, Mamaysky & Wang (2000) on algorithmic chart patterns;
+   - Kaminski & Lo (2014) on stop-losses;
+   - Bailey & López de Prado (2014) on the deflated Sharpe ratio.
+6. **Result (12 Dec 2026, Yahoo's depth): no edge in any market.** 72 variants (markets × pairs
+   × 1:2/1:3/1:4 × the two managements); none passed.
+   - **NSE** (300 shares): every pair lost after costs, −0.02% to −0.19% a trade, 38–45% made
+     money.
+     - 4h→15m lost less than random entries in the same trend (1:4 target: t 3.7 against the
+       placebo) but still lost.
+   - **US** (S&P 500):
+     - daily→1h and 1h→5m lost (−0.03% to −0.10%);
+     - 1h→5m did clearly worse than random entries;
+     - 4h→15m made +0.01% to +0.02% a trade (t up to 2.4, 46–47% made money), within chance.
+   - **Currencies:** every pair lost about the cost of trading (−0.07% to −0.11%), no different
+     from random. Only 21–35% of trades made money: the 1:2–1:4 targets were rarely reached
+     before the stop.
+   - **Gold and silver:**
+     - daily→1h made +0.2% to +0.35% a trade with 1:3 or 1:4 targets (about 110 trades,
+       t about 1), within chance;
+     - 1h→5m lost.
+   - **The harness checks out:** random entries lost about the cost of trading, as they should.
+   - **To re-test with longer history** (OANDA, when its token is added): US 4h→15m and metals
+     daily→1h, and 15m→1m on currencies and gold.
+   - **On screen:** Experimental → Structure shows the live read, labelled "not a proven edge",
+     with this record and a live record that grows.
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.

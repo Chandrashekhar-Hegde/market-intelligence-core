@@ -68,6 +68,7 @@ pub mod plan;
 mod portfolio;
 pub mod recorder;
 mod setup;
+mod structure;
 mod suggest;
 mod today;
 mod why;
@@ -111,6 +112,8 @@ struct AppState {
     penny: penny::Shared,
     /// Today's intraday signals (`intraday`, 0.29).
     intraday: intraday::Shared,
+    /// Today's multi-timeframe structure read (`structure`, 0.30).
+    structure: structure::Shared,
     /// AMFI's mutual funds, grouped by use.
     funds: funds::Shared,
     /// The data volume (GM_DATA_DIR): snapshots of the Today list and the brief live here.
@@ -218,6 +221,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         markets: Arc::default(),
         penny: Arc::default(),
         intraday: Arc::default(),
+        structure: Arc::default(),
         warnings: Arc::default(),
         funds: Arc::default(),
         data_dir: config.data_dir.clone(),
@@ -303,6 +307,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         boards::spawn(state.clone());
         penny::spawn(state.clone());
         intraday::spawn(state.clone());
+        structure::spawn(state.clone());
         funds::spawn(state.clone());
         day_trade::spawn(state.clone());
         company::spawn(state.clone());
@@ -422,6 +427,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/calibration", get(calibration))
         .route("/api/v1/potential", get(potential))
         .route("/api/v1/intraday_signals", get(intraday::route))
+        .route("/api/v1/structure", get(structure::route))
         .route("/api/v1/calibration/import", post(import_calibration))
         .route("/api/v1/today", get(today::today))
         .route("/api/v1/brief", get(brief::brief))
@@ -3301,6 +3307,15 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
             ),
         },
     );
+    let structure = state.structure.read().expect("structure lock").clone();
+    row(
+        "Multi-timeframe structure (every 5 minutes)",
+        structure.at,
+        format!(
+            "{} instruments read across NSE, the US, currencies and metals.",
+            structure.markets.values().map(Vec::len).sum::<usize>()
+        ),
+    );
     let intraday = state.intraday.read().expect("intraday lock").clone();
     row(
         "Intraday signals (every 5 minutes)",
@@ -3530,6 +3545,12 @@ async fn openapi() -> Json<serde_json::Value> {
                         "200": { "description": "items (one per instrument, or an error entry, each with its lean and sparkline) and a notice" },
                         "400": { "description": "An invalid symbol or more than 20 extras" }
                     }
+                }
+            },
+            "/api/v1/structure": {
+                "get": {
+                    "summary": "Multi-timeframe structure (Experimental): the higher timeframe's trend and supply/demand zones, the lower timeframe's break, today's setups with entry, stop and 1:2/1:3 targets, the live record and the test",
+                    "responses": { "200": { "description": "Reads by market, record, study" } }
                 }
             },
             "/api/v1/intraday_signals": {
@@ -3899,6 +3920,7 @@ mod tests {
             "/api/v1/calibration",
             "/api/v1/potential",
             "/api/v1/intraday_signals",
+            "/api/v1/structure",
             "/api/v1/today",
             "/api/v1/health/detail",
             "/api/v1/explain",
@@ -4990,6 +5012,17 @@ mod tests {
         );
         assert!(v["study"]["rows"].is_array(), "{v}");
         assert!(v["markets"].as_object().unwrap().is_empty(), "{v}");
+        // 0.30: the structure read carries its test and starts empty, never made up.
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, st) = get_json(app, "/api/v1/structure").await;
+        assert_eq!(status, StatusCode::OK, "{st}");
+        assert!(st["study"]["rows"].is_array(), "{st}");
+        assert!(st["markets"].as_object().unwrap().is_empty(), "{st}");
     }
 
     #[tokio::test]
@@ -6252,7 +6285,7 @@ mod tests {
             .map(|r| r["name"].as_str().unwrap())
             .collect();
         // Six sources, then the background jobs (0.29): penny and multibaggers, intraday, two US boards.
-        assert_eq!(names.len(), 10, "{names:?}");
+        assert_eq!(names.len(), 11, "{names:?}");
         assert!(names[0].starts_with("Live prices"));
         assert!(body["sources"][0]["last_ok"].is_string(), "{body}");
         assert!(names.iter().any(|n| n.contains("Gemini")));
