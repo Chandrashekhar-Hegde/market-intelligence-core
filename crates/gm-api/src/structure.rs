@@ -199,7 +199,7 @@ pub(crate) fn spawn(state: AppState) {
 }
 
 /// The live record by market: setups scored, average after costs, share that made money.
-fn record(state: &AppState) -> Vec<Value> {
+pub(crate) fn record(state: &AppState) -> Vec<Value> {
     let Some(dir) = &state.data_dir else {
         return Vec::new();
     };

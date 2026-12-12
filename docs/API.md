@@ -256,6 +256,12 @@ It also returns:
 `over_average`, `live`, `words`). Each `leans` entry has `live_at` when today's live price is in
 its action and sparkline.
 
+**Day trading (0.31):** `GET /api/v1/daytrading` gathers short-term trading in one answer:
+- `warning`: SEBI's figures;
+- `intraday` and `structure`, each with `live` (today's signals), `last_session` (per market, the
+  latest recorded session's `date` and `rows` with results), `record` and `study`;
+- `day_trade`: the 09:20 board, which falls back to the last session's picks.
+
 **Structure (0.30):** `GET /api/v1/structure` returns:
 - `markets` (`NSE`, `US`, `FX`, `Metals`): per instrument, `reads` for `daily→1h` and `1h→5m`,
   each with `trend`, live `zones` and today's `setup` (`side`, `entry`, `stop`, `target_2`,

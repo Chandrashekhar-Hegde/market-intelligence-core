@@ -1243,6 +1243,12 @@ pub async fn intraday_signals() -> Result<Value, String> {
     get("/api/v1/intraday_signals").await
 }
 
+/// Day trading in one answer: intraday and structure signals or the last session's, records,
+/// tests and the 09:20 day trade (0.31).
+pub async fn daytrading() -> Result<Value, String> {
+    get("/api/v1/daytrading").await
+}
+
 /// The multi-timeframe structure read, its live record and its test (0.30).
 pub async fn structure() -> Result<Value, String> {
     get("/api/v1/structure").await

@@ -57,6 +57,7 @@ mod brief;
 mod chart_signals;
 mod company;
 mod day_trade;
+mod daytrading;
 mod exchange;
 mod explain;
 mod funds;
@@ -428,6 +429,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/potential", get(potential))
         .route("/api/v1/intraday_signals", get(intraday::route))
         .route("/api/v1/structure", get(structure::route))
+        .route("/api/v1/daytrading", get(daytrading::route))
         .route("/api/v1/calibration/import", post(import_calibration))
         .route("/api/v1/today", get(today::today))
         .route("/api/v1/brief", get(brief::brief))
@@ -3547,6 +3549,12 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
+            "/api/v1/daytrading": {
+                "get": {
+                    "summary": "Day trading in one answer: today's intraday and structure signals (or the last session's, with results), live records, the tests, and the 09:20 day trade",
+                    "responses": { "200": { "description": "Intraday, structure and day trade" } }
+                }
+            },
             "/api/v1/structure": {
                 "get": {
                     "summary": "Multi-timeframe structure (Experimental): the higher timeframe's trend and supply/demand zones, the lower timeframe's break, today's setups with entry, stop and 1:2/1:3 targets, the live record and the test",
@@ -3921,6 +3929,7 @@ mod tests {
             "/api/v1/potential",
             "/api/v1/intraday_signals",
             "/api/v1/structure",
+            "/api/v1/daytrading",
             "/api/v1/today",
             "/api/v1/health/detail",
             "/api/v1/explain",
@@ -4991,6 +5000,46 @@ mod tests {
         assert!(none["listings"].as_array().unwrap().is_empty(), "{none}");
     }
 
+    /// 0.31: the Day trading screen always has something true to show: with markets closed it
+    /// gets the last recorded session's signals and results.
+    #[tokio::test]
+    async fn day_trading_shows_the_last_session_when_markets_are_closed() {
+        let dir = std::env::temp_dir().join(format!("gm-daytrading-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = |date: &str, sym: &str, ret: f64| {
+            serde_json::json!({"market": "NSE", "row": {"date": date, "symbol": sym, "rule": "Opening range, 15 minutes",
+                "side": "long", "entry": 100.0, "stop": 99.0, "so_far": ret, "done": true}}).to_string()
+        };
+        std::fs::write(
+            dir.join("intraday.jsonl"),
+            [
+                line("2026-12-10", "OLD.NS", 0.001),
+                line("2026-12-11", "A.NS", 0.002),
+                line("2026-12-11", "B.NS", -0.003),
+            ]
+            .join("\n")
+                + "\n",
+        )
+        .unwrap();
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            data_dir: Some(dir.clone()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, v) = get_json(app, "/api/v1/daytrading").await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        let last = &v["intraday"]["last_session"]["NSE"];
+        assert_eq!(last["date"], "2026-12-11", "{v}");
+        assert_eq!(last["rows"].as_array().unwrap().len(), 2, "{v}");
+        assert_eq!(v["intraday"]["record"][0]["trades"], 3, "{v}");
+        assert!(v["intraday"]["study"]["rows"].is_array());
+        assert!(v["warning"].as_str().unwrap().contains("71%"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// 0.29: the intraday route opens with SEBI's figures and carries the 60-session test;
     /// with no session watched yet, the markets are empty rather than made up.
     #[tokio::test]
@@ -5019,7 +5068,7 @@ mod tests {
         })
         .await
         .unwrap();
-        let (status, st) = get_json(app, "/api/v1/structure").await;
+        let (status, st) = get_json(app.clone(), "/api/v1/structure").await;
         assert_eq!(status, StatusCode::OK, "{st}");
         assert!(st["study"]["rows"].is_array(), "{st}");
         assert!(st["markets"].as_object().unwrap().is_empty(), "{st}");
