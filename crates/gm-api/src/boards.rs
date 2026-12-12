@@ -193,10 +193,18 @@ pub fn spawn(state: AppState) {
                     .inspect_err(|error| tracing::warn!(%error, "US listings not fetched"))
                     .unwrap_or_default();
             // The curated lists first: twenty symbols, against hundreds for an exchange.
+            // The curated lists first (twenty symbols), then the index boards (hundreds; the
+            // S&P 500 seeds the US exchange boards), then every listed stock on NYSE and
+            // NASDAQ (thousands). On a cold start the S&P 500 is back in minutes, not an hour.
             let order = MARKETS
                 .iter()
                 .filter(|m| is_curated(m.0))
-                .chain(MARKETS.iter().filter(|m| !is_curated(m.0)));
+                .chain(
+                    MARKETS
+                        .iter()
+                        .filter(|m| !is_curated(m.0) && !is_listing_board(m.0)),
+                )
+                .chain(MARKETS.iter().filter(|m| is_listing_board(m.0)));
             for &(code, _, _, file) in order {
                 let listed: Vec<(&str, &str)> = listings
                     .iter()
