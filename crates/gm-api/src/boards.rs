@@ -146,22 +146,40 @@ pub struct Board {
 pub type Shared = std::sync::Arc<std::sync::RwLock<HashMap<String, Board>>>;
 
 pub fn load_snapshot(state: &AppState) {
-    if let Some(dir) = &state.data_dir
-        && let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT))
-        && let Ok(boards) = serde_json::from_slice(&bytes)
-    {
-        *state.markets.write().expect("markets lock") = boards;
+    let Some(dir) = &state.data_dir else { return };
+    let Ok(bytes) = std::fs::read(dir.join(SNAPSHOT)) else {
+        return;
+    };
+    match serde_json::from_slice::<HashMap<String, Board>>(&bytes) {
+        Ok(boards) => *state.markets.write().expect("markets lock") = boards,
+        // Never silent: an unreadable snapshot means every board refetches (0.29).
+        Err(error) => tracing::warn!(%error, "markets snapshot unreadable; boards refetch"),
     }
 }
 
 fn save(state: &AppState) {
     let bytes = serde_json::to_vec(&*state.markets.read().expect("markets lock"));
-    if let Some(dir) = &state.data_dir
-        && let Ok(bytes) = bytes
-        && let Err(error) = crate::write_atomic(&dir.join(SNAPSHOT), &bytes)
-    {
-        tracing::warn!(%error, "markets not saved");
+    let Some(dir) = &state.data_dir else { return };
+    // A failed save loses every board at the next restart: never silent (0.29).
+    match bytes {
+        Ok(bytes) => {
+            if let Err(error) = crate::write_atomic(&dir.join(SNAPSHOT), &bytes) {
+                tracing::warn!(%error, "markets not saved");
+            }
+        }
+        Err(error) => tracing::warn!(%error, "markets not saved: not serialisable"),
     }
+}
+
+/// A screened row that survives a restart: a very new listing can screen to NaN (too little
+/// history). JSON writes NaN as null, which can't be read back as a number, so one such row made
+/// the whole snapshot unreadable and every board came back empty after each restart (11 Dec
+/// 2026). A row counts only if it reads back as written.
+fn savable(s: &Screened) -> bool {
+    serde_json::to_vec(s)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Screened>(&b).ok())
+        .is_some()
 }
 
 pub fn spawn(state: AppState) {
@@ -285,18 +303,22 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
         if let Ok(c) = &chart
             && c.bars.len() > 1
         {
-            board
-                .sparks
-                .insert(symbol.to_string(), crate::lean::spark(&c.bars));
+            let spark = crate::lean::spark(&c.bars);
+            if spark.iter().all(|x| x.is_finite()) {
+                board.sparks.insert(symbol.to_string(), spark);
+            }
         }
         match chart {
             Ok(c) if c.bars.len() > 1 && is_curated(code) => {
                 // The list's own name ("USD/INR", "Gold"), not Yahoo's ("GOLD DEC 26").
                 board.names.insert(symbol.to_string(), name.to_string());
                 board.as_of = board.as_of.max(c.bars.last().map(|b| b.date));
-                board
-                    .items
-                    .push(with_lean(screen_market_chart(symbol, &c), &c));
+                let row = with_lean(screen_market_chart(symbol, &c), &c);
+                if savable(&row) {
+                    board.items.push(row);
+                } else {
+                    board.failed.push(symbol.to_string());
+                }
             }
             Ok(c) if c.bars.len() > 1 => {
                 board.names.insert(
@@ -314,9 +336,12 @@ pub async fn refresh(state: &AppState, code: &str, members: &[(&str, &str)], pac
                     }
                 }
                 board.as_of = board.as_of.max(c.bars.last().map(|b| b.date));
-                board
-                    .items
-                    .push(with_lean(screen_chart(symbol, &c, board.inr_rate), &c));
+                let row = with_lean(screen_chart(symbol, &c, board.inr_rate), &c);
+                if savable(&row) {
+                    board.items.push(row);
+                } else {
+                    board.failed.push(symbol.to_string());
+                }
             }
             _ => board.failed.push(symbol.to_string()),
         }
@@ -469,6 +494,20 @@ mod tests {
             gm_domain::analysis::screen::Verdict::Consider,
             "{once:?}"
         );
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_saved_is_left_out() {
+        let row = gm_domain::analysis::screen::screen("NEW", &[0.01; 300], &[1e6; 301], 10.0);
+        assert!(super::savable(&row), "{row:?}");
+        // A brand-new listing can screen to NaN, which JSON can't hold.
+        let mut bad = row.clone();
+        bad.vol_annual = f64::NAN;
+        assert!(!super::savable(&bad));
+        // An optional figure written as null reads back as "none": harmless.
+        bad.vol_annual = 0.2;
+        bad.from_high_2y = Some(f64::NAN);
+        assert!(super::savable(&bad));
     }
 
     #[test]

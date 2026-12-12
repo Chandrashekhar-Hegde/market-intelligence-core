@@ -180,19 +180,23 @@ fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close
     } else {
         Verdict::Avoid
     };
-    let momentum_12_1 = (returns.len() >= 271).then(|| {
-        let n = returns.len();
-        returns[n - 271..n - 21].iter().sum::<f64>().exp_m1()
-    });
+    let momentum_12_1 = (returns.len() >= 271)
+        .then(|| {
+            let n = returns.len();
+            returns[n - 271..n - 21].iter().sum::<f64>().exp_m1()
+        })
+        .filter(|x| x.is_finite());
     // The fall from the 2-year high, walked on log returns (500 sessions; None under a year).
-    let from_high_2y = (returns.len() >= 250).then(|| {
-        let (mut level, mut high) = (0.0f64, 0.0f64);
-        for r in &returns[returns.len().saturating_sub(500)..] {
-            level += r;
-            high = high.max(level);
-        }
-        (level - high).exp_m1()
-    });
+    let from_high_2y = (returns.len() >= 250)
+        .then(|| {
+            let (mut level, mut high) = (0.0f64, 0.0f64);
+            for r in &returns[returns.len().saturating_sub(500)..] {
+                level += r;
+                high = high.max(level);
+            }
+            (level - high).exp_m1()
+        })
+        .filter(|x| x.is_finite());
     Screened {
         momentum_12_1,
         from_high_2y,
