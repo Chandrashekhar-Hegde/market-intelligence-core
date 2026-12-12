@@ -260,6 +260,7 @@ its action and sparkline.
 - `warning`: SEBI's figures;
 - `intraday` and `structure`, each with `live` (today's signals), `last_session` (per market, the
   latest recorded session's `date` and `rows` with results), `record` and `study`;
+- `indicators.study`: the seven classic rules on 5-minute to 4-hour bars (CHART-TO-QUANT §22);
 - `day_trade`: the 09:20 board, which falls back to the last session's picks.
 
 **Structure (0.30):** `GET /api/v1/structure` returns:

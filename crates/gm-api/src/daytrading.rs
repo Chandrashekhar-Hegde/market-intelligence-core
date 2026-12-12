@@ -4,6 +4,7 @@
 //!   the last recorded session's signals and how each ended; the live record; the 60-session test.
 //! - **Structure** (daily→1h, 4h→15m, 1h→5m, `structure.rs`): today's reads, the last scored
 //!   session, the record, the 72-variant test.
+//! - **Indicators** (5m to 4h, `bin/indicators`, 0.31): the seven classic rules' test.
 //! - **Open to close** (`day_trade.rs`): the 09:20 day trade's board, which already falls back to
 //!   the last session's picks.
 use std::collections::BTreeMap;
@@ -82,6 +83,9 @@ pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
             "at": structure.at, "live": structure.markets, "last_session": structure_last,
             "record": crate::structure::record(&state),
             "study": serde_json::from_str::<Value>(include_str!("structure.json")).unwrap_or_default(),
+        },
+        "indicators": {
+            "study": serde_json::from_str::<Value>(include_str!("indicators.json")).unwrap_or_default(),
         },
         "day_trade": day,
     }))

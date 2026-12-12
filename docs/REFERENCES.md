@@ -88,6 +88,9 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R80 | Park, C.-H. & Irwin, S. H. (2007). What do we know about the profitability of technical analysis? *Journal of Economic Surveys* 21(4), 786–826. | RePEc:bla:jecsur:v:21:y:2007:i:4:p:786-826 |
 | R81 | Lo, A. W., Mamaysky, H. & Wang, J. (2000). Foundations of technical analysis: computational algorithms, statistical inference, and empirical implementation. *Journal of Finance* 55(4), 1705–1765. | RePEc:bla:jfinan:v:55:y:2000:i:4:p:1705-1765 · NBER w7613 |
 | R82 | Kaminski, K. M. & Lo, A. W. (2014). When do stop-loss rules stop losses? *Journal of Financial Markets* 18, 234–254. | RePEc:eee:finmar:v:18:y:2014:i:c:p:234-254 |
+| R83 | Wilder, J. W. (1978). *New Concepts in Technical Trading Systems.* Trend Research, Greensboro NC. | ISBN 0-89459-027-8 |
+| R84 | Appel, G. (2005). *Technical Analysis: Power Tools for Active Investors.* Financial Times / Prentice Hall. | ISBN 0-13-147902-4 |
+| R85 | Bollinger, J. (2001). *Bollinger on Bollinger Bands.* McGraw-Hill. | ISBN 0-07-137368-3 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;
