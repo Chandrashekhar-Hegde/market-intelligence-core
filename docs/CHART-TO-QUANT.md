@@ -705,7 +705,28 @@ with numbers.
    - Lo, Mamaysky & Wang (2000) on algorithmic chart patterns;
    - Kaminski & Lo (2014) on stop-losses;
    - Bailey & López de Prado (2014) on the deflated Sharpe ratio.
-6. **Result.** To be filled in from `bin/structure`, as found.
+6. **Result (12 Dec 2026, Yahoo's depth): no edge in any market.** 72 variants (markets × pairs
+   × 1:2/1:3/1:4 × the two managements); none passed.
+   - **NSE** (300 shares): every pair lost after costs, −0.02% to −0.19% a trade, 38–45% made
+     money.
+     - 4h→15m lost less than random entries in the same trend (1:4 target: t 3.7 against the
+       placebo) but still lost.
+   - **US** (S&P 500):
+     - daily→1h and 1h→5m lost (−0.03% to −0.10%);
+     - 1h→5m did clearly worse than random entries;
+     - 4h→15m made +0.01% to +0.02% a trade (t up to 2.4, 46–47% made money), within chance.
+   - **Currencies:** every pair lost about the cost of trading (−0.07% to −0.11%), no different
+     from random. Only 21–35% of trades made money: the 1:2–1:4 targets were rarely reached
+     before the stop.
+   - **Gold and silver:**
+     - daily→1h made +0.2% to +0.35% a trade with 1:3 or 1:4 targets (about 110 trades,
+       t about 1), within chance;
+     - 1h→5m lost.
+   - **The harness checks out:** random entries lost about the cost of trading, as they should.
+   - **To re-test with longer history** (OANDA, when its token is added): US 4h→15m and metals
+     daily→1h, and 15m→1m on currencies and gold.
+   - **On screen:** Experimental → Structure shows the live read, labelled "not a proven edge",
+     with this record and a live record that grows.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be

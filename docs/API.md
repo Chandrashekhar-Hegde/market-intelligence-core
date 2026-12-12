@@ -256,6 +256,13 @@ It also returns:
 `over_average`, `live`, `words`). Each `leans` entry has `live_at` when today's live price is in
 its action and sparkline.
 
+**Structure (0.30):** `GET /api/v1/structure` returns:
+- `markets` (`NSE`, `US`, `FX`, `Metals`): per instrument, `reads` for `daily→1h` and `1h→5m`,
+  each with `trend`, live `zones` and today's `setup` (`side`, `entry`, `stop`, `target_2`,
+  `target_3`, `so_far`, `stopped`) or null;
+- `record`: scored 1h→5m setups by market;
+- `study`: `bin/structure`'s 72-variant test.
+
 **Intraday signals (0.29):** `GET /api/v1/intraday_signals` returns:
 - `markets` (`NSE`, `US`, `FX`), each a list of today's signals: `symbol`, `name`, `rule`, `side`,
   `minute`, `entry`, `stop`, `now`, `so_far` (after costs), `stopped`, `done`, `exit_minute`,

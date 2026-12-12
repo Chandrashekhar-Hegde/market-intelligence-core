@@ -56,7 +56,7 @@ fn cost(market: &str) -> f64 {
 }
 
 /// (symbol, name) to watch in each market.
-fn watched(state: &AppState) -> Vec<(&'static str, String, Option<String>)> {
+pub(crate) fn watched(state: &AppState) -> Vec<(&'static str, String, Option<String>)> {
     let mut out = Vec::new();
     {
         let guard = state.exchange.read().expect("exchange lock");

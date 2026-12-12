@@ -38,6 +38,7 @@ pub mod signals;
 pub mod sizing;
 pub mod statmech;
 pub mod stochastic_models;
+pub mod structure;
 pub mod tails;
 pub mod track_record;
 pub mod validation;
