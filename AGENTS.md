@@ -283,6 +283,9 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 - **Yahoo can send odd bodies from cloud IPs.** Never default a missing upstream field to
   "empty". Surface it as an error carrying the body (see the search incident in `docs/HISTORY.md`).
   If production search or bars look empty, check `railway logs --service gm-api` for warnings.
+- **Yahoo answers some symbols under an alias** (USDINR=X comes back as INR=X, some minutes).
+  Anything keyed on the symbol (the Monte Carlo seed, the report's name) uses the symbol asked
+  for, not `meta.symbol`; `audit_live` caught a USD/INR mismatch from this on 13 Dec 2026.
 - **NSE trades some weekends, and throttles fast clients.**
   - Diwali's Muhurat session, Budget-day Saturdays and Sundays, and 2024's disaster-recovery
     Saturdays are real sessions: 12 since 2015.

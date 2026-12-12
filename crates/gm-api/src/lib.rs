@@ -1311,19 +1311,18 @@ async fn analyze_fresh(
     let (chart, fallback_note) = chart_or_nse(&state, &query.symbol, range).await?;
     let price_check = price_check(&state, &chart);
     let meta = &chart.meta;
+    // The seed and the report name the symbol asked for: Yahoo sometimes answers under an alias
+    // (USDINR=X as INR=X), and the Monte Carlo stream mixes in the symbol, so the same request
+    // must not draw a different fan depending on the name Yahoo used that minute.
+    let asked = query.symbol.trim().to_ascii_uppercase();
     let seed = match chart.bars.last() {
         Some(last) => seed_for(
             query.seed.as_deref(),
-            &meta.symbol,
+            &asked,
             last.date,
             last.adjusted_close(),
         )?,
-        None => seed_for(
-            query.seed.as_deref(),
-            &meta.symbol,
-            chrono::NaiveDate::MIN,
-            0.0,
-        )?,
+        None => seed_for(query.seed.as_deref(), &asked, chrono::NaiveDate::MIN, 0.0)?,
     };
 
     let (benchmark, selection) = match query.benchmark.as_deref().map(str::trim) {
@@ -1377,7 +1376,7 @@ async fn analyze_fresh(
     });
     // The maths runs while the rules are tested and the news is fetched.
     let single = is_single_stock(meta.instrument_type.as_deref(), meta.name.as_deref());
-    let symbol = meta.symbol.clone();
+    let symbol = asked;
     let bench_symbol = benchmark.as_ref().map(|(s, _)| s.clone());
     let report_task = tokio::task::spawn_blocking(move || {
         analyze(&AnalysisInput {
@@ -3988,6 +3987,12 @@ mod tests {
                     // The dollar in rupees, for the rupee view of USD instruments: the same
                     // fixture's days, as a rate (its own moves are what is checked).
                     (false, "USDINR=X") => (
+                        StatusCode::OK,
+                        if ten_years { CHART_10Y } else { CHART }
+                            .replace("\"symbol\":\"RELIANCE.NS\"", "\"symbol\":\"USDINR=X\""),
+                    ),
+                    // INR=X: answered under another name, as Yahoo does for the dollar in rupees.
+                    (false, "INR=X") => (
                         StatusCode::OK,
                         if ten_years { CHART_10Y } else { CHART }
                             .replace("\"symbol\":\"RELIANCE.NS\"", "\"symbol\":\"USDINR=X\""),
@@ -6736,6 +6741,26 @@ mod tests {
         let (_, r1) = get_json(app.clone(), &random).await;
         let (_, r2) = get_json(app, &random).await;
         assert_ne!(r1["report"]["projections"], r2["report"]["projections"]);
+    }
+
+    /// Yahoo answers some requests under an alias (USDINR=X as INR=X). The fan's random stream
+    /// follows the symbol asked for, so a repeat of the same request never changes with the name
+    /// Yahoo used that minute (found by audit_live on 13 Dec 2026).
+    #[tokio::test]
+    async fn analyze_seeds_with_the_symbol_asked_for_not_yahoos_alias() {
+        let app = market_app(false, None).await;
+        let uri = "/api/v1/analyze?symbol=INR%3DX&benchmark=none&seed=9&paths=500";
+        let (status, alias) = get_json(app.clone(), uri).await;
+        assert_eq!(status, StatusCode::OK, "{alias}");
+        assert_eq!(alias["report"]["symbol"], "INR=X");
+        let (_, named) = get_json(app, &uri.replace("INR%3DX", "USDINR%3DX")).await;
+        assert_eq!(named["report"]["symbol"], "USDINR=X");
+        // Same prices, same name from Yahoo: only the asked-for symbol differs, and so does the draw.
+        assert_eq!(alias["report"]["last_price"], named["report"]["last_price"]);
+        assert_ne!(
+            alias["report"]["projections"],
+            named["report"]["projections"]
+        );
     }
 
     #[tokio::test]
