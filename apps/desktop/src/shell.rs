@@ -34,6 +34,7 @@ pub enum Screen {
     Instrument,
     Explore,
     Plan,
+    DayTrading,
     Mix,
     Holdings,
     Compare,
@@ -47,12 +48,13 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 13] = [
+    pub const ALL: [Screen; 14] = [
         Screen::Today,
         Screen::Markets,
         Screen::Instrument,
         Screen::Explore,
         Screen::Plan,
+        Screen::DayTrading,
         Screen::Mix,
         Screen::Holdings,
         Screen::Compare,
@@ -71,6 +73,7 @@ impl Screen {
             Screen::Instrument => "instrument",
             Screen::Explore => "explore",
             Screen::Plan => "plan",
+            Screen::DayTrading => "daytrading",
             Screen::Mix => "mix",
             Screen::Holdings => "holdings",
             Screen::Compare => "compare",
@@ -89,6 +92,7 @@ impl Screen {
             Screen::Instrument => "Instrument",
             Screen::Explore => "Explore",
             Screen::Plan => "Plan",
+            Screen::DayTrading => "Day trading",
             Screen::Mix => "Your mix",
             Screen::Holdings => "Holdings",
             Screen::Compare => "Compare",
@@ -110,6 +114,7 @@ impl Screen {
             Screen::Instrument => IconName::Search.into(),
             Screen::Explore => IconName::Globe.into(),
             Screen::Plan => IconName::Calendar.into(),
+            Screen::DayTrading => IconName::ChartPie.into(),
             Screen::Mix => IconName::ChartPie.into(),
             Screen::Compare => IconName::Network.into(),
             Screen::News | Screen::Headlines => IconName::Inbox.into(),
@@ -297,12 +302,14 @@ impl Shell {
         .detach();
 
         let holdings = cx.new(|cx| crate::holdings::HoldingsView::new(window, cx));
-        let views: [AnyView; 13] = [
+        let daytrading = cx.new(crate::daytrading::DayTradingView::new);
+        let views: [AnyView; 14] = [
             today.into(),
             markets.into(),
             instrument.clone().into(),
             explore.into(),
             plan.into(),
+            daytrading.into(),
             mix.into(),
             holdings.into(),
             compare.into(),

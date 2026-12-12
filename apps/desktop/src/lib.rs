@@ -5,6 +5,7 @@ pub mod api;
 mod chart;
 mod compare;
 mod day_trade;
+pub mod daytrading;
 mod decision;
 pub mod experimental;
 mod explore;

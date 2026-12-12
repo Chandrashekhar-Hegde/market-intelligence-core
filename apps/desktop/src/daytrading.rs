@@ -1,0 +1,401 @@
+//! Day trading (0.31): every short-term rule in one screen, by timeframe, always with something
+//! true to show. While a market trades: today's signals. When it is closed: the last session's
+//! signals and how each ended. Always: what the tests found and the live record. Nothing here is
+//! a proven edge; the screen opens with SEBI's figures (`/api/v1/daytrading`).
+use gpui_kit::component::{
+    ActiveTheme as _,
+    button::{Button, ButtonVariants as _},
+    h_flex, v_flex,
+};
+use gpui_kit::{
+    AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
+    Styled as _, Task, Window, div, prelude::FluentBuilder as _,
+};
+
+use crate::{api, day_trade::DayTradeView, tokens, ui};
+
+/// The tabs: label and what they draw from.
+pub const TABS: [(&str, &str); 6] = [
+    ("m5", "5 minutes"),
+    ("m15", "15 minutes"),
+    ("m30", "30-minute range"),
+    ("h1", "1 hour"),
+    ("day", "Open to close"),
+    ("m1", "1 minute"),
+];
+
+pub struct DayTradingView {
+    data: Option<serde_json::Value>,
+    tab: &'static str,
+    day: Entity<DayTradeView>,
+    _task: Task<()>,
+}
+
+impl DayTradingView {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            data: None,
+            tab: "m5",
+            day: cx.new(DayTradeView::new),
+            // Signals move every 5 minutes: asked again every minute.
+            _task: cx.spawn(async move |this, cx| {
+                loop {
+                    let v = api::daytrading().await.ok();
+                    if this
+                        .update(cx, |e, cx| {
+                            e.data = v;
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(60))
+                        .await;
+                }
+            }),
+        }
+    }
+}
+
+/// The verdict of one tested row, in words.
+fn verdict(r: &serde_json::Value) -> &'static str {
+    match (r["passes"] == true, r["t"].as_f64().unwrap_or(0.0)) {
+        (true, _) => "a clear edge",
+        (false, t) if t <= -2.0 => "lost reliably",
+        _ => "within chance",
+    }
+}
+
+/// The tests for a tab as table rows: market, rule, trades, average after costs, made money,
+/// verdict, against random entries.
+pub fn test_rows(d: &serde_json::Value, tab: &str) -> Vec<[String; 7]> {
+    let pct = |x: f64| format!("{:+.3}%", x * 100.0);
+    let mut out = Vec::new();
+    for r in d["intraday"]["study"]["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let rule = r["rule"].as_str().unwrap_or("");
+        let mine = match tab {
+            "m30" => rule.contains("30 minutes"),
+            "m5" => !rule.contains("30 minutes"),
+            _ => false,
+        };
+        if mine {
+            out.push([
+                r["market"].as_str().unwrap_or("").to_string(),
+                format!(
+                    "{rule}, {}",
+                    if r["side"] == "long" {
+                        "buy"
+                    } else {
+                        "sell short"
+                    }
+                ),
+                r["trades"].to_string(),
+                pct(r["mean"].as_f64().unwrap_or(0.0)),
+                format!("{:.0}%", r["win"].as_f64().unwrap_or(0.0) * 100.0),
+                verdict(r).to_string(),
+                "–".to_string(),
+            ]);
+        }
+    }
+    let pair = match tab {
+        "m5" => "1h→5m",
+        "m15" => "4h→15m",
+        "h1" => "daily→1h",
+        _ => "",
+    };
+    for r in d["structure"]["study"]["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if pair.is_empty() || r["pair"] != pair {
+            continue;
+        }
+        let vs = r["beats_placebo_t"].as_f64().unwrap_or(0.0);
+        out.push([
+            r["market"].as_str().unwrap_or("").to_string(),
+            format!(
+                "Structure {pair}, 1:{}, {}",
+                r["target"],
+                r["management"].as_str().unwrap_or("")
+            ),
+            r["trades"].to_string(),
+            pct(r["mean"].as_f64().unwrap_or(0.0)),
+            format!("{:.0}%", r["win"].as_f64().unwrap_or(0.0) * 100.0),
+            verdict(r).to_string(),
+            if vs >= 2.0 {
+                "better"
+            } else if vs <= -2.0 {
+                "worse"
+            } else {
+                "the same"
+            }
+            .to_string(),
+        ]);
+    }
+    out
+}
+
+/// The signals for a tab: today's while a market trades, otherwise the last session's with
+/// results. (heading, lines)
+pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
+    let sign = |x: f64| format!("{:+.2}%", x * 100.0);
+    match tab {
+        "m5" | "m30" => {
+            let want = |rule: &str| if tab == "m30" { rule.contains("30 minutes") } else { !rule.contains("30 minutes") };
+            let live: Vec<String> = d["intraday"]["live"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .flat_map(|(_, rows)| rows.as_array().cloned().unwrap_or_default())
+                .filter(|r| want(r["rule"].as_str().unwrap_or("")))
+                .map(|r| crate::experimental::intraday_signal(&r))
+                .collect();
+            if !live.is_empty() {
+                return ("Today's signals".to_string(), live);
+            }
+            let mut lines = Vec::new();
+            let mut date = String::new();
+            for (market, s) in d["intraday"]["last_session"].as_object().into_iter().flatten() {
+                date = s["date"].as_str().unwrap_or("").to_string();
+                for r in s["rows"].as_array().into_iter().flatten().filter(|r| want(r["rule"].as_str().unwrap_or(""))) {
+                    lines.push(format!(
+                        "{market} · {} · {} · {}: in at {:.2}, stop {:.2}; ended {} after costs{}.",
+                        r["name"].as_str().or(r["symbol"].as_str()).unwrap_or(""),
+                        r["rule"].as_str().unwrap_or(""),
+                        if r["side"] == "long" { "buy" } else { "sell short" },
+                        r["entry"].as_f64().unwrap_or(0.0),
+                        r["stop"].as_f64().unwrap_or(0.0),
+                        sign(r["so_far"].as_f64().unwrap_or(0.0)),
+                        if r["stopped"] == true { ", stopped out" } else { "" }
+                    ));
+                }
+            }
+            if lines.is_empty() {
+                ("No session yet: signals appear here while NSE, the US or currencies trade.".to_string(), lines)
+            } else {
+                (format!("Markets closed. The last session ({date}):"), lines)
+            }
+        }
+        "m15" | "h1" => {
+            let pair = if tab == "h1" { "daily→1h" } else { "1h→5m" };
+            let live: Vec<String> = d["structure"]["live"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .flat_map(|(_, rows)| rows.as_array().cloned().unwrap_or_default())
+                .flat_map(|row| {
+                    row["reads"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|r| r["pair"] == pair)
+                        .filter_map(move |r| crate::experimental::structure_setup(&row, &r))
+                })
+                .collect();
+            if !live.is_empty() {
+                return ("Today's setups".to_string(), live);
+            }
+            let lines: Vec<String> = d["structure"]["last_session"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .flat_map(|(market, s)| {
+                    let date = s["date"].as_str().unwrap_or("").to_string();
+                    s["rows"].as_array().cloned().unwrap_or_default().into_iter().map(move |r| {
+                        format!(
+                            "{market} · {} ({date}): ended {} after costs, 1:2 target with half at 1:1.",
+                            r["symbol"].as_str().unwrap_or(""),
+                            sign(r["ret"].as_f64().unwrap_or(0.0))
+                        )
+                    })
+                })
+                .collect();
+            if lines.is_empty() {
+                ("No setup today; scored setups appear here after each session.".to_string(), lines)
+            } else {
+                ("Markets closed. The last scored setups:".to_string(), lines)
+            }
+        }
+        "m1" => (
+            "1-minute bars need a data source with history: Yahoo keeps only 7 days. With an Upstox token in place, the same rules are tested on 1-minute bars and run live here.".to_string(),
+            Vec::new(),
+        ),
+        _ => (String::new(), Vec::new()),
+    }
+}
+
+/// The live record for a tab, in one line.
+pub fn record_line(d: &serde_json::Value, tab: &str) -> Option<String> {
+    let rows = match tab {
+        "m5" | "m30" => d["intraday"]["record"].as_array()?.clone(),
+        "m15" | "h1" => d["structure"]["record"].as_array()?.clone(),
+        _ => return None,
+    };
+    let (n, sum, wins) = rows.iter().fold((0.0, 0.0, 0.0), |(n, s, w), r| {
+        let k = r["trades"].as_f64().or(r["setups"].as_f64()).unwrap_or(0.0);
+        (
+            n + k,
+            s + k * r["mean"].as_f64().unwrap_or(0.0),
+            w + k * r["win"].as_f64().unwrap_or(0.0),
+        )
+    });
+    (n > 0.0).then(|| {
+        format!(
+            "Live record so far: {} trades scored, {:+.2}% on average after costs, {:.0}% made money.",
+            n as u64,
+            sum / n * 100.0,
+            wins / n * 100.0
+        )
+    })
+}
+
+impl Render for DayTradingView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.data.is_some() {
+            crate::ready(window, cx, "daytrading");
+        }
+        let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
+        let tab = self.tab;
+        let mut page = v_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                div()
+                    .text_2xl()
+                    .font_weight(FontWeight::BOLD)
+                    .child("Day trading"),
+            )
+            .child(
+                div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
+                    self.data
+                        .as_ref()
+                        .and_then(|d| d["warning"].as_str())
+                        .unwrap_or("Loading…")
+                        .to_string(),
+                ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .children(TABS.iter().map(|(id, label)| {
+                        let on = tab == *id;
+                        Button::new(*id)
+                            .label(*label)
+                            .when(on, |b| b.primary())
+                            .when(!on, |b| b.ghost())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.tab = id;
+                                cx.notify();
+                            }))
+                    })),
+            );
+        if tab == "day" {
+            return page.child(self.day.clone());
+        }
+        let Some(d) = &self.data else { return page };
+        let (heading, lines) = signal_lines(d, tab);
+        page = page
+            .child(
+                ui::card(cx)
+                    .mt_2()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
+                    .children(lines.into_iter().take(20).map(|l| div().text_sm().child(l))),
+            )
+            .children(record_line(d, tab).map(|l| div().text_sm().child(l)));
+        let rows = test_rows(d, tab);
+        if !rows.is_empty() {
+            let head = [
+                "Market",
+                "Rule",
+                "Trades",
+                "Average after costs",
+                "Made money",
+                "Verdict",
+                "Against random entries",
+            ];
+            let widths = [
+                tokens::COL_NUM_S,
+                tokens::COL_WIDE,
+                tokens::COL_NUM_S,
+                tokens::COL_NUM_L,
+                tokens::COL_NUM,
+                tokens::COL_NUM_L,
+                tokens::COL_NUM_L,
+            ];
+            let row = |cells: [String; 7], bold: bool| {
+                h_flex()
+                    .w_full()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(border)
+                    .text_sm()
+                    .when(bold, |d| d.text_xs().text_color(muted))
+                    .children(
+                        cells
+                            .into_iter()
+                            .zip(widths)
+                            .map(|(c, w)| div().w(w).pr_2().child(c)),
+                    )
+            };
+            page = page
+                .child(div().mt_3().font_weight(FontWeight::SEMIBOLD).child("What the tests found"))
+                .child(div().text_xs().text_color(muted).child(
+                    "Each rule on Yahoo's bars with each market's trading costs: a clear edge only if it holds in both halves of the data and beats chance by a wide margin. Structure rules are also compared with random entries in the same trend.",
+                ))
+                .child(row(head.map(String::from), true))
+                .children(rows.into_iter().map(|r| row(r, false)));
+        }
+        page
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn closed_markets_show_the_last_session_and_the_tests() {
+        let d = serde_json::json!({
+            "intraday": {"live": {}, "last_session": {"NSE": {"date": "2026-12-11", "rows": [
+                {"symbol": "A.NS", "name": "Aye", "rule": "Opening range, 15 minutes", "side": "long", "entry": 100.0, "stop": 99.0, "so_far": 0.004, "stopped": false},
+                {"symbol": "B.NS", "rule": "Opening range, 30 minutes", "side": "short", "entry": 50.0, "stop": 51.0, "so_far": -0.01, "stopped": true}]}},
+                "record": [{"trades": 10, "mean": 0.001, "win": 0.5}],
+                "study": {"rows": [{"market": "NSE", "rule": "Opening range, 15 minutes", "side": "long", "trades": 100, "mean": -0.001, "win": 0.4, "t": -2.5, "passes": false}]}},
+            "structure": {"live": {}, "last_session": {}, "record": [], "study": {"rows": [
+                {"market": "US", "pair": "4h→15m", "target": 3, "management": "half at 1:1", "trades": 50, "mean": 0.0002, "win": 0.47, "t": 1.2, "passes": false, "beats_placebo_t": 2.4}]}},
+        });
+        let (head, lines) = super::signal_lines(&d, "m5");
+        assert_eq!(head, "Markets closed. The last session (2026-12-11):");
+        assert_eq!(
+            lines,
+            [
+                "NSE · Aye · Opening range, 15 minutes · buy: in at 100.00, stop 99.00; ended +0.40% after costs."
+            ]
+        );
+        let (_, thirty) = super::signal_lines(&d, "m30");
+        assert!(
+            thirty[0].contains("sell short") && thirty[0].ends_with("stopped out."),
+            "{thirty:?}"
+        );
+        let rows = super::test_rows(&d, "m5");
+        assert_eq!(rows[0][5], "lost reliably");
+        let rows = super::test_rows(&d, "m15");
+        assert_eq!(
+            (rows[0][5].as_str(), rows[0][6].as_str()),
+            ("within chance", "better")
+        );
+        assert_eq!(
+            super::record_line(&d, "m5").unwrap(),
+            "Live record so far: 10 trades scored, +0.10% on average after costs, 50% made money."
+        );
+        assert!(super::signal_lines(&d, "m1").0.contains("Upstox"));
+    }
+}
