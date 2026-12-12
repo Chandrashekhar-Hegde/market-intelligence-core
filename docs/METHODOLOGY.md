@@ -2274,3 +2274,25 @@ dropped.
   every lean figure is measured over (`lean::HORIZON`; NSE holidays are not counted, so the date
   can fall a day or two early). Holders of a Wait are told to keep it and sell below the stop;
   holders of an Avoid to sell or trim.
+
+## Classic indicator rules on every bar size (0.31, `timeframe.rs`, CHART-TO-QUANT §22)
+- **Indicators:**
+  - RSI(14) with Wilder's smoothing: 100 − 100 / (1 + average gain / average loss);
+  - MACD = EMA12 − EMA26, signal = EMA9 of MACD;
+  - Bollinger bands = SMA20 ± 2 population standard deviations;
+  - EMA with α = 2 / (n + 1);
+  - ATR(14) with Wilder's smoothing: ATRₜ = (13·ATRₜ₋₁ + TRₜ) / 14.
+- **Trades:**
+  - one position at a time;
+  - longs only above the 200-bar EMA, shorts only below;
+  - a stop 1.5 ATR from the entry, with a bar that opens past it filled at its open;
+  - the stop is checked before any target in the same bar;
+  - out at the rule's own exit or the time limit (the session's last bar; five days on 1-hour
+    and 4-hour bars).
+  - Result = side × (exit − entry) / entry − round-trip cost.
+- **Scoring:**
+  - t of per-period averages (days for intraday bars, months for 1-hour and 4-hour);
+  - both halves positive;
+  - against a placebo of one random entry per trade, on the same side and held as long, with
+    the t of the per-period difference ≥ 2;
+  - a deflated Sharpe ratio (Bailey & López de Prado 2014) across all 270 variants ≥ 0.95.

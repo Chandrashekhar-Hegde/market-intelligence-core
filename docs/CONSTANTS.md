@@ -271,6 +271,9 @@ Fixed in CHART-TO-QUANT §21 before the test ran.
 | `SIDE` | 2 bars either side | Convention | The common fractal swing (a high above the 2 bars on each side) |
 | `TOUCH_BARS` | 24 lower-timeframe bars | Convention | A zone touch stays "recent" for about a day of hours or two hours of 5-minute bars |
 | `ZONES` | 3 per side | Convention | The newest live supply and demand zones; older ones are usually far from price |
+| `TREND_EMA` | 200 bars | Convention | §22's trend filter: longs above the 200-bar EMA, shorts below; fixed before testing |
+| `STOP_ATR` | 1.5 ATRs | Convention | §22's stop distance from the entry (ATR(14), Wilder 1978); fixed before testing |
+| `GAP` | 1% | Convention | §22's smallest opening gap the gap fade trades; fixed before testing |
 | Targets | 1:2, 1:3, 1:4 | Cited | The trader's own (feedback of 12 Dec 2026); each tested apart |
 | Time limit | 5 days (daily→1h); the session (intraday pairs) | Convention | A swing trade's horizon; intraday trades are out by the close |
 

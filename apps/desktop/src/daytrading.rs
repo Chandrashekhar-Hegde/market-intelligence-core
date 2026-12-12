@@ -15,11 +15,12 @@ use gpui_kit::{
 use crate::{api, day_trade::DayTradeView, tokens, ui};
 
 /// The tabs: label and what they draw from.
-pub const TABS: [(&str, &str); 6] = [
+pub const TABS: [(&str, &str); 7] = [
     ("m5", "5 minutes"),
     ("m15", "15 minutes"),
-    ("m30", "30-minute range"),
+    ("m30", "30 minutes"),
     ("h1", "1 hour"),
+    ("h4", "4 hours"),
     ("day", "Open to close"),
     ("m1", "1 minute"),
 ];
@@ -68,6 +69,38 @@ fn verdict(r: &serde_json::Value) -> &'static str {
     }
 }
 
+/// Against random entries, in a word.
+fn placebo_word(r: &serde_json::Value) -> String {
+    let vs = r["beats_placebo_t"].as_f64().unwrap_or(0.0);
+    if vs >= 2.0 {
+        "better"
+    } else if vs <= -2.0 {
+        "worse"
+    } else {
+        "the same"
+    }
+    .to_string()
+}
+
+/// Today's structure setups for one pair of timeframes.
+fn structure_live(d: &serde_json::Value, pair: &str) -> Vec<String> {
+    d["structure"]["live"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, rows)| rows.as_array().cloned().unwrap_or_default())
+        .flat_map(|row| {
+            row["reads"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|r| r["pair"] == pair)
+                .filter_map(move |r| crate::experimental::structure_setup(&row, &r))
+        })
+        .collect()
+}
+
 /// The tests for a tab as table rows: market, rule, trades, average after costs, made money,
 /// verdict, against random entries.
 pub fn test_rows(d: &serde_json::Value, tab: &str) -> Vec<[String; 7]> {
@@ -103,6 +136,34 @@ pub fn test_rows(d: &serde_json::Value, tab: &str) -> Vec<[String; 7]> {
             ]);
         }
     }
+    let bars = match tab {
+        "m5" => "5m",
+        "m15" => "15m",
+        "m30" => "30m",
+        "h1" => "1h",
+        "h4" => "4h",
+        _ => "",
+    };
+    for r in d["indicators"]["study"]["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["bars"] == bars)
+    {
+        out.push([
+            r["market"].as_str().unwrap_or("").to_string(),
+            format!(
+                "{}, {}",
+                r["rule"].as_str().unwrap_or(""),
+                r["side"].as_str().unwrap_or("")
+            ),
+            r["trades"].to_string(),
+            pct(r["mean"].as_f64().unwrap_or(0.0)),
+            format!("{:.0}%", r["win"].as_f64().unwrap_or(0.0) * 100.0),
+            verdict(r).to_string(),
+            placebo_word(r),
+        ]);
+    }
     let pair = match tab {
         "m5" => "1h→5m",
         "m15" => "4h→15m",
@@ -117,7 +178,6 @@ pub fn test_rows(d: &serde_json::Value, tab: &str) -> Vec<[String; 7]> {
         if pair.is_empty() || r["pair"] != pair {
             continue;
         }
-        let vs = r["beats_placebo_t"].as_f64().unwrap_or(0.0);
         out.push([
             r["market"].as_str().unwrap_or("").to_string(),
             format!(
@@ -129,14 +189,7 @@ pub fn test_rows(d: &serde_json::Value, tab: &str) -> Vec<[String; 7]> {
             pct(r["mean"].as_f64().unwrap_or(0.0)),
             format!("{:.0}%", r["win"].as_f64().unwrap_or(0.0) * 100.0),
             verdict(r).to_string(),
-            if vs >= 2.0 {
-                "better"
-            } else if vs <= -2.0 {
-                "worse"
-            } else {
-                "the same"
-            }
-            .to_string(),
+            placebo_word(r),
         ]);
     }
     out
@@ -149,7 +202,7 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
     match tab {
         "m5" | "m30" => {
             let want = |rule: &str| if tab == "m30" { rule.contains("30 minutes") } else { !rule.contains("30 minutes") };
-            let live: Vec<String> = d["intraday"]["live"]
+            let mut live: Vec<String> = d["intraday"]["live"]
                 .as_object()
                 .into_iter()
                 .flatten()
@@ -157,6 +210,9 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
                 .filter(|r| want(r["rule"].as_str().unwrap_or("")))
                 .map(|r| crate::experimental::intraday_signal(&r))
                 .collect();
+            if tab == "m5" {
+                live.extend(structure_live(d, "1h→5m"));
+            }
             if !live.is_empty() {
                 return ("Today's signals".to_string(), live);
             }
@@ -183,23 +239,8 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
                 (format!("Markets closed. The last session ({date}):"), lines)
             }
         }
-        "m15" | "h1" => {
-            let pair = if tab == "h1" { "daily→1h" } else { "1h→5m" };
-            let live: Vec<String> = d["structure"]["live"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .flat_map(|(_, rows)| rows.as_array().cloned().unwrap_or_default())
-                .flat_map(|row| {
-                    row["reads"]
-                        .as_array()
-                        .cloned()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|r| r["pair"] == pair)
-                        .filter_map(move |r| crate::experimental::structure_setup(&row, &r))
-                })
-                .collect();
+        "h1" => {
+            let live = structure_live(d, "daily→1h");
             if !live.is_empty() {
                 return ("Today's setups".to_string(), live);
             }
@@ -224,6 +265,10 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
                 ("Markets closed. The last scored setups:".to_string(), lines)
             }
         }
+        "m15" | "h4" => (
+            "No live signals on these bars: none of the rules tested on them beat chance after costs (below).".to_string(),
+            Vec::new(),
+        ),
         "m1" => (
             "1-minute bars need a data source with history: Yahoo keeps only 7 days. With an Upstox token in place, the same rules are tested on 1-minute bars and run live here.".to_string(),
             Vec::new(),
@@ -236,7 +281,7 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
 pub fn record_line(d: &serde_json::Value, tab: &str) -> Option<String> {
     let rows = match tab {
         "m5" | "m30" => d["intraday"]["record"].as_array()?.clone(),
-        "m15" | "h1" => d["structure"]["record"].as_array()?.clone(),
+        "h1" => d["structure"]["record"].as_array()?.clone(),
         _ => return None,
     };
     let (n, sum, wins) = rows.iter().fold((0.0, 0.0, 0.0), |(n, s, w), r| {
@@ -387,6 +432,24 @@ mod tests {
         );
         let rows = super::test_rows(&d, "m5");
         assert_eq!(rows[0][5], "lost reliably");
+        let mut d = d;
+        d["indicators"] = serde_json::json!({"study": {"rows": [{"market": "US", "bars": "4h",
+            "rule": "RSI back from 30 or 70", "side": "buy", "trades": 1323, "mean": 0.0026, "win": 0.55,
+            "t": 2.2, "passes": false, "beats_placebo_t": 2.1}]}});
+        assert_eq!(
+            super::test_rows(&d, "h4")[0],
+            [
+                "US",
+                "RSI back from 30 or 70, buy",
+                "1323",
+                "+0.260%",
+                "55%",
+                "within chance",
+                "better"
+            ]
+            .map(String::from)
+        );
+        assert!(super::signal_lines(&d, "h4").1.is_empty());
         let rows = super::test_rows(&d, "m15");
         assert_eq!(
             (rows[0][5].as_str(), rows[0][6].as_str()),

@@ -783,7 +783,30 @@ with numbers.
    - moving-average crosses, yesterday's range and gap fades are common day-trading rules.
 5. **References.** R83 (Wilder 1978), R84 (Appel 2005), R85 (Bollinger 2001), with the evidence
    on technical rules in R80 (Park & Irwin 2007).
-6. **Result.** To be filled in from `bin/indicators`, as found.
+6. **Result** (13 Dec 2026, `bin/indicators`, `crates/gm-api/src/indicators.json`): **none of the
+   270 variants passed.** In all, 249 had 30 or more trades: about 1.59 million trades.
+   - **NSE** (70 variants, 503,703 trades):
+     - On 5-minute bars every rule lost about 0.1% a trade, close to the 0.126% cost: before
+       costs each is roughly break-even, and random entries did the same.
+     - 45 variants lost reliably.
+     - Best: 4-hour RSI shorts, +0.08% (t 1.6).
+   - **US** (70 variants, 1,044,782 trades):
+     - Best: 4-hour RSI buys, +0.26% a trade (t 2.2, both halves positive, better than random
+       entries at t 2.1), and the 5-minute gap fade after a gap down, +0.06% (t 2.1).
+     - Both are within chance after 270 tries (deflated Sharpe near 0).
+     - 15 variants lost reliably.
+   - **Currencies** (57 variants): 48 lost reliably after costs, as in §20 and §21.
+   - **Gold and silver** (52 variants): best 30-minute Bollinger breakout shorts, +0.31% (t 1.8,
+     85 trades); within chance.
+   - **Two departures from the text above, both stricter:**
+     - NSE positions held overnight on 1-hour and 4-hour bars pay delivery costs (0.25% a round
+       trip, as in §21), not the intraday 0.126%.
+     - A trade entered at a bar's close uses that bar's ATR for its stop; one entered inside a
+       bar uses the bar before's.
+   - **What it means:** the classic indicator rules do not beat costs on these markets at any
+     bar size from 5 minutes to 4 hours. The US 4-hour RSI buy is the one to watch on a longer
+     sample.
+   - **1-minute bars wait for Upstox history** (Yahoo keeps 7 days).
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be

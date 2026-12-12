@@ -40,6 +40,7 @@ pub mod statmech;
 pub mod stochastic_models;
 pub mod structure;
 pub mod tails;
+pub mod timeframe;
 pub mod track_record;
 pub mod validation;
 pub mod volatility;
