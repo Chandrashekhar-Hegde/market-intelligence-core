@@ -263,6 +263,17 @@ Drawing tools on the price chart, never a call. Standard parameters, as charting
 | `CONSOLIDATION_MIN` | 5 | Display | At least a trading week of tight bars |
 | `CONSOLIDATION_ATR` | 1.5 | Estimated | A random walk's 5-bar range is about 2.7 ATR (√5 × 1.2), so 1.5 is tight; a steady trend of half an ATR a day breaks it (test) |
 
+## Multi-timeframe structure (`structure.rs`, `bin/structure`, 0.30)
+Fixed in CHART-TO-QUANT §21 before the test ran.
+
+| Name | Value | Kind | Source |
+|---|---|---|---|
+| `SIDE` | 2 bars either side | Convention | The common fractal swing (a high above the 2 bars on each side) |
+| `TOUCH_BARS` | 24 lower-timeframe bars | Convention | A zone touch stays "recent" for about a day of hours or two hours of 5-minute bars |
+| `ZONES` | 3 per side | Convention | The newest live supply and demand zones; older ones are usually far from price |
+| Targets | 1:2, 1:3, 1:4 | Cited | The trader's own (feedback of 12 Dec 2026); each tested apart |
+| Time limit | 5 days (daily→1h); the session (intraday pairs) | Convention | A swing trade's horizon; intraday trades are out by the close |
+
 ## Intraday signals (`intraday.rs`, `bin/intraday`, 0.29)
 | Name | Value | Kind | Source |
 |---|---|---|---|
