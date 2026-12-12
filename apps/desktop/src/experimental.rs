@@ -1,7 +1,11 @@
 //! Experimental (0.28, owner decision 10 Dec): ideas that have not passed a test, kept off Today
 //! and Instrument. Each keeps a live record; one moves to Today only after about three months of
 //! scored picks pass the same bar as everything else.
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _,
+    button::{Button, ButtonVariants as _},
+    v_flex,
+};
 use gpui_kit::{
     AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     Styled as _, Task, Window, div,
@@ -17,6 +21,8 @@ pub struct ExperimentalView {
     structure: Option<serde_json::Value>,
     /// The study's request has answered (or failed); the news record can take longer.
     loaded: bool,
+    /// The full test tables are shown (0.30: each card's verdict first, the tables on a click).
+    show_tests: bool,
     _tasks: [Task<()>; 4],
 }
 
@@ -29,6 +35,7 @@ impl ExperimentalView {
             intraday: None,
             structure: None,
             loaded: false,
+            show_tests: false,
             // Two requests, so the slow news record never holds up the study.
             _tasks: [
                 cx.spawn(async move |this, cx| {
@@ -382,6 +389,16 @@ impl Render for ExperimentalView {
                 "Ideas that have not passed a test yet, kept off Today. Each keeps a live record; one moves to Today only after about three months of scored picks pass the same test as the rest.",
             ))
             .child(
+                Button::new("show-tests")
+                    .label(if self.show_tests { "Hide how these were tested" } else { "How these were tested" })
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_tests = !this.show_tests;
+                        cx.notify();
+                    })),
+            )
+            .child(
                 ui::card(cx)
                     .mt_3()
                     .child(div().text_lg().font_weight(FontWeight::BOLD).child("Intraday: NSE, US and currencies"))
@@ -395,7 +412,15 @@ impl Render for ExperimentalView {
                             rows.push(div().mt_2().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("{words}: {}", if signals.is_empty() { "no signal now (closed, or nothing has broken out)".to_string() } else { format!("{} signals today", signals.len()) })));
                             rows.extend(signals.iter().take(12).map(|r| div().text_sm().child(intraday_signal(r))));
                         }
-                        rows.extend(intraday_study_lines(&v["study"]).into_iter().map(|l| div().mt_1().text_xs().text_color(muted).child(l)));
+                        // The verdict line always; the 18 rows only on "How these were tested".
+                        let show = self.show_tests;
+                        rows.extend(
+                            intraday_study_lines(&v["study"])
+                                .into_iter()
+                                .enumerate()
+                                .filter(|(k, _)| *k == 0 || show)
+                                .map(|(_, l)| div().mt_1().text_xs().text_color(muted).child(l)),
+                        );
                         rows
                     })),
             )
@@ -453,7 +478,7 @@ impl Render for ExperimentalView {
                     .children(self.potential.as_ref().map_or_else(Vec::new, |p| {
                         penny_live_lines(&p["penny_live"])
                             .into_iter()
-                            .chain(penny_study_lines(&p["penny_study"]))
+                            .chain(penny_study_lines(&p["penny_study"]).into_iter().filter(|_| self.show_tests))
                             .map(|l| div().mt_1().text_sm().child(l))
                             .collect()
                     }))

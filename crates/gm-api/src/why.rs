@@ -111,7 +111,9 @@ pub async fn read(
             d.words.clone(),
             d.url.clone(),
         ),
-        None => (0, "No news moving it today.".to_string(), None),
+        // Worded so it never contradicts a news light above: news can be good or bad without
+        // changing the lean (0.30 UI walk).
+        None => (0, "No news changed its lean today.".to_string(), None),
     };
     // The business against its industry (0.27): its strongest reason, up or down first.
     let biz = profile

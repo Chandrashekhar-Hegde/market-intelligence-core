@@ -321,10 +321,9 @@ pub fn sparkline(closes: &[f64], large: bool, cx: &App) -> impl IntoElement {
         (tokens::SPARK_W, tokens::SPARK_H)
     };
     let pts: Vec<f64> = closes.iter().copied().filter(|x| x.is_finite()).collect();
-    let color = match (pts.first(), pts.last()) {
-        (Some(a), Some(b)) if b < a => pal.down,
-        _ => pal.up,
-    };
+    // One neutral colour (0.30 UI walk): coloured by its own weeks, a line could be green beside
+    // a red "today" number and read as a contradiction. The number beside it carries the colour.
+    let color = pal.path;
     canvas(
         |_, _, _| {},
         move |b, _, window, _| {

@@ -35,6 +35,8 @@ pub struct ExploreView {
     sort: Option<&'static str>,
     /// The latest trade per symbol shown (symbol with its exchange suffix).
     live: std::collections::HashMap<String, api::Tick>,
+    /// The list's explanations are shown (0.30: the list first, the words on a click).
+    explain: bool,
     _task: Option<Task<()>>,
     _poll: Task<()>,
 }
@@ -82,6 +84,7 @@ impl ExploreView {
             page: 0,
             sort: None,
             live: std::collections::HashMap::new(),
+            explain: false,
             _task: None,
             _poll: cx.spawn(async move |this, cx| {
                 let mut polls = 0usize;
@@ -281,7 +284,7 @@ impl Render for ExploreView {
         let header = v_flex()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Explore the markets"))
             .child(div().w_full().text_sm().text_color(muted).child(
-                "Pick an exchange. For India's NSE every stock and ETF is here (from NSE's own daily files); elsewhere, the main index's members. Each Indian row says what to do now, from one rule tested on 1,185 NSE shares; open a row for how much to buy, where to sell if it falls, and its odds. Shares that are costly to sell, too new to judge or swing too much are moved to Avoid.",
+                "Pick a market, then a list. Click any row for the whole answer: what to do, how much, and where to sell.",
             ))
             .child(
                 h_flex()
@@ -343,7 +346,8 @@ impl Render for ExploreView {
                     })
                     .child(div().w(crate::tokens::INPUT_L).child(Input::new(&self.search)))
             })
-            .when(!self.kind.starts_with("fund-"), |h| {
+            // The key to the actions is part of "How to read this list" (0.30: the list first).
+            .when(!self.kind.starts_with("fund-") && self.explain, |h| {
                 h.child(what_to_do_key(self.india(), cx))
             })
             .child(
@@ -519,20 +523,25 @@ impl Render for ExploreView {
                 .child(SharedString::from(e.clone())),
             Some(Ok(u)) => {
                 crate::ready(window, cx, "explore");
-                let summary = format!(
-                    "{} listings as of {} ({} trading days of history): {} pass the safety checks, {} to avoid. Showing {}.{}",
-                    u.n_listings,
-                    u.as_of.clone().unwrap_or_default(),
-                    u.days_of_history,
-                    u.n_consider,
-                    u.n_avoid,
-                    u.items.len(),
-                    if u.currency.is_empty() || u.currency == "INR" {
-                        String::new()
-                    } else {
-                        format!(" Prices in {}; traded value in rupees.", u.currency)
-                    }
-                );
+                let summary = if u.n_listings == 0 {
+                    "This market is still being fetched; the list fills in as it arrives."
+                        .to_string()
+                } else {
+                    format!(
+                        "{} listings as of {} ({} trading days of history): {} pass the safety checks, {} to avoid. Showing {}.{}",
+                        u.n_listings,
+                        u.as_of.clone().unwrap_or_default(),
+                        u.days_of_history,
+                        u.n_consider,
+                        u.n_avoid,
+                        u.items.len(),
+                        if u.currency.is_empty() || u.currency == "INR" {
+                            String::new()
+                        } else {
+                            format!(" Prices in {}; traded value in rupees.", u.currency)
+                        }
+                    )
+                };
                 let rows = self.page_rows(u);
                 let total = u.items.len();
                 let (from, to) = (self.page * PAGE, (self.page * PAGE + rows.len()).min(total));
@@ -612,12 +621,18 @@ impl Render for ExploreView {
                     );
                 // The words stay as wide as the panel; only the table scrolls sideways.
                 let live_leans = u.leans.values().filter(|l| l.live_at.is_some()).count();
+                // The list first (0.30 UI walk): one line on the market and the counts; the
+                // explanations behind "How to read this list".
+                let explain = self.explain;
+                let plain_view = matches!(self.view, "consider" | "avoid" | "all");
                 let intro = v_flex()
                     .mt_3()
                     .children(u.market_today.as_ref().and_then(|m| m["words"].as_str()).map(|w| {
-                        div().w_full().mb_2().text_sm().child(format!(
-                            "{w}{}",
-                            if live_leans > 0 {
+                        let first = w.split(". ").next().unwrap_or(w).trim_end_matches('.');
+                        div().w_full().mb_1().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!(
+                            "{}.{}",
+                            if explain { w.trim_end_matches('.') } else { first },
+                            if live_leans > 0 && explain {
                                 " Each row's action and line include today's live price."
                             } else {
                                 ""
@@ -627,12 +642,13 @@ impl Render for ExploreView {
                     .children(
                         u.note
                             .clone()
+                            .filter(|_| explain || !plain_view)
                             .map(|n| div().w_full().mb_2().text_sm().child(n)),
                     )
-                    .children((self.view == "consider").then(|| {
+                    .children((self.view == "consider" && explain).then(|| {
                         div().w_full().mb_1().text_sm().child(safety_line())
                     }))
-                    .children((self.view == "avoid" && !u.avoid_reasons.is_empty()).then(|| {
+                    .children((self.view == "avoid" && explain && !u.avoid_reasons.is_empty()).then(|| {
                         let n = |k: &str| u.avoid_reasons.get(k).copied().unwrap_or(0);
                         div().w_full().mb_1().text_sm().child(format!(
                             "Why they are here: {} are hard to sell at a fair price (under ₹1 crore traded on a typical day), {} have too little history (under {} trading days), {} swing too much (over {:.0}% a year). A listing can have more than one reason.",
@@ -645,10 +661,22 @@ impl Render for ExploreView {
                     }))
                     .child(div().text_sm().text_color(muted).child(summary))
                     .child(
+                        Button::new("explain")
+                            .label(if explain { "Hide how to read this list" } else { "How to read this list" })
+                            .ghost()
+                            .compact()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.explain = !this.explain;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
                         div()
                             .id("explore-live")
                             .test_support()
-                            .h(crate::tokens::STATUS_2_H)
+                            // A minimum, not a fixed height: wrapped onto a third line in a narrow
+                            // panel, a fixed height drew it over the pager (0.30 UI walk).
+                            .min_h(crate::tokens::STATUS_2_H)
                             .text_sm()
                             .text_color(muted)
                             .child(match &newest {
@@ -663,10 +691,12 @@ impl Render for ExploreView {
                                         fmt::ist(at)
                                     ),
                                 },
-                                None => format!(
-                                    "Prices are the last close (as of {}); live prices appear while the exchange trades. The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
-                                    u.as_of.clone().unwrap_or_default()
-                                ),
+                                None => match u.as_of.as_deref() {
+                                    Some(d) if !d.is_empty() => format!(
+                                        "Prices are the last close (as of {d}); live prices appear while the exchange trades. The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first."
+                                    ),
+                                    _ => String::new(),
+                                },
                             }),
                     )
                     .child(pager);
@@ -799,7 +829,14 @@ impl Render for ExploreView {
                             .hover(move |s| s.bg(hover))
                             .cursor_pointer()
                             .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open(symbol.clone()))))
-                            .child(div().w(crate::tokens::COL_LABEL).font_weight(FontWeight::SEMIBOLD).child(format!("{}{}", l.symbol, if l.etf { " · ETF" } else { "" })))
+                            // The symbol, and the company's name under it (0.30 UI walk).
+                            .child(
+                                v_flex()
+                                    .w(crate::tokens::COL_LABEL)
+                                    .min_w_0()
+                                    .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{}{}", l.symbol, if l.etf { " · ETF" } else { "" })))
+                                    .children(name.clone().map(|n| div().text_xs().text_color(muted).truncate().child(crate::fmt::title_case(&n)))),
+                            )
                             .child(div().w(crate::tokens::COL_NUM_L).text_right().child(fmt::price(price)))
                             .child(div().w(crate::tokens::COL_ACTION).pl_4().text_sm().font_weight(FontWeight::SEMIBOLD).truncate().children(row_lean.action.map(|a| {
                                 // One line per row: "Buy now · news".

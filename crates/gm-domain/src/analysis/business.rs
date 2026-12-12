@@ -79,8 +79,10 @@ pub fn view(me: &Numbers, p: &Peers) -> View {
         url: None,
     };
     // How much of its sales it keeps.
-    if let Some(m) = me.ebitda_margin {
-        match p.ebitda_margin.filter(|_| enough) {
+    // A margin of exactly 0% is a missing figure (lenders report no EBITDA), not a margin: no
+    // reason is given (0.30 UI walk: "EBITDA margin 0%, about its industry's 0%").
+    if let Some(m) = me.ebitda_margin.filter(|m| *m != 0.0) {
+        match p.ebitda_margin.filter(|i| enough && *i != 0.0) {
             Some(i) if m - i >= MARGIN_GAP => reasons.push(reason(
                 1,
                 format!(

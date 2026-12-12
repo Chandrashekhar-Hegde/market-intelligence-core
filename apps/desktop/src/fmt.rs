@@ -46,6 +46,35 @@ pub fn big(v: f64, currency: &str) -> String {
     }
 }
 
+/// A name written all in capitals (NSE's file: "TATA STEEL LIMITED") in normal case ("Tata Steel
+/// Limited"); words of one or two letters ("(I)", "&") and names with any lowercase letter are kept.
+pub fn title_case(name: &str) -> String {
+    if name.chars().any(|c| c.is_lowercase()) {
+        return name.to_string();
+    }
+    name.split(' ')
+        .map(|w| {
+            let letters = w.chars().filter(|c| c.is_alphabetic()).count();
+            // Short words with at most one vowel are usually acronyms (HDFC, ITC, BSE); short
+            // words with more (TATA) and common ones (LTD, BANK) are words.
+            const WORDS: [&str; 12] = [
+                "LTD", "LTD.", "BANK", "AND", "THE", "OF", "CORP", "CORP.", "IND", "CO", "CO.",
+                "INC",
+            ];
+            let vowels = w.chars().filter(|c| "AEIOU".contains(*c)).count();
+            if letters <= 2 || (letters <= 4 && vowels <= 1 && !WORDS.contains(&w)) {
+                return w.to_string();
+            }
+            let mut c = w.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// A count with Indian grouping: 2,000 or 1,23,456.
 pub fn count(n: usize) -> String {
     money(n as f64, "INR").trim_start_matches('₹').to_string()
@@ -105,6 +134,20 @@ pub fn ist(utc: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capitals_become_normal_case_and_mixed_names_stay() {
+        assert_eq!(
+            super::title_case("TATA STEEL LIMITED"),
+            "Tata Steel Limited"
+        );
+        assert_eq!(super::title_case("HDFC BANK LTD"), "HDFC Bank Ltd");
+        assert_eq!(
+            super::title_case("BANCO PRODUCTS (I) LTD"),
+            "Banco Products (I) Ltd"
+        );
+        assert_eq!(super::title_case("Apple Inc."), "Apple Inc.");
+    }
+
     use super::*;
 
     #[test]

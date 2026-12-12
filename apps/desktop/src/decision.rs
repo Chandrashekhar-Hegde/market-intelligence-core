@@ -39,42 +39,10 @@ pub fn why(l: &Lean) -> String {
         + "."
 }
 
-/// What the share moves with beyond its market (0.21), strongest first: the channel through
-/// which copper, crude, banks or rates news reaches it.
-pub fn ties_line(i: &Instrument) -> Option<String> {
-    let ties = i.analysis["news_move"]["ties"].as_array()?;
-    let mut t: Vec<(f64, String)> = ties
-        .iter()
-        .filter_map(|t| {
-            let b = t["beta"].as_f64()?;
-            let label = t["label"].as_str()?;
-            let when = if t["next_day"] == true {
-                " the next day"
-            } else {
-                ""
-            };
-            Some((b, format!("{label} {b:.2}×{when}").replace('-', "−")))
-        })
-        .collect();
-    if t.is_empty() {
-        return None;
-    }
-    t.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
-    Some(format!(
-        "News reaches it through what it moves with, beyond the market: {}. Measured on its last two years; a minus means it moves the other way.",
-        t.into_iter()
-            .take(4)
-            .map(|(_, s)| s)
-            .collect::<Vec<_>>()
-            .join(" · ")
-    ))
-}
-
 /// The decision card: none when the history is too short for a lean.
 pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
     let (l, todo) = lean_of(i)?;
     let muted = cx.theme().muted_foreground;
-    let color = tokens::lean_color(l.action, cx);
     let mut card = ui::card(cx)
         .mt_4()
         .child(
@@ -102,14 +70,20 @@ pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
                 .gap_x_5()
                 .gap_y_1()
                 .flex_wrap()
-                .children(l.votes.iter().map(|v| ui::signal_light(v, cx))),
+                // The 5-Star check is a watch, not part of the lean (0.26): not shown as a light.
+                .children(
+                    l.votes
+                        .iter()
+                        .filter(|v| v.name != "5-Star")
+                        .map(|v| ui::signal_light(v, cx)),
+                ),
         )
         .children(
             l.driver
                 .as_ref()
                 .map(|d| ui::news_reason("news-reason", d, l.news_driven, cx)),
         )
-        .children(ties_line(i).map(|t| div().text_sm().text_color(muted).child(t)))
+        // The news-ties betas left the card: jargon at this level (0.30 UI walk).
         // When to sell (0.23): a lean never says "buy" without its exit.
         .children(
             serde_json::from_value::<crate::api::Exit>(i.analysis["lean"]["exit"].clone())
@@ -133,11 +107,20 @@ pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
                     h_flex()
                         .gap_3()
                         .items_center()
-                        .child(ui::meter(r.rose, Some(r.any_day), color, cx))
+                        // Coloured by the number against the usual day, so a bar never reads
+                        // "good" in red or "bad" in green (0.30 UI walk).
+                        .child(ui::meter(
+                            r.rose,
+                            Some(r.any_day),
+                            if r.rose > r.any_day { tokens::palette(cx).up } else { tokens::palette(cx).down },
+                            cx,
+                        ))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("{} of days like today", chance(r.rose))),
+                                // Its own past, a small sample: so a good number here can sit
+                                // under "Don't buy now", which comes from the tested rule.
+                                .child(format!("{} of its own past days like today", chance(r.rose))),
                         ),
                 )
                 .child(div().text_sm().text_color(muted).child(format!(
@@ -252,7 +235,8 @@ fn trade_view(t: &Todo, l: &Lean, ccy: &str, cx: &App) -> Div {
             fmt::price(t.stop),
             fmt::money(t.loss_at_stop, ccy),
             fmt::money(t.capital, "INR"),
-            t.impact.map_or(String::new(), |m| format!(
+            // Said only when it is big enough to matter (0.30: "about 0.00%" was noise).
+            t.impact.filter(|m| *m >= 0.0005).map_or(String::new(), |m| format!(
                 " The order itself moves the price about {:.2}%.",
                 m * 100.0
             ))
