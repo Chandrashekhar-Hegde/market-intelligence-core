@@ -728,6 +728,86 @@ with numbers.
    - **On screen:** Experimental → Structure shows the live read, labelled "not a proven edge",
      with this record and a live record that grows.
 
+## 22. "Day trading on every timeframe: RSI, MACD, Bollinger, moving averages, yesterday's high and low, gaps"
+1. **Original idea.** The owner's, 12 Dec 2026: day and intraday trading on 1-minute, 5-minute,
+   30-minute, 1-hour and 4–5-hour bars, with the chart analysis traders use.
+2. **What we did.** Seven classic rules, **fixed here on 13 Dec 2026 before any test ran**
+   (`analysis/timeframe.rs`, `bin/indicators`).
+   - **Timeframes and data:**
+     - 5-, 15- and 30-minute bars, built from Yahoo's 5-minute bars (60 sessions);
+     - 1-hour and 4-hour bars from Yahoo's hourly bars (2 years);
+     - 1-minute waits for Upstox history.
+   - **Markets:** NSE's 300 most traded, the S&P 500, seven currency pairs, gold and silver.
+   - **Common to every rule:**
+     - **Entry:** at the close of the bar that gives the signal, one trade at a time.
+     - **Trend filter:** longs only above the 200-bar EMA, shorts only below it.
+     - **Stop:** 1.5 × ATR(14) from the entry; a gap past it is taken in full.
+     - **Time limit:** out at the session's last bar on 5-, 15- and 30-minute bars; after 5 days
+       on 1-hour and 4-hour bars.
+   - **The rules:**
+     1. **RSI reversion:** long when RSI(14) crosses back above 30, out when it reaches 50.
+        Short is the mirror (back below 70, out at 50).
+     2. **MACD cross:** long when MACD (12, 26) crosses above its 9-bar signal line; out on the
+        opposite cross.
+     3. **Bollinger reversion:** long when the close crosses back above the lower band
+        (20 bars, 2 standard deviations); out at the middle band.
+     4. **Bollinger breakout:** long on a close above the upper band; out on a close below the
+        middle band.
+     5. **EMA cross:** long when the 9-bar EMA crosses above the 21-bar; out on the reverse cross.
+     6. **Yesterday's high or low:** long when the price trades above the previous day's high (in
+        at that level); short below the previous day's low. Out at the time limit or the stop.
+     7. **Gap fade:** when the day opens 1% or more away from the previous close, trade back
+        towards it. Out at the previous close, the stop or the time limit.
+   - **Costs a round trip:**
+     - NSE: 0.126% (`asset::EQUITY_INTRADAY`);
+     - US: 0.02%;
+     - currencies and metals: 0.072% (`asset::CURRENCY_FUTURES`).
+   - **Placebo:** for every real trade, a random entry in the same 200-EMA direction, held as
+     many bars, with the same stop. Seeded, so reproducible.
+   - **The bar to pass:**
+     - t of 3 or more (over days for intraday bars, over months for 1-hour and 4-hour);
+     - positive in both halves of the data;
+     - better than its placebo (t of the difference 2 or more);
+     - a deflated Sharpe ratio of 0.95 or more across every variant tried.
+3. **The maths.**
+   - **RSI** = 100 − 100 / (1 + average gain / average loss), Wilder's smoothing over 14 bars.
+   - **MACD** = EMA12 − EMA26, with a 9-bar EMA of it as the signal line.
+   - **Bollinger bands** = SMA20 ± 2 standard deviations.
+   - **EMA** with α = 2 / (n + 1).
+   - **ATR** = Wilder's average of the true range.
+   - A trade's result is side × (exit − entry) / entry − cost.
+4. **Who.**
+   - J. Welles Wilder (RSI and ATR, 1978);
+   - Gerald Appel (MACD);
+   - John Bollinger (bands);
+   - moving-average crosses, yesterday's range and gap fades are common day-trading rules.
+5. **References.** R83 (Wilder 1978), R84 (Appel 2005), R85 (Bollinger 2001), with the evidence
+   on technical rules in R80 (Park & Irwin 2007).
+6. **Result** (13 Dec 2026, `bin/indicators`, `crates/gm-api/src/indicators.json`): **none of the
+   270 variants passed.** In all, 249 had 30 or more trades: about 1.59 million trades.
+   - **NSE** (70 variants, 503,703 trades):
+     - On 5-minute bars every rule lost about 0.1% a trade, close to the 0.126% cost: before
+       costs each is roughly break-even, and random entries did the same.
+     - 45 variants lost reliably.
+     - Best: 4-hour RSI shorts, +0.08% (t 1.6).
+   - **US** (70 variants, 1,044,782 trades):
+     - Best: 4-hour RSI buys, +0.26% a trade (t 2.2, both halves positive, better than random
+       entries at t 2.1), and the 5-minute gap fade after a gap down, +0.06% (t 2.1).
+     - Both are within chance after 270 tries (deflated Sharpe near 0).
+     - 15 variants lost reliably.
+   - **Currencies** (57 variants): 48 lost reliably after costs, as in §20 and §21.
+   - **Gold and silver** (52 variants): best 30-minute Bollinger breakout shorts, +0.31% (t 1.8,
+     85 trades); within chance.
+   - **Two departures from the text above, both stricter:**
+     - NSE positions held overnight on 1-hour and 4-hour bars pay delivery costs (0.25% a round
+       trip, as in §21), not the intraday 0.126%.
+     - A trade entered at a bar's close uses that bar's ATR for its stop; one entered inside a
+       bar uses the bar before's.
+   - **What it means:** the classic indicator rules do not beat costs on these markets at any
+     bar size from 5 minutes to 4 hours. The US 4-hour RSI buy is the one to watch on a longer
+     sample.
+   - **1-minute bars wait for Upstox history** (Yahoo keeps 7 days).
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.
