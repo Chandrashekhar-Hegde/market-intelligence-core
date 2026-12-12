@@ -2293,7 +2293,8 @@ pub fn why_rows(v: &serde_json::Value) -> Vec<(i64, String)> {
                 Some("context") => "",
                 Some("tested-none") => "tested here: no edge found",
                 Some("untested-here") => "not tested on this market",
-                _ => "a reason, not tested",
+                // Said once under the list, not on every line (0.30 UI walk).
+                _ => "",
             };
             let mark = match s["direction"].as_i64() {
                 Some(1) => "↑",
@@ -2345,7 +2346,20 @@ fn why_card(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
             div()
                 .text_xs()
                 .text_color(t.muted_foreground)
-                .child(v["how"].as_str().unwrap_or("").to_string()),
+                .child(format!(
+                    "{}{}",
+                    v["how"].as_str().unwrap_or(""),
+                    if v["sides"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|s| s["rung"] == "untested")
+                    {
+                        " News, Company and Business are reasons, not tested signals."
+                    } else {
+                        ""
+                    }
+                )),
         )
 }
 
@@ -2500,10 +2514,7 @@ mod tests {
                     0,
                     "Maths – Leans Wait: no clear trend. (tested on NSE, a lean)".to_string()
                 ),
-                (
-                    -1,
-                    "Company ↓ debt is 3.1 times its equity (a reason, not tested)".to_string()
-                ),
+                (-1, "Company ↓ debt is 3.1 times its equity".to_string()),
                 (
                     1,
                     "Market ↑ NIFTY 50 is 8.0% above its 200-day average.".to_string()

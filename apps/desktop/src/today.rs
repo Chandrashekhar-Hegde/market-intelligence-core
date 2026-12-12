@@ -127,13 +127,9 @@ impl TodayView {
         Some(
             crate::ui::card(cx)
                 .mt_4()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(div().text_lg().font_weight(FontWeight::BOLD).child("Buy today"))
-                        .child(div().text_xs().text_color(muted).child("a basket: split the money equally across them · a lean, not a proven edge")),
-                )
+                // The subtitle on its own line: beside the title it ran off the card (0.30 UI walk).
+                .child(div().text_lg().font_weight(FontWeight::BOLD).child("Buy today"))
+                .child(div().text_xs().text_color(muted).child("A basket: split the money equally across them. A lean, not a proven edge."))
                 .child(div().text_sm().text_color(muted).child(v["market"]["text"].as_str().unwrap_or("").to_string()))
                 .children(rows.iter().enumerate().map(|(k, r)| {
                     let (title, sides, exit) = buy_lines(r);
@@ -234,7 +230,10 @@ impl TodayView {
             .iter()
             .filter_map(|i| {
                 let line = crate::ui::sell_now_line(&crate::ui::Held::of(i))?;
-                Some((i.name.clone().unwrap_or_else(|| i.symbol.clone()), line))
+                Some((
+                    fmt::title_case(&i.name.clone().unwrap_or_else(|| i.symbol.clone())),
+                    line,
+                ))
             })
             .collect();
         // Urgent first.
@@ -496,7 +495,7 @@ impl Render for TodayView {
         let header = v_flex()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Today"))
             .child(div().text_sm().text_color(muted).child(
-                "Should you buy now? The badge is the lean, from a rule tested on 1,185 NSE shares. The bold line is what buying on days like today did in this share's own past: useful for its size of wins and losses, but a small sample that on its own did not pick better trades, so the badge leads. Click a card for the whole trade.",
+                "What to sell if you own it, and what to buy today. Click any share for the whole trade.",
             ));
         let items = match &self.items {
             None => {
@@ -696,7 +695,7 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
 pub fn buy_lines(r: &serde_json::Value) -> (String, String, String) {
     let title = format!(
         "{} ({}) · ₹{} · up {:.0}% over the year",
-        r["name"].as_str().unwrap_or(""),
+        fmt::title_case(r["name"].as_str().unwrap_or("")),
         r["symbol"].as_str().unwrap_or(""),
         fmt::price(r["price"].as_f64().unwrap_or(0.0)),
         r["momentum"].as_f64().unwrap_or(0.0) * 100.0

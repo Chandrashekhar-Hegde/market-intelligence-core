@@ -10,7 +10,7 @@ use gpui_kit::{
 use crate::{api, fmt, settings, today::Open, tokens};
 
 /// The markets on the cards: India's indices, the rupee, gold, silver, oil, Bitcoin and the US.
-pub const CARDS: [(&str, &str); 9] = [
+pub const CARDS: [(&str, &str); 10] = [
     ("^NSEI", "NIFTY 50"),
     ("^BSESN", "Sensex"),
     ("^NSEBANK", "Bank Nifty"),
@@ -20,6 +20,8 @@ pub const CARDS: [(&str, &str); 9] = [
     ("BZ=F", "Brent crude ($)"),
     ("BTC-USD", "Bitcoin"),
     ("^GSPC", "S&P 500"),
+    // The US is a primary market (owner, 11 Dec 2026): NASDAQ beside the S&P 500.
+    ("^IXIC", "NASDAQ Composite"),
 ];
 /// Headlines shown on the home page (the News desk has them all).
 const HEADLINES: usize = 5;

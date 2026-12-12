@@ -416,8 +416,8 @@ impl Shell {
             .expect("listed")]
     }
 
-    /// The starting layout: Today in the middle, the news desk docked right. The sidebar opens
-    /// the rest as tabs.
+    /// The starting layout: Today in the middle, the news desk docked right but closed. The
+    /// sidebar opens the rest as tabs.
     pub fn default_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let center =
             DockLayout::tabs().panel_view(panel_handle(self.panel(Screen::Today).clone()), cx);
@@ -428,7 +428,9 @@ impl Shell {
             a.set_center(center, window, cx);
             a.set_dock(DockPlacement::Right, right, window, cx);
             a.set_dock_size(DockPlacement::Right, crate::tokens::NEWS_DOCK_W, window, cx);
-            if !a.is_dock_open(DockPlacement::Right) {
+            // Closed at the start (0.30 UI walk): open, it took about 40% of the width and cut
+            // Explore's table to three columns. Its button in the title bar opens it.
+            if a.is_dock_open(DockPlacement::Right) {
                 a.toggle_dock(DockPlacement::Right, window, cx);
             }
             for p in [DockPlacement::Left, DockPlacement::Bottom] {
@@ -1206,14 +1208,17 @@ mod tests {
         });
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
+            // 0.30: the news desk starts closed, so the screens have the width.
             assert!(
-                shell.read(cx).is_news_dock_open(cx),
-                "news desk starts open"
+                !shell.read(cx).is_news_dock_open(cx),
+                "news desk starts closed"
             );
+            window.click("toggle-news", cx);
+            assert!(shell.read(cx).is_news_dock_open(cx), "the button opens it");
             window.click("toggle-news", cx);
             assert!(
                 !shell.read(cx).is_news_dock_open(cx),
-                "the button folds it away"
+                "and folds it away again"
             );
             window.click("theme", cx);
             // The sidebar opens a closed screen in the middle.
