@@ -806,7 +806,27 @@ with numbers.
    - **What it means:** the classic indicator rules do not beat costs on these markets at any
      bar size from 5 minutes to 4 hours. The US 4-hour RSI buy is the one to watch on a longer
      sample.
-   - **1-minute bars wait for Upstox history** (Yahoo keeps 7 days).
+   - **Second run, on five years of NSE minutes** (14 Dec 2026, `bin/indicators upstox`):
+     - **Data:** Upstox's 1-minute bars from January 2022 to 11 Dec 2026 for NSE's 100 most
+       traded shares (ranked by value traded over the whole period; shares still listed today are
+       favoured).
+     - **Bar sizes:** 1, 5, 15 and 30 minutes, 1 hour and 4 hours, all built from the minutes.
+     - **Result:** 84 more variants and 7.04 million trades; none passed (354 variants tried in
+       all, counted in the deflated Sharpe).
+       - 12 of 14 variants lost reliably on each of 1, 5, 15 and 30 minutes; 8 of 14 on 1 hour;
+         6 of 14 on 4 hours.
+       - **The near miss:** the gap fade sold short on 1-minute bars, +0.09% a trade over 5,994
+         trades. It cleared t (5.2), both halves and the placebo (t 11), and failed only the
+         deflated Sharpe. The 5-minute version: t 3.9.
+     - **A check chosen after seeing that** (`bin/indicators gap-check`, not one of the rules
+       above):
+       - Those trades enter at the 09:15 bar's open, the pre-open auction's price. The 0.24
+         day-trade study found NSE gap trades worked only there.
+       - Entered at the first bar's close instead (09:16), a price you can get, the same trades
+         average −0.025% (t 0.0), and the 5-minute ones −0.077%.
+       - **The edge is the auction print, not the gap.**
+     - **What it means:** on NSE, from 1-minute to 4-hour bars over five years, the classic
+       indicator rules do not beat costs at prices you can actually get.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
