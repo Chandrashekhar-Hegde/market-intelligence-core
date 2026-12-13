@@ -142,6 +142,7 @@ pub fn test_rows(d: &serde_json::Value, tab: &str) -> Vec<[String; 7]> {
         "m30" => "30m",
         "h1" => "1h",
         "h4" => "4h",
+        "m1" => "1m",
         _ => "",
     };
     for r in d["indicators"]["study"]["rows"]
@@ -270,7 +271,7 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
             Vec::new(),
         ),
         "m1" => (
-            "1-minute bars need a data source with history: Yahoo keeps only 7 days. With an Upstox token in place, the same rules are tested on 1-minute bars and run live here.".to_string(),
+            "No live signals on 1-minute bars: tested on five years of NSE minutes from Upstox, no rule beat costs at a price you can get (below). The one near miss, fading a gap at 09:15, only worked at the opening auction's price; a minute later it lost.".to_string(),
             Vec::new(),
         ),
         _ => (String::new(), Vec::new()),
@@ -395,7 +396,7 @@ impl Render for DayTradingView {
             page = page
                 .child(div().mt_3().font_weight(FontWeight::SEMIBOLD).child("What the tests found"))
                 .child(div().text_xs().text_color(muted).child(
-                    "Each rule on Yahoo's bars with each market's trading costs: a clear edge only if it holds in both halves of the data and beats chance by a wide margin. Structure rules are also compared with random entries in the same trend.",
+                    "Each rule with each market's trading costs, on Yahoo's bars (the last 60 days, or 2 years for 1 and 4 hours) and, for \"NSE 2022–26\", five years of Upstox minutes for NSE's 100 most traded shares. A clear edge only if it holds in both halves of the data, beats random entries in the same trend, and beats chance by a wide margin.",
                 ))
                 .child(row(head.map(String::from), true))
                 .children(rows.into_iter().map(|r| row(r, false)));
@@ -460,5 +461,6 @@ mod tests {
             "Live record so far: 10 trades scored, +0.10% on average after costs, 50% made money."
         );
         assert!(super::signal_lines(&d, "m1").0.contains("Upstox"));
+        assert!(super::test_rows(&d, "m1").is_empty());
     }
 }
