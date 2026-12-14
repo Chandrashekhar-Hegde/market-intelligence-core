@@ -156,6 +156,11 @@ fn main() -> anyhow::Result<()> {
     let mut obs: Vec<(usize, lean::Pattern, f64)> = Vec::new();
     // (session, 12-1 momentum, forward net return): for the top-tenth test (0.29).
     let mut mom: Vec<(usize, f64, f64)> = Vec::new();
+    // 0.32: (session, pattern, forward net return, the share's own record agrees). "Agrees":
+    // on its own past days with today's pattern, the share rose more than costs within a month
+    // at least as often as on any of its days, counting only days whose month had ended by then
+    // (no look-ahead), with the app's fallback to trend and momentum below 10 months of days.
+    let mut own: Vec<(usize, lean::Pattern, f64, bool)> = Vec::new();
     for rows in series.values() {
         if rows.len() < 300 {
             continue;
@@ -166,6 +171,10 @@ fn main() -> anyhow::Result<()> {
             level[k] = level[k - 1] * if r.is_finite() && r > 0.0 { r } else { 1.0 };
         }
         let pats = lean::patterns(&level);
+        // Whether each day's next HORIZON sessions rose more than costs (known HORIZON days on).
+        let rose: Vec<Option<bool>> = (0..level.len())
+            .map(|k| level.get(k + HORIZON).map(|l| l / level[k] - 1.0 > COST))
+            .collect();
         let at: HashMap<usize, usize> = rows
             .iter()
             .enumerate()
@@ -190,6 +199,34 @@ fn main() -> anyhow::Result<()> {
                 .last();
             let fwd = end.map_or(0.0, |(_, l)| l / level[i] - 1.0);
             obs.push((s, p, fwd - COST));
+            {
+                let (mut full, mut part, mut any) =
+                    ((0usize, 0usize), (0usize, 0usize), (0usize, 0usize));
+                for k in 0..i.saturating_sub(HORIZON) {
+                    let (Some(q), Some(up)) = (pats[k], rose[k]) else {
+                        continue;
+                    };
+                    any.0 += 1;
+                    any.1 += usize::from(up);
+                    if q == p {
+                        full.0 += 1;
+                        full.1 += usize::from(up);
+                    }
+                    if q[..2] == p[..2] {
+                        part.0 += 1;
+                        part.1 += usize::from(up);
+                    }
+                }
+                let mine = if full.0 >= lean::MIN_MONTHS * HORIZON {
+                    full
+                } else {
+                    part
+                };
+                if mine.0 > 0 && any.0 > 0 {
+                    let agrees = mine.1 as f64 / mine.0 as f64 >= any.1 as f64 / any.0 as f64;
+                    own.push((s, p, fwd - COST, agrees));
+                }
+            }
             if i >= 252 {
                 mom.push((s, level[i - 21] / level[i - 252] - 1.0, fwd - COST));
             }
@@ -323,6 +360,74 @@ fn main() -> anyhow::Result<()> {
         e.1 += 1;
     }
     let avg = |s: usize| market.get(&s).map_or(0.0, |(t, n)| t / *n as f64);
+    // 0.32: does the share's own record add anything to the pooled lean? Each group split by
+    // whether its own record agrees, against the average eligible share the same month.
+    {
+        fn buy(p: &lean::Pattern) -> bool {
+            p[0] == State::For && p[1] == State::For && p[2] == State::For && p[3] != State::Against
+        }
+        fn avoid(p: &lean::Pattern) -> bool {
+            p[0] == State::Against && (p[1] == State::Against || p[3] == State::Against)
+        }
+        type Pick = fn(&(usize, lean::Pattern, f64, bool)) -> bool;
+        let mut md = String::from(
+            "| Group | Own record | Share-months | Months | Against the average share | t (months) | 2016-20 | 2021-26 |\n|---|---|---|---|---|---|---|---|\n",
+        );
+        let rows: [(&str, &str, Pick); 6] = [
+            ("Buy now", "agrees (at or above its any-day rate)", |o| {
+                buy(&o.1) && o.3
+            }),
+            ("Buy now", "disagrees (below its any-day rate)", |o| {
+                buy(&o.1) && !o.3
+            }),
+            ("Buy now", "either", |o| buy(&o.1)),
+            ("Avoid", "agrees (below its any-day rate)", |o| {
+                avoid(&o.1) && !o.3
+            }),
+            ("Avoid", "disagrees (at or above its any-day rate)", |o| {
+                avoid(&o.1) && o.3
+            }),
+            ("Avoid", "either", |o| avoid(&o.1)),
+        ];
+        for (group, which, pick) in rows {
+            let mut by: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
+            for o in own.iter().filter(|o| pick(o)) {
+                by.entry(o.0).or_default().push(o.2 - avg(o.0));
+            }
+            let stat = |early: Option<bool>| {
+                let m: Vec<f64> = by
+                    .iter()
+                    .filter(|(s, _)| early.is_none_or(|e| (dates[**s].year() <= 2020) == e))
+                    .map(|(_, v)| v.iter().sum::<f64>() / v.len() as f64)
+                    .collect();
+                let n = m.len() as f64;
+                let mean = m.iter().sum::<f64>() / n.max(1.0);
+                let sd =
+                    (m.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0).max(1.0)).sqrt();
+                (
+                    mean,
+                    if sd > 0.0 {
+                        mean / (sd / n.sqrt())
+                    } else {
+                        0.0
+                    },
+                )
+            };
+            let (m, t) = stat(None);
+            let (a, ta) = stat(Some(true));
+            let (b, tb) = stat(Some(false));
+            md += &format!(
+                "| {group} | {which} | {} | {} | {:+.2}% a month | {t:.1} | {:+.2}% (t {ta:.1}) | {:+.2}% (t {tb:.1}) |\n",
+                by.values().map(Vec::len).sum::<usize>(),
+                by.len(),
+                m * 100.0,
+                a * 100.0,
+                b * 100.0
+            );
+        }
+        std::fs::write(out.join("own_record.md"), &md)?;
+        println!("{md}");
+    }
     type Test = fn(&lean::Pattern) -> bool;
     let groups: [(&str, Test); 12] = [
         ("Every share (the benchmark)", |_| true),

@@ -828,6 +828,67 @@ with numbers.
      - **What it means:** on NSE, from 1-minute to 4-hour bars over five years, the classic
        indicator rules do not beat costs at prices you can actually get.
 
+## 23. "Make about 10% a day by day trading, and stop once it is made"
+1. **Original idea.** The owner's, 14 Dec 2026: the goal is about +10% a day from day trading;
+   once 10% is made, stop for the day.
+2. **What we did.** Simulated exactly that, fixed here on 14 Dec 2026 before the run
+   (`analysis/timeframe.rs` `Prepared::account_days`, `bin/daily_target`).
+   - **The trader:** one account that day-trades one share, all day, with one of §22's seven
+     rules; one trade at a time, every signal taken until the day ends or the account stops.
+     Each of the 100 Upstox shares (§22's second run, January 2022 to 11 Dec 2026) is a
+     separate trader.
+   - **Bar sizes:** 1 and 5 minutes, built from the minutes; out by the session's close.
+   - **Leverage:** 1×, 2× and 5×. 5× is the most NSE intraday allows since SEBI's peak-margin
+     rules (20% minimum margin, September 2021).
+   - **The owner's stop:** the day ends when the account is up 10%. Two variants for the loss
+     side: also when it is down 5%, or down 10%. A stop is a price order on the trade, so a gap
+     past it is taken in full. The account can't lose more than all of it.
+   - **Each trade** keeps §22's own exits (the rule's exit, the 1.5 ATR stop, the close); the
+     account's limits are added as a nearer target or stop.
+   - **Costs:** 0.126% of the traded amount a round trip (`asset::EQUITY_INTRADAY`), so 5×
+     leverage pays 0.63% of the account a trade.
+   - **Reported for each rule × bar size × leverage × loss stop:**
+     - the share of trading days that reached +10%;
+     - the average day after costs;
+     - the median trader's five years, and the best of the 100;
+     - from ₹1 lakh, a year of 250 days drawn at random from the real days (2,000 draws,
+       seeded): the median account after a year, and the chance it fell to half at some point.
+   - **The bar:** none to pass. This answers a question; it doesn't look for a rule.
+3. **The maths.**
+   - A trade at leverage L changes the account by L × (side × (exit − entry) / entry − cost).
+   - The day's account return D is the sum over the day's trades.
+   - The account's +10% is a price target at entry × (1 + side × ((0.10 − D) / L + cost)); the
+     loss stop is the same with −0.05 or −0.10.
+   - **Optional stopping:** stopping when ahead cannot change the average of a game whose
+     average is negative (Doob's optional stopping theorem). Leverage multiplies the average,
+     costs included.
+4. **Who.** The owner's goal; the "daily target" habit is common advice to retail day traders.
+5. **References.**
+   - R86: Barber, Lee, Liu & Odean (2014), day traders in Taiwan.
+   - R87: Chague, De-Losso & Giovannetti (2019), day traders in Brazil.
+   - R88: SEBI (2025), F&O traders in India.
+   - With R77 (SEBI 2024, intraday cash).
+6. **Result** (14 Dec 2026, `bin/daily_target`, `crates/gm-api/src/daily_target.json`): **no rule
+   comes close.** 84 variants; each of the 100 shares is a trader over about 1,230 sessions.
+   - **The days that reach +10% are bought with bigger losing days.** At 5×, Bollinger breakouts
+     on 5-minute bars reached +10% on 8.7% of days (9.7% with the −10% stop), MACD crosses on
+     5.7%. They averaged −1.1% and −1.4% a day after costs, and the median trader's account was
+     gone within the five years.
+   - **At 5× leverage:** 22 of the 28 variants halved the account within a year in 90% or more
+     of the random years.
+   - **Of the 72 non-gap variants:**
+     - none averaged a positive day (best −0.03%);
+     - the best median trader kept 0.67× of the money over five years;
+     - 54 halved the account within a year in at least half the draws.
+   - **The only positive averages are §22's gap fade** (+0.01% to +0.02% a day, at most +24% over
+     five years for the median trader at 5×), which enters at the 09:15 auction price. §22
+     showed that edge disappears a minute later. It reached +10% on 0.5% of days at best.
+   - **What it means:**
+     - The +10% days exist, but only as the lucky tail of strategies that lose on average.
+     - Stopping at +10% doesn't change that; leverage only makes the losses arrive sooner.
+     - This agrees with every large study of day traders (R86, R87, R77, R88).
+     - The app will not aim for a daily target.
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.

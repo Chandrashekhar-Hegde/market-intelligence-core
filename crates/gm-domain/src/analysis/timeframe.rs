@@ -332,6 +332,62 @@ impl<'a> Prepared<'a> {
         out
     }
 
+    /// One account trading this series with `rule` at `leverage` (CHART-TO-QUANT §23): every
+    /// signal taken, one trade at a time, until the day's account return reaches `up` or falls
+    /// to `-down`, which become a nearer target and stop on the open trade (a gap past them is
+    /// taken in full). Returns each traded day's key and account return (never below -100%).
+    pub fn account_days(
+        &self,
+        rule: Rule,
+        leverage: f64,
+        up: f64,
+        down: f64,
+        limit: impl Fn(usize) -> usize,
+        cost: f64,
+    ) -> Vec<(i64, f64)> {
+        let mut out: Vec<(i64, f64)> = Vec::new();
+        let (mut free, mut done) = (0, false);
+        for (i, side, entry, from, target) in self.entries(rule) {
+            let day = self.day[i];
+            if out.last().is_none_or(|d| d.0 != day) {
+                out.push((day, 0.0));
+                done = false;
+            }
+            if i < free || done {
+                continue;
+            }
+            let a = self.atr[if from > i { i } else { i - 1 }];
+            if !a.is_finite() || a <= 0.0 {
+                continue;
+            }
+            let s = if side == Side::Long { 1.0 } else { -1.0 };
+            let d = out.last().map_or(0.0, |x| x.1);
+            // The account's limits as prices on this trade.
+            let at = |r: f64| entry * (1.0 + s * ((r - d) / leverage + cost));
+            let (goal, floor) = (at(up), at(-down));
+            let stop = entry - s * STOP_ATR * a;
+            let stop = if s > 0.0 {
+                stop.max(floor)
+            } else {
+                stop.min(floor)
+            };
+            let target = Some(match target {
+                Some(t) if s > 0.0 => t.min(goal),
+                Some(t) => t.max(goal),
+                None => goal,
+            });
+            let (exit_i, ret) =
+                self.follow(Some(rule), side, entry, stop, target, from, limit(i), cost);
+            free = exit_i + 1;
+            if let Some(last) = out.last_mut() {
+                last.1 = (last.1 + leverage * ret).max(-1.0);
+                done = last.1 >= up - 1e-9 || last.1 <= -down + 1e-9;
+            }
+        }
+        // Days with a signal but no trade taken (no ATR yet) stay at 0.
+        out
+    }
+
     /// The placebo for one real trade: in at bar `k`'s close on the side the trend allows, held
     /// as many bars with the same stop rule, no rule exit. None when the trend allows nothing.
     pub fn placebo(&self, k: usize, held: usize, last: usize, cost: f64) -> Option<f64> {
@@ -447,6 +503,61 @@ mod tests {
             }
         }
         assert!(!p.trades(Rule::Macd, |i| i + 50, 0.0).is_empty());
+    }
+
+    #[test]
+    fn the_account_stops_at_its_daily_target_and_costs_scale_with_leverage() {
+        // The gap-down day: long at the open, yesterday's close is about +2.04% away.
+        let c = rising_then_gap();
+        let p = Prepared::of(&c, |t| t / 100_000);
+        let last = c.len() - 1;
+        let one = p.account_days(Rule::GapFade, 1.0, 0.10, 0.05, |_| last, 0.001);
+        let five = p.account_days(Rule::GapFade, 5.0, 0.10, 0.05, |_| last, 0.001);
+        let gap = c[259].close / c[260].open - 1.0;
+        // At 1x: out at yesterday's close, the move less one cost.
+        assert!(
+            (one.last().unwrap().1 - (gap - 0.001)).abs() < 1e-12,
+            "{one:?}"
+        );
+        // At 5x the move and the cost are both five times: 5 x (2.04% - 0.1%) = 9.7%, short of
+        // the target, so out at yesterday's close.
+        assert!(
+            (five.last().unwrap().1 - 5.0 * (gap - 0.001)).abs() < 1e-12,
+            "{five:?}"
+        );
+        // Without costs 5 x 2.04% passes 10%: the account's target comes first, exactly.
+        let free = p.account_days(Rule::GapFade, 5.0, 0.10, 0.05, |_| last, 0.0);
+        assert!((free.last().unwrap().1 - 0.10).abs() < 1e-9, "{free:?}");
+        // A tiny target at 1x: hit, and costs are paid once on the way.
+        let small = p.account_days(Rule::GapFade, 1.0, 0.005, 0.05, |_| last, 0.001);
+        assert!((small.last().unwrap().1 - 0.005).abs() < 1e-9, "{small:?}");
+    }
+
+    #[test]
+    fn the_account_stop_limits_a_losing_day() {
+        // A long that falls: in at 100, the next bar opens at 97 (a gap past a 2% account stop).
+        let mut c: Vec<Candle> = (0..260)
+            .map(|k| {
+                let x = 50.0 + k as f64 * 0.2;
+                bar(k * 300, x, x + 0.2, x - 0.2, x + 0.01)
+            })
+            .collect();
+        let pc = c.last().unwrap().close;
+        let o = pc * 0.98;
+        c.push(bar(100_000, o, o + 0.05, o, o));
+        c.push(bar(100_300, o * 0.97, o * 0.97, o * 0.96, o * 0.965));
+        c.push(bar(100_600, o * 0.965, o * 0.97, o * 0.96, o * 0.965));
+        let p = Prepared::of(&c, |t| t / 100_000);
+        let last = c.len() - 1;
+        let d = p.account_days(Rule::GapFade, 5.0, 0.10, 0.02, |_| last, 0.0);
+        // Five times a 3% gap: -15%, taken in full, worse than the 2% stop; one trade only.
+        assert!(
+            (d.last().unwrap().1 - 5.0 * (0.97 - 1.0)).abs() < 1e-9,
+            "{d:?}"
+        );
+        // Never below the whole account.
+        let wiped = p.account_days(Rule::GapFade, 50.0, 0.10, 0.02, |_| last, 0.0);
+        assert_eq!(wiped.last().unwrap().1, -1.0);
     }
 
     #[test]
