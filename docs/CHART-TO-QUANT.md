@@ -868,7 +868,26 @@ with numbers.
    - R87: Chague, De-Losso & Giovannetti (2019), day traders in Brazil.
    - R88: SEBI (2025), F&O traders in India.
    - With R77 (SEBI 2024, intraday cash).
-6. **Result.** To be filled in from `bin/daily_target`, as found.
+6. **Result** (14 Dec 2026, `bin/daily_target`, `crates/gm-api/src/daily_target.json`): **no rule
+   comes close.** 84 variants; each of the 100 shares is a trader over about 1,230 sessions.
+   - **The days that reach +10% are bought with bigger losing days.** At 5×, Bollinger breakouts
+     on 5-minute bars reached +10% on 8.7% of days (9.7% with the −10% stop), MACD crosses on
+     5.7%. They averaged −1.1% and −1.4% a day after costs, and the median trader's account was
+     gone within the five years.
+   - **At 5× leverage:** 22 of the 28 variants halved the account within a year in 90% or more
+     of the random years.
+   - **Of the 72 non-gap variants:**
+     - none averaged a positive day (best −0.03%);
+     - the best median trader kept 0.67× of the money over five years;
+     - 54 halved the account within a year in at least half the draws.
+   - **The only positive averages are §22's gap fade** (+0.01% to +0.02% a day, at most +24% over
+     five years for the median trader at 5×), which enters at the 09:15 auction price. §22
+     showed that edge disappears a minute later. It reached +10% on 0.5% of days at best.
+   - **What it means:**
+     - The +10% days exist, but only as the lucky tail of strategies that lose on average.
+     - Stopping at +10% doesn't change that; leverage only makes the losses arrive sooner.
+     - This agrees with every large study of day traders (R86, R87, R77, R88).
+     - The app will not aim for a daily target.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be

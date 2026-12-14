@@ -278,6 +278,38 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
     }
 }
 
+/// The owner's +10%-a-day question, answered from `bin/daily_target` (CHART-TO-QUANT §23):
+/// a headline and one line per rule at 5× leverage on 5-minute bars, stopping the day at +10%
+/// or -5%.
+pub fn target_lines(d: &serde_json::Value) -> Option<(String, Vec<String>)> {
+    let rows: Vec<&serde_json::Value> = d["daily_target"]["rows"]
+        .as_array()?
+        .iter()
+        .filter(|r| r["leverage"] == 5 && r["down"] == 5 && r["bars"] == "5m")
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let lines = rows
+        .iter()
+        .map(|r| {
+            let f = |k: &str| r[k].as_f64().unwrap_or(0.0);
+            format!(
+                "{}: +10% on {:.1}% of days; the average day {:+.2}% after costs; ₹1 lakh became ₹{} after a typical year; it fell to half within a year in {:.0}% of years.",
+                r["rule"].as_str().unwrap_or(""),
+                f("hit_10") * 100.0,
+                f("mean_day") * 100.0,
+                crate::fmt::price(f("year_median_from_1l").round()),
+                f("chance_halved_in_a_year") * 100.0
+            )
+        })
+        .collect();
+    Some((
+        "Can day trading make +10% a day? Not on five years of NSE data. Each of NSE's 100 most traded shares, traded all day with each rule at 5× (the most brokers allow), stopping at +10% or −5%:".to_string(),
+        lines,
+    ))
+}
+
 /// The live record for a tab, in one line.
 pub fn record_line(d: &serde_json::Value, tab: &str) -> Option<String> {
     let rows = match tab {
@@ -329,6 +361,14 @@ impl Render for DayTradingView {
                         .to_string(),
                 ),
             )
+            .children(self.data.as_ref().and_then(target_lines).map(|(head, lines)| {
+                ui::card(cx)
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(head))
+                    .children(lines.into_iter().map(|l| div().text_sm().child(l)))
+                    .child(div().text_xs().text_color(muted).child(
+                        "The days that reach +10% come from rules that lose on average: stopping when ahead doesn't change the average, and leverage makes the losses arrive sooner. Large studies agree: under 1% of Taiwan's day traders earned reliably after fees (Barber et al. 2014); 97% of Brazil's who kept at it lost (Chague et al. 2019); 91% of India's F&O traders lost in FY25 (SEBI).",
+                    ))
+            }))
             .child(
                 h_flex()
                     .gap_2()
@@ -462,5 +502,21 @@ mod tests {
         );
         assert!(super::signal_lines(&d, "m1").0.contains("Upstox"));
         assert!(super::test_rows(&d, "m1").is_empty());
+        assert!(super::target_lines(&d).is_none());
+        let t = serde_json::json!({"daily_target": {"rows": [
+            {"rule": "MACD cross", "bars": "5m", "leverage": 5, "down": 5, "hit_10": 0.057, "mean_day": -0.0144,
+             "year_median_from_1l": 2174.0, "chance_halved_in_a_year": 1.0},
+            {"rule": "MACD cross", "bars": "1m", "leverage": 5, "down": 5, "hit_10": 0.01}]}});
+        let (head, lines) = super::target_lines(&t).unwrap();
+        assert!(head.starts_with("Can day trading make +10% a day? Not"));
+        assert_eq!(lines.len(), 1);
+        assert!(
+            lines[0].starts_with(
+                "MACD cross: +10% on 5.7% of days; the average day -1.44% after costs;"
+            ),
+            "{}",
+            lines[0]
+        );
+        assert!(lines[0].ends_with("100% of years."), "{}", lines[0]);
     }
 }

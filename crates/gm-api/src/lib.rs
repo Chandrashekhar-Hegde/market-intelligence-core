@@ -5042,6 +5042,7 @@ mod tests {
         assert_eq!(v["intraday"]["record"][0]["trades"], 3, "{v}");
         assert!(v["intraday"]["study"]["rows"].is_array());
         assert!(v["indicators"]["study"]["rows"].as_array().unwrap().len() > 200);
+        assert_eq!(v["daily_target"]["rows"].as_array().unwrap().len(), 84);
         assert!(v["warning"].as_str().unwrap().contains("71%"));
         let _ = std::fs::remove_dir_all(&dir);
     }

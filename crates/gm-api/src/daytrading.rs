@@ -84,6 +84,7 @@ pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
             "record": crate::structure::record(&state),
             "study": serde_json::from_str::<Value>(include_str!("structure.json")).unwrap_or_default(),
         },
+        "daily_target": serde_json::from_str::<Value>(include_str!("daily_target.json")).unwrap_or_default(),
         "indicators": {
             "study": serde_json::from_str::<Value>(include_str!("indicators.json")).unwrap_or_default(),
         },
