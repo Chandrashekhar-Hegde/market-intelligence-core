@@ -354,6 +354,24 @@ fn horizon_label(days: usize) -> String {
 }
 
 /// "Buy monthly (SIP)" → "buy monthly (SIP)": only the first letter changes.
+impl Plain {
+    /// One answer for a holder per page (0.32): when the lean is Avoid, its tested advice (sell
+    /// or trim: falling NSE shares trailed the average share) replaces the swing-based "keep it",
+    /// in the answer and in the headline.
+    pub fn holder_follows_avoid(&mut self, why: String) {
+        if let Some(a) = self
+            .answers
+            .iter_mut()
+            .find(|a| a.question == "If you own it")
+        {
+            let old = format!("If you own it: {}", lower_first(&a.verdict));
+            a.verdict = "Sell or trim".into();
+            a.why = why;
+            self.headline = self.headline.replace(&old, "If you own it: sell or trim");
+        }
+    }
+}
+
 fn lower_first(s: &str) -> String {
     let mut c = s.chars();
     c.next()
@@ -959,6 +977,32 @@ pub fn scoreboard(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_avoid_lean_sets_the_holders_answer_and_headline() {
+        let mut p = super::Plain {
+            action: super::Action::IndexInstead,
+            headline: "Buy the index fund instead. If you own it: keep it all.".into(),
+            answers: vec![super::Answer {
+                question: "If you own it".into(),
+                verdict: "Keep it all".into(),
+                why: "calm".into(),
+            }],
+            ranges: Vec::new(),
+            direction: None,
+            how: None,
+            track_record: None,
+            drag: None,
+        };
+        p.holder_follows_avoid("trailed".into());
+        assert_eq!(
+            p.headline,
+            "Buy the index fund instead. If you own it: sell or trim."
+        );
+        assert_eq!(
+            (p.answers[0].verdict.as_str(), p.answers[0].why.as_str()),
+            ("Sell or trim", "trailed")
+        );
+    }
 
     #[test]
     fn three_horizons_answer_in_rupees_and_the_3_year_one_comes_from_the_study() {

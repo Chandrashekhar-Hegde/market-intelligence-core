@@ -207,9 +207,11 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
                 .as_object()
                 .into_iter()
                 .flatten()
-                .flat_map(|(_, rows)| rows.as_array().cloned().unwrap_or_default())
-                .filter(|r| want(r["rule"].as_str().unwrap_or("")))
-                .map(|r| crate::experimental::intraday_signal(&r))
+                .flat_map(|(m, rows)| {
+                    rows.as_array().cloned().unwrap_or_default().into_iter().map(move |r| (m.clone(), r))
+                })
+                .filter(|(_, r)| want(r["rule"].as_str().unwrap_or("")))
+                .map(|(m, r)| crate::experimental::intraday_signal(&r, &m))
                 .collect();
             if tab == "m5" {
                 live.extend(structure_live(d, "1h→5m"));
@@ -295,11 +297,11 @@ pub fn target_lines(d: &serde_json::Value) -> Option<(String, Vec<String>)> {
         .map(|r| {
             let f = |k: &str| r[k].as_f64().unwrap_or(0.0);
             format!(
-                "{}: +10% on {:.1}% of days; the average day {:+.2}% after costs; ₹1 lakh became ₹{} after a typical year; it fell to half within a year in {:.0}% of years.",
+                "{}: +10% on {:.1}% of days; the average day {:+.2}% after costs; ₹1 lakh became {} after a typical year; it fell to half within a year in {:.0}% of years.",
                 r["rule"].as_str().unwrap_or(""),
                 f("hit_10") * 100.0,
                 f("mean_day") * 100.0,
-                crate::fmt::price(f("year_median_from_1l").round()),
+                crate::fmt::money(f("year_median_from_1l"), "INR"),
                 f("chance_halved_in_a_year") * 100.0
             )
         })

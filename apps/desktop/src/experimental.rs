@@ -168,25 +168,36 @@ pub fn structure_study_lines(study: &serde_json::Value) -> Vec<String> {
     }]
 }
 
-/// One live intraday signal in words: "Buy now: Reliance (RELIANCE.NS), opening range 15
-/// minutes: in at 1,412.30 at minute 20, stop 1,398.00; so far +0.31% after costs."
-pub fn intraday_signal(r: &serde_json::Value) -> String {
+/// One live intraday signal in words, with clock times in the market's own hours (NSE opens
+/// 09:15 IST, the US 09:30 New York). Never "Buy now": no intraday rule passed its test (0.32).
+/// "Signal (not proven): buy Reliance (RELIANCE.NS), opening range, 15 minutes: in at 1412.30 at
+/// 09:35, stop 1398.00, out by 15:15; so far +0.31% after costs."
+pub fn intraday_signal(r: &serde_json::Value, market: &str) -> String {
     let sym = r["symbol"].as_str().unwrap_or("");
     let long = r["side"] == "long";
-    let state = match (r["done"] == true, r["stopped"] == true, long) {
-        (_, true, _) => "Stopped out",
-        (true, _, _) => "Closed",
-        (false, _, true) => "Buy now",
-        (false, _, false) => "Sell short now",
+    let (open, zone) = if market == "US" {
+        (9 * 60 + 30, " New York time")
+    } else {
+        (9 * 60 + 15, " IST")
+    };
+    let at = |m: u64| {
+        let t = open + m;
+        format!("{:02}:{:02}", t / 60, t % 60)
+    };
+    let side = if long { "buy" } else { "sell short" };
+    let state = match (r["done"] == true, r["stopped"] == true) {
+        (_, true) => format!("Stopped out ({side})"),
+        (true, _) => format!("Closed ({side})"),
+        _ => format!("Signal (not proven): {side}"),
     };
     format!(
-        "{state}: {} ({sym}), {}: in at {:.2} {} minutes after the open, stop {:.2}, out by minute {}; {} {:+.2}% after costs.",
+        "{state} {} ({sym}), {}: in at {:.2} at {}{zone}, stop {:.2}, out by {}; {} {:+.2}% after costs.",
         r["name"].as_str().unwrap_or(sym),
         r["rule"].as_str().unwrap_or("").to_lowercase(),
         r["entry"].as_f64().unwrap_or(0.0),
-        r["minute"].as_u64().unwrap_or(0),
+        at(r["minute"].as_u64().unwrap_or(0)),
         r["stop"].as_f64().unwrap_or(0.0),
-        r["exit_minute"].as_u64().unwrap_or(0),
+        at(r["exit_minute"].as_u64().unwrap_or(0)),
         if r["done"] == true {
             "result"
         } else {
@@ -410,7 +421,7 @@ impl Render for ExperimentalView {
                         for (market, words) in [("NSE", "NSE (the 30 most traded shares)"), ("US", "US (the 30 most traded S&P 500 shares)"), ("FX", "Currencies (09:00–17:00 IST)")] {
                             let signals = v["markets"][market].as_array().cloned().unwrap_or_default();
                             rows.push(div().mt_2().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("{words}: {}", if signals.is_empty() { "no signal now (closed, or nothing has broken out)".to_string() } else { format!("{} signals today", signals.len()) })));
-                            rows.extend(signals.iter().take(12).map(|r| div().text_sm().child(intraday_signal(r))));
+                            rows.extend(signals.iter().take(12).map(|r| div().text_sm().child(intraday_signal(r, market))));
                         }
                         // The verdict line always; the 18 rows only on "How these were tested".
                         let show = self.show_tests;
@@ -534,9 +545,10 @@ mod tests {
         let r = serde_json::json!({"symbol": "RELIANCE.NS", "name": "Reliance", "rule": "Opening range, 15 minutes",
             "side": "long", "entry": 1412.3, "minute": 20, "stop": 1398.0, "exit_minute": 360, "so_far": 0.0031, "done": false, "stopped": false});
         assert_eq!(
-            super::intraday_signal(&r),
-            "Buy now: Reliance (RELIANCE.NS), opening range, 15 minutes: in at 1412.30 20 minutes after the open, stop 1398.00, out by minute 360; so far +0.31% after costs."
+            super::intraday_signal(&r, "NSE"),
+            "Signal (not proven): buy Reliance (RELIANCE.NS), opening range, 15 minutes: in at 1412.30 at 09:35 IST, stop 1398.00, out by 15:15; so far +0.31% after costs."
         );
+        assert!(super::intraday_signal(&r, "US").contains("at 09:50 New York time"));
         let study = serde_json::json!({"rows": [{"market": "NSE", "rule": "Opening range, 15 minutes", "side": "short",
             "trades": 900, "mean": -0.0008, "win": 0.41, "t": -1.2, "passes": false}]});
         let l = super::intraday_study_lines(&study);

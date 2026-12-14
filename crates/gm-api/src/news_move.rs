@@ -111,7 +111,7 @@ pub async fn nse_overlay(state: &AppState) -> Arc<HashMap<String, NewsLean>> {
             *tie_cache.lock().expect("ties") = Some((last, t.clone()));
             t
         });
-        let mut out = HashMap::new();
+        let out = HashMap::new();
         let mut flips = Vec::new();
         for s in screened {
             let sym = format!("{}.NS", s.symbol);
@@ -141,19 +141,17 @@ pub async fn nse_overlay(state: &AppState) -> Arc<HashMap<String, NewsLean>> {
             if nm.stance == 0 {
                 continue;
             }
+            // News is context only (owner, 14 Dec 2026): the lean stays as it is, but where the
+            // old rule would have held a Buy now back, the hold-back is still recorded and
+            // scored (Calibration → news flips), so its record keeps growing.
             let raw: Vec<f64> = closes.iter().map(|c| c.1).collect();
-            if let Some(l) = gm_domain::analysis::lean::lean(&raw, Some(nm.stance), None)
-                && l.news_driven
-            {
-                flips.push((sym.clone(), l.action, nm.stance, nm.driver.clone()));
-                out.insert(
-                    s.symbol.clone(),
-                    NewsLean {
-                        action: l.action,
-                        news_driven: true,
-                        driver: nm.driver,
-                    },
-                );
+            if gm_domain::analysis::lean::news_would_hold_back(&raw, nm.stance) {
+                flips.push((
+                    sym.clone(),
+                    gm_domain::analysis::lean::Action::Wait,
+                    nm.stance,
+                    nm.driver.clone(),
+                ));
             }
         }
         (out, flips)
@@ -281,7 +279,7 @@ pub fn remember(state: &AppState, symbol: &str, lean: &serde_json::Value, stance
 }
 
 /// Indian listings and indices answer to NIFTY 50; everything else to the S&P 500.
-fn indian(symbol: &str) -> bool {
+pub(crate) fn indian(symbol: &str) -> bool {
     symbol.ends_with(".NS")
         || symbol.ends_with(".BO")
         || symbol.starts_with("^NSE")

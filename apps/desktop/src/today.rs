@@ -362,20 +362,17 @@ impl TodayView {
                     )
                     .child(body)
             };
-        let bullets = |k: usize| {
-            b.sections
-                .get(k)
-                .map(|s| s.bullets.clone())
-                .unwrap_or_default()
-        };
-        let title =
-            |k: usize, d: &str| b.sections.get(k).map_or(d.to_string(), |s| s.title.clone());
+        // Sections by their title, not their place: the server added "Sell now" at the front in
+        // 0.26 and every heading below it moved down one (found live, 14 Dec 2026).
+        let section = |name: &str| b.sections.iter().find(|s| s.title.starts_with(name));
+        let bullets = |name: &str| section(name).map(|s| s.bullets.clone()).unwrap_or_default();
+        let title = |name: &str| section(name).map_or(name.to_string(), |s| s.title.clone());
         let events = v_flex()
             .mt_1()
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(title(3, "What's moving now")),
+                    .child(title("What's moving now")),
             )
             .children(b.events.iter().take(lines).enumerate().map(|(k, e)| {
                 v_flex()
@@ -400,7 +397,7 @@ impl TodayView {
                     )))
             }))
             .children(
-                bullets(3)
+                bullets("What's moving now")
                     .into_iter()
                     .filter(|l| l.starts_with("Across NSE") || b.events.is_empty())
                     .map(|l| div().text_sm().text_color(muted).child(l)),
@@ -435,39 +432,57 @@ impl TodayView {
                     .map(|n| div().text_xs().text_color(muted).child(n)),
             )
             .child(list(
+                "brief-sell-now",
+                &title("Sell now"),
+                &b.facts.sell_now,
+                &bullets("Sell now"),
+            ))
+            .child(list(
                 "brief-sell",
-                &title(0, "Sell or trim (if you own it)"),
+                &title("Sell or trim"),
                 &b.facts.sell,
-                &bullets(0),
+                &bullets("Sell or trim"),
             ))
             .child(list(
                 "brief-buy",
-                &title(1, "Buy now"),
+                &title("Buy now"),
                 &b.facts.buy,
-                &bullets(1),
+                &bullets("Buy now"),
             ))
             .child(list(
                 "brief-watch",
-                &title(2, "Watch"),
+                &title("Watch"),
                 &b.facts.watch,
-                &bullets(2),
+                &bullets("Watch"),
             ))
             .child(events);
         if open {
-            card = card.children(b.sections.iter().skip(4).map(|s| {
-                v_flex()
-                    .mt_1()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(s.title.clone()),
-                    )
-                    .children(
-                        s.bullets
-                            .iter()
-                            .map(|b| div().text_sm().child(format!("• {b}"))),
-                    )
-            }));
+            const SHOWN: [&str; 5] = [
+                "Sell now",
+                "Sell or trim",
+                "Buy now",
+                "Watch",
+                "What's moving now",
+            ];
+            card = card.children(
+                b.sections
+                    .iter()
+                    .filter(|s| !SHOWN.iter().any(|n| s.title.starts_with(n)))
+                    .map(|s| {
+                        v_flex()
+                            .mt_1()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(s.title.clone()),
+                            )
+                            .children(
+                                s.bullets
+                                    .iter()
+                                    .map(|b| div().text_sm().child(format!("• {b}"))),
+                            )
+                    }),
+            );
         }
         card.child(
             div()
@@ -532,7 +547,7 @@ impl Render for TodayView {
             "Buy now, hold about a month: going up, calm, no bad news",
             "Wait: the signs disagree or it is swinging hard",
             "Don't buy now: going down",
-            "Too little history for a lean",
+            "No lean: outside India (the lean is tested on NSE; on the S&P 500 it had no edge) or too little history",
         ];
         let mut list = v_flex()
             .child(header)

@@ -1776,7 +1776,10 @@ impl Render for InstrumentView {
                             .filter(|(s, _, _)| *s == i.symbol)
                             .map(|(_, w, study)| warning_banner(w, study, cx)),
                     )
-                    .children(crate::decision::decision_card(i, cx));
+                    .children(
+                        crate::decision::decision_card(i, cx)
+                            .or_else(|| crate::decision::no_lean_note(i, cx)),
+                    );
                 // GM_DESKTOP_SECTION=company starts at "What the company says".
                 if section.as_deref() == Ok("company") {
                     body = v_flex();

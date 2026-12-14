@@ -31,8 +31,14 @@ out of sample on that instrument (Phase 0.6).
      Avoid, from trend, momentum, swings and a recent big fall, `analysis/lean.rs`, tested on NSE:
      Buy now +0.84% a month over the average share, t 2.9), the tested Sell now rules, and Buy
      today as a basket. A lean is drawn outlined and says "Not a proven edge".
-   - News and company facts can only **hold a lean back** (Wait/Avoid), never make it Buy now
-     (0.26: news had no edge after its day). The 5-Star check is not part of the lean (0.26).
+   - News is **context only** (owner, 14 Dec 2026): it never changes a lean. Recorded news
+     hold-backs did no better after their day (−0.03%, 42% beat costs), and on 14 Dec 107 leans
+     were held back, some by headlines about other businesses. Would-be hold-backs are still
+     recorded and scored. Company facts can still hold a lean back. The 5-Star check is not part
+     of the lean (0.26).
+   - The lean is given on **Indian listings only**: on the S&P 500 every lean group was flat
+     (0.32). Its headline quotes the pooled NSE test, not the share's own "days like today",
+     which did not predict.
    - Anything untested (day trades, news-moved leans, business reasons, multibagger candidates)
      belongs in an Experimental area with a forward scoreboard until it earns its place.
    - Records name the market they were tested on; elsewhere the app says "not tested on this
