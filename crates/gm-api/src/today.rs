@@ -544,6 +544,7 @@ pub async fn today(
     Ok(Json(serde_json::json!({
         "as_of": chrono::Utc::now(),
         "items": items,
+        "lean_record": crate::lean_record::score(&state),
         "notice": "Research signals from past data, for a private beta. Not SEBI-registered investment advice: the app advises, you decide.",
     })))
 }

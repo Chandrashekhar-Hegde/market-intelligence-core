@@ -63,6 +63,7 @@ mod explain;
 mod funds;
 mod intraday;
 mod lean;
+mod lean_record;
 mod news_move;
 pub mod penny;
 pub mod plan;
@@ -3325,6 +3326,21 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
             structure.markets.values().map(Vec::len).sum::<usize>()
         ),
     );
+    {
+        let r = lean_record::score(&state);
+        let since = r["since"].as_str().map(String::from);
+        row(
+            "The lean's live record (daily)",
+            since.as_ref().map(|_| chrono::Utc::now()),
+            match since {
+                None => "Recording starts with the next NSE daily file.".to_string(),
+                Some(d) => format!(
+                    "Recording every liquid NSE share's lean daily since {d}: {} days scored a month on, {} waiting.",
+                    r["days_scored"], r["days_waiting"]
+                ),
+            },
+        );
+    }
     let intraday = state.intraday.read().expect("intraday lock").clone();
     row(
         "Intraday signals (every 5 minutes)",
@@ -6348,8 +6364,13 @@ mod tests {
             .iter()
             .map(|r| r["name"].as_str().unwrap())
             .collect();
-        // Six sources, then the background jobs (0.29): penny and multibaggers, intraday, two US boards.
-        assert_eq!(names.len(), 11, "{names:?}");
+        // Six sources, then the background jobs (0.29): penny and multibaggers, structure, the
+        // lean's live record (0.32), intraday, two US boards.
+        assert_eq!(names.len(), 12, "{names:?}");
+        assert!(
+            names.contains(&"The lean's live record (daily)"),
+            "{names:?}"
+        );
         assert!(names[0].starts_with("Live prices"));
         assert!(body["sources"][0]["last_ok"].is_string(), "{body}");
         assert!(names.iter().any(|n| n.contains("Gemini")));

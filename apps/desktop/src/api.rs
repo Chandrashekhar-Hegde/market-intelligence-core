@@ -475,8 +475,14 @@ pub struct TodayItem {
 }
 
 pub async fn today() -> Result<Vec<TodayItem>, String> {
+    today_full().await.map(|t| t.0)
+}
+
+/// The list and the lean's live record (0.32).
+pub async fn today_full() -> Result<(Vec<TodayItem>, Value), String> {
     let v = get("/api/v1/today").await?;
-    serde_json::from_value(v["items"].clone()).map_err(|e| format!("today: {e}"))
+    let items = serde_json::from_value(v["items"].clone()).map_err(|e| format!("today: {e}"))?;
+    Ok((items, v["lean_record"].clone()))
 }
 
 #[derive(Clone, Deserialize)]
