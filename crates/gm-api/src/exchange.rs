@@ -463,6 +463,8 @@ fn refresh(state: &AppState) {
     // under the read lock and readers keep the previous screen until it is done.
     let screened = state.exchange.read().expect("exchange lock").0.screen();
     let mut guard = state.exchange.write().expect("exchange lock");
+    // The lean's live record (0.32): the newest day's leans, once a day.
+    crate::lean_record::record(state, &guard.0, &screened);
     guard.1 = screened;
     save(state, &guard.0);
 }

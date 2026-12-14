@@ -2296,3 +2296,11 @@ dropped.
   - against a placebo of one random entry per trade, on the same side and held as long, with
     the t of the per-period difference ≥ 2;
   - a deflated Sharpe ratio (Bailey & López de Prado 2014) across all 270 variants ≥ 0.95.
+
+## The lean's live record (0.32, `lean_record.rs`)
+- **Recording:** once per NSE day, every share trading ₹1 crore on a typical day (no ETFs) with its
+  lean.
+- **Scoring:** after 21 sessions, each group's average return minus the average recorded share's,
+  from NSE's daily files. This is the same benchmark as `bin/lean_study`.
+- **Reading it:** consecutive days overlap by 20 sessions, so the line is a running average, not an
+  independent test; the 2016–26 study is the test.

@@ -27,6 +27,8 @@ pub struct TodayView {
     /// "Buy today" from the whole NSE (0.26).
     suggest: Option<serde_json::Value>,
     _suggest: Option<Task<()>>,
+    /// The lean's live record (0.32).
+    record: Option<serde_json::Value>,
 }
 
 /// The rows' prices are refreshed from the live stream this often (as on Explore).
@@ -59,6 +61,7 @@ impl TodayView {
             _reload: None,
             _brief_reload: None,
             suggest: None,
+            record: None,
             _suggest: Some(Self::fetch_suggest(cx)),
             _poll: cx.spawn(async move |this, cx| {
                 let mut polls = 0usize;
@@ -156,11 +159,12 @@ impl TodayView {
     /// Fetches the list; the rows on screen stay until it arrives (an error keeps them).
     fn fetch_list(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            let items = api::today().await;
+            let items = api::today_full().await;
             this.update(cx, |v, cx| {
                 match items {
-                    Ok(items) => {
+                    Ok((items, record)) => {
                         v.items = Some(Ok(items));
+                        v.record = Some(record);
                         v.stale = None;
                     }
                     Err(e) if v.items.is_some() => {
@@ -504,6 +508,37 @@ impl TodayView {
     }
 }
 
+/// The lean's live record in one line (0.32): recording, or each group's month against the
+/// average NSE share beside the 2016–26 test.
+pub fn record_line(v: &serde_json::Value) -> Option<String> {
+    let since = v["since"].as_str()?;
+    let days = v["days_scored"].as_u64().unwrap_or(0);
+    if days == 0 {
+        return Some(format!(
+            "The lean's live record: every liquid NSE share's lean recorded daily since {since}; each day is scored a month (21 sessions) later."
+        ));
+    }
+    let g = |k: &str| v["groups"][k]["against_average"].as_f64();
+    let part = |k: &str, name: &str, test: f64| {
+        g(k).map(|x| format!("{name} {:+.2}% (test {:+.2}%)", x * 100.0, test * 100.0))
+    };
+    let parts: Vec<String> = [
+        part(
+            "buy_now",
+            "Buy now",
+            v["test"]["buy_now"].as_f64().unwrap_or(0.0),
+        ),
+        part("avoid", "Avoid", v["test"]["avoid"].as_f64().unwrap_or(0.0)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    Some(format!(
+        "The lean's live record since {since}, {days} days scored a month on, against the average NSE share: {}.",
+        parts.join(", ")
+    ))
+}
+
 impl Render for TodayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
@@ -511,7 +546,13 @@ impl Render for TodayView {
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Today"))
             .child(div().text_sm().text_color(muted).child(
                 "What to sell if you own it, and what to buy today. Click any share for the whole trade.",
-            ));
+            ))
+            .children(
+                self.record
+                    .as_ref()
+                    .and_then(record_line)
+                    .map(|l| div().text_sm().text_color(muted).child(l)),
+            );
         let items = match &self.items {
             None => {
                 return v_flex()
@@ -613,19 +654,8 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
         }
         _ => line,
     };
-    // What buying on days like today did, held a month.
-    let record = item
-        .lean
-        .as_ref()
-        .and_then(|l| l.todo.as_ref()?.record.as_ref())
-        .map(|r| {
-            format!(
-                "Days like today, held a month: {:.0}% made money · average {} · worst 5% {}",
-                r.hold.profit_share * 100.0,
-                fmt::pct(r.hold.expected),
-                fmt::pct(r.hold.worst)
-            )
-        });
+    // 0.32: the card is the decision and its one reason. The share's own "days like today"
+    // (it didn't predict on NSE) and today's close odds are on Instrument, a click away.
     crate::ui::card(cx)
         .id(SharedString::from(format!("card-{k}-{symbol}")))
         .w(crate::tokens::CARD_W)
@@ -698,12 +728,7 @@ fn holding_card(item: &api::TodayItem, k: usize, cx: &mut Context<TodayView>) ->
                     .child(words),
             )
         }))
-        .children(
-            crate::ui::today_odds(item, crate::ui::ist_minutes())
-                .map(|o| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(o)),
-        )
         .child(div().text_sm().text_color(muted).child(line))
-        .children(record.map(|r| div().text_sm().font_weight(FontWeight::SEMIBOLD).child(r)))
 }
 
 /// One "Buy today" pick in three lines: who and how it has risen; its four sides; what to do.
@@ -810,5 +835,26 @@ mod tests {
             "the call is not touched"
         );
         assert_eq!(items[1].last_price, Some(3100.0), "no tick, no change");
+    }
+}
+
+#[cfg(test)]
+mod record_tests {
+    #[test]
+    fn the_live_record_reads_as_one_line() {
+        assert!(super::record_line(&serde_json::json!({"since": null})).is_none());
+        let waiting = serde_json::json!({"since": "2026-12-15", "days_scored": 0});
+        assert!(
+            super::record_line(&waiting)
+                .unwrap()
+                .contains("recorded daily since 2026-12-15")
+        );
+        let v = serde_json::json!({"since": "2026-12-15", "days_scored": 12,
+            "groups": {"buy_now": {"against_average": 0.006}, "avoid": {"against_average": -0.011}},
+            "test": {"buy_now": 0.0084, "avoid": -0.01}});
+        assert_eq!(
+            super::record_line(&v).unwrap(),
+            "The lean's live record since 2026-12-15, 12 days scored a month on, against the average NSE share: Buy now +0.60% (test +0.84%), Avoid -1.10% (test -1.00%)."
+        );
     }
 }
