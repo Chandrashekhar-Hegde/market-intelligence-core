@@ -1523,6 +1523,14 @@ async fn analyze_fresh(
         advice.as_ref(),
     );
     news_move::remember(&state, &meta.symbol, &lean, news_move.stance);
+    // One answer for a holder per page (0.32): an Avoid lean's "sell or trim" wins over the
+    // swing-based "keep it all" (found live on Reliance, 14 Dec 2026).
+    if lean["action"] == "avoid" && lean["proven"] != true {
+        plain.holder_follows_avoid(format!(
+            "The lean is Avoid. {} Holding the average NSE share instead has done better.",
+            gm_domain::analysis::lean::pooled(gm_domain::analysis::lean::Action::Avoid)
+        ));
+    }
     Ok(Json(serde_json::json!({
         "lean": lean,
         "news_move": news_move,
@@ -6742,6 +6750,29 @@ mod tests {
         let (_, r1) = get_json(app.clone(), &random).await;
         let (_, r2) = get_json(app, &random).await;
         assert_ne!(r1["report"]["projections"], r2["report"]["projections"]);
+    }
+
+    /// 0.32: the lean is tested on NSE only (on the S&P 500 every lean group was flat), so a
+    /// symbol outside India gets no lean, and an NSE lean quotes the pooled NSE record.
+    #[tokio::test]
+    async fn leans_are_given_on_indian_listings_only_with_the_pooled_record() {
+        let app = market_app(false, None).await;
+        let (status, nse) = get_json(
+            app.clone(),
+            "/api/v1/analyze?symbol=RELIANCE.NS&benchmark=none&seed=1&paths=500",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{nse}");
+        let h = nse["lean"]["headline"].as_str().unwrap();
+        assert!(h.contains("On NSE since 2016"), "{h}");
+        assert!(!h.contains("past days with the same"), "{h}");
+        let (status, other) = get_json(
+            app,
+            "/api/v1/analyze?symbol=ETH-USD&benchmark=none&seed=1&paths=500",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{other}");
+        assert!(other["lean"].is_null(), "{}", other["lean"]);
     }
 
     /// Yahoo answers some requests under an alias (USDINR=X as INR=X). The fan's random stream

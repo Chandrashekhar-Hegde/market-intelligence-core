@@ -133,7 +133,9 @@ async fn scan(state: &AppState) {
                     })
                 })
                 .collect();
-            if let Some((r, _)) = read("daily→1h", daily, &hourly, cost(market), now) {
+            if let Some((r, _)) = read("daily→1h", daily, &hourly, cost(market), now)
+                && !lost(market, "daily→1h")
+            {
                 reads.push(r);
             }
         }
@@ -145,7 +147,10 @@ async fn scan(state: &AppState) {
                     json!({"market": market, "symbol": sym, "score": s}),
                 ));
             }
-            reads.push(r);
+            // Scored either way; not shown where every tested variant lost reliably (0.32).
+            if !lost(market, "1h→5m") {
+                reads.push(r);
+            }
         }
         markets
             .entry(market)
@@ -199,6 +204,22 @@ pub(crate) fn spawn(state: AppState) {
 }
 
 /// The live record by market: setups scored, average after costs, share that made money.
+/// Whether every tested variant of this market and pair lost money reliably (t ≤ −2 over
+/// months, `structure.json`): e.g. NSE and currencies on 1h→5m.
+fn lost(market: &str, pair: &str) -> bool {
+    static STUDY: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let study = STUDY
+        .get_or_init(|| serde_json::from_str(include_str!("structure.json")).unwrap_or_default());
+    let ts: Vec<f64> = study["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["market"] == market && r["pair"] == pair)
+        .filter_map(|r| r["t"].as_f64())
+        .collect();
+    !ts.is_empty() && ts.iter().all(|t| *t <= -2.0)
+}
+
 pub(crate) fn record(state: &AppState) -> Vec<Value> {
     let Some(dir) = &state.data_dir else {
         return Vec::new();
@@ -231,4 +252,15 @@ pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
         "record": record(&state),
         "study": serde_json::from_str::<Value>(include_str!("structure.json")).unwrap_or_default(),
     }))
+}
+
+#[cfg(test)]
+mod lost_tests {
+    #[test]
+    fn pairs_whose_every_variant_lost_are_not_shown_live() {
+        assert!(super::lost("FX", "1h→5m"));
+        assert!(super::lost("NSE", "1h→5m"));
+        assert!(!super::lost("US", "4h→15m"));
+        assert!(!super::lost("Metals", "daily→1h"));
+    }
 }

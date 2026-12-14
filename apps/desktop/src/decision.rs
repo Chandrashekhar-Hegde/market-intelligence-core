@@ -39,6 +39,20 @@ pub fn why(l: &Lean) -> String {
         + "."
 }
 
+/// Outside India's listings there is no lean (0.32): it is tested on NSE, and on the S&P 500
+/// every lean group was flat. Says so where the decision card would be.
+pub fn no_lean_note(i: &Instrument, cx: &App) -> Option<Div> {
+    let indian = [".NS", ".BO"].iter().any(|x| i.symbol.ends_with(x))
+        || ["^NSE", "^CNX", "^BSESN"]
+            .iter()
+            .any(|x| i.symbol.starts_with(x));
+    (i.analysis["lean"].is_null() && !indian).then(|| {
+        ui::card(cx).mt_4().child(div().text_sm().child(
+            "No Buy now, Wait or Avoid here: the lean is tested on NSE, where Buy now beat the average share by 0.84% a month. On the S&P 500 since 2016 it had no edge, and other markets are untested. The numbers below are facts, not a call.",
+        ))
+    })
+}
+
 /// The decision card: none when the history is too short for a lean.
 pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
     let (l, todo) = lean_of(i)?;
@@ -98,7 +112,16 @@ pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
         );
     if l.proven {
         card = card.child(div().text_sm().child(l.headline.clone()));
-    } else if let Some(r) = &l.record {
+    } else {
+        // The evidence the lean rests on: the pooled NSE test (0.32), after its reason.
+        card = card.children(l.headline.split_once(". ").map(|(_, rest)| {
+            div()
+                .mt_1()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(rest.to_string())
+        }));
+    }
+    if let Some(r) = l.record.as_ref().filter(|_| !l.proven) {
         card = card.child(
             v_flex()
                 .mt_2()
@@ -124,7 +147,7 @@ pub fn decision_card(i: &Instrument, cx: &App) -> Option<Div> {
                         ),
                 )
                 .child(div().text_sm().text_color(muted).child(format!(
-                    "On {} past days with the same {}, {} rose more than costs within a month (between {} and {}, counting separate months). On any day: {} (the tick). Not a proven edge.",
+                    "On {} past days with the same {}, {} rose more than costs within a month (between {} and {}, counting separate months). On any day: {} (the tick). Context only: across NSE since 2016, a share's own record like this didn't predict (where it disagreed with the lean, Buy now did better).",
                     fmt::count(r.days),
                     r.matched,
                     chance(r.rose),

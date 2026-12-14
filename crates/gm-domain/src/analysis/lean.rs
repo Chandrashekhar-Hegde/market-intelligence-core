@@ -443,32 +443,59 @@ fn record(pats: &[Option<Pattern>], rose: &[bool], today: &Pattern) -> Option<Re
     })
 }
 
-fn pct(x: f64) -> String {
-    format!("{:.0}%", x * 100.0)
+/// Buy now's month against the average NSE share, 2016–26 (`bin/lean_study`), and its t.
+pub const BUY_NOW_EDGE: (f64, f64) = (0.0084, 2.9);
+/// Avoid's month against the average NSE share, 2016–26 (`bin/lean_study`), and its t.
+pub const AVOID_EDGE: (f64, f64) = (-0.0100, -5.6);
+
+/// The pooled NSE record behind an action, in words.
+pub fn pooled(action: Action) -> String {
+    match action {
+        Action::BuyNow => format!(
+            "On NSE since 2016, shares rising and calm like this beat the average share by {:.2}% a month (t {:.1}).",
+            BUY_NOW_EDGE.0 * 100.0,
+            BUY_NOW_EDGE.1
+        ),
+        Action::Avoid => format!(
+            "On NSE since 2016, falling shares like this trailed the average share by {:.2}% a month (t {:.1}).",
+            -AVOID_EDGE.0 * 100.0,
+            AVOID_EDGE.1
+        ),
+        Action::Wait => {
+            "On NSE since 2016, shares like this did about as well as the average share.".into()
+        }
+    }
 }
 
-/// The lean from the four historical votes and the news, with its reason. News works both ways
-/// (owner decision, 5 Dec 2026): strong good news buys a share that isn't falling, strong bad
-/// news holds back a rising one and sinks a falling one. The bool says the news decided it.
-/// The lean's action from a day's votes alone, no news (studies read it).
+/// The lean's action from a day's votes (studies read it).
+/// Whether the old news rule (0.21–0.31) would have held a Buy now back to Wait: kept so the
+/// news hold-backs stay recorded and scored after news became context only.
+pub fn news_would_hold_back(closes: &[f64], stance: i8) -> bool {
+    stance < 0
+        && patterns(closes)
+            .last()
+            .copied()
+            .flatten()
+            .is_some_and(|p| action_of(&p) == Action::BuyNow)
+}
+
 pub fn action_of(p: &Pattern) -> Action {
     decide(p, None).0
 }
 
-fn decide(p: &Pattern, news: Option<i8>) -> (Action, &'static str, bool) {
+/// News is context only (owner, 14 Dec 2026): it never changes the action. Recorded news
+/// hold-backs did no better after their day (−0.03% a session, 42% beat costs), and on 14 Dec
+/// 107 leans were held back, some by headlines about other businesses.
+fn decide(p: &Pattern, _news: Option<i8>) -> (Action, &'static str, bool) {
     let [trend, momentum, swings, fall] = *p;
     let up = trend == State::For && momentum == State::For;
     let down = trend == State::Against && momentum == State::Against;
     let falling = down || (trend == State::Against && fall == State::Against);
     let calm = swings == State::For && fall != State::Against;
-    let news = news.unwrap_or(0).signum();
-    if up && calm && news >= 0 {
+    if up && calm {
         (Action::BuyNow, "it is rising and calm", false)
     } else if falling {
         (Action::Avoid, "it is falling", false)
-    } else if news < 0 {
-        // Changed only when it would have been Buy now without the news.
-        (Action::Wait, "today's news is bad", up && calm)
     } else if up {
         (
             Action::Wait,
@@ -583,19 +610,9 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
         Action::Wait => "Wait",
         Action::Avoid => "Don't buy now",
     };
-    let headline = match &rec {
-        _ if news_driven => {
-            format!("{lead}: {why}. Driven by today's news: no track record yet.")
-        }
-        Some(r) => format!(
-            "{lead}: {why}. On {} past days with the same {}, {} rose more than costs within a month (any day: {}). Not a proven edge.",
-            r.days,
-            r.matched,
-            pct(r.rose),
-            pct(r.any_day)
-        ),
-        None => format!("{lead}: {why}. Not a proven edge."),
-    };
+    // The evidence the lean rests on: the pooled NSE test (`bin/lean_study`), not this share's
+    // own days like today, which did not predict (0.32: where it disagreed, Buy now did better).
+    let headline = format!("{lead}: {why}. {} Not a proven edge.", pooled(action));
     Some(Lean {
         action,
         headline,
@@ -649,20 +666,24 @@ mod tests {
     }
 
     #[test]
-    /// News can hold a share back but never make it Buy now (0.26): on NSE, published news
-    /// predicted nothing after its day (METHODOLOGY), and news-driven Buy nows have no record.
-    fn good_news_never_makes_buy_now_and_bad_news_holds_back() {
+    /// News is context only (owner, 14 Dec 2026): good or bad, it never changes the action and
+    /// nothing is news-driven; the old hold-back is still detectable for the record.
+    fn news_never_changes_the_lean() {
         use State::*;
-        let mixed = [For, Against, For, Neutral];
-        assert_eq!(decide(&mixed, None).0, Action::Wait);
-        assert_eq!(decide(&mixed, Some(1)), decide(&mixed, None));
-        let stormy_rise = [For, For, Against, Neutral];
-        assert_eq!(decide(&stormy_rise, Some(1)).0, Action::Wait);
-        assert_eq!(decide(&[For, For, For, Neutral], Some(-1)).0, Action::Wait);
-        assert!(decide(&[For, For, For, Neutral], Some(-1)).2);
-        // Bad news on a share that was Wait or Avoid anyway changes nothing, so isn't marked.
-        assert!(!decide(&stormy_rise, Some(-1)).2);
-        assert!(!decide(&[Against, Against, For, Neutral], Some(-1)).2);
+        for p in [
+            [For, Against, For, Neutral],
+            [For, For, Against, Neutral],
+            [For, For, For, Neutral],
+            [Against, Against, For, Neutral],
+        ] {
+            for n in [Some(-1), Some(0), Some(1), None] {
+                assert_eq!(decide(&p, n), decide(&p, None), "{p:?} {n:?}");
+                assert!(!decide(&p, n).2);
+            }
+        }
+        assert!(news_would_hold_back(&walk(0.002, 1), -1));
+        assert!(!news_would_hold_back(&walk(0.002, 1), 1));
+        assert!(!news_would_hold_back(&walk(-0.002, 2), -1));
     }
 
     #[test]
@@ -670,22 +691,26 @@ mod tests {
         let up = lean(&walk(0.002, 1), Some(0), None).unwrap();
         assert_eq!(up.action, Action::BuyNow, "{}", up.headline);
         assert!(up.headline.contains("Not a proven edge"));
+        // The headline quotes the pooled NSE test, not the share's own record.
+        assert!(
+            up.headline
+                .contains("beat the average share by 0.84% a month (t 2.9)"),
+            "{}",
+            up.headline
+        );
         assert!(up.record.as_ref().unwrap().days > 100);
         let down = lean(&walk(-0.002, 2), None, None).unwrap();
         assert_eq!(down.action, Action::Avoid, "{}", down.headline);
-        // News works both ways (owner, 5 Dec 2026): bad news holds a rising share back to
-        // Wait, good news can't lift a falling one, and both are marked news-driven.
-        let held = lean(&walk(0.002, 1), Some(-1), None).unwrap();
-        assert!(held.news_driven && held.headline.contains("no track record yet"));
-        assert_eq!(
-            lean(&walk(-0.002, 2), Some(1), None).unwrap().action,
-            Action::Avoid
+        assert!(
+            down.headline
+                .contains("trailed the average share by 1.00% a month (t -5.6)"),
+            "{}",
+            down.headline
         );
-        assert!(!up.news_driven);
-        assert_eq!(
-            lean(&walk(0.002, 1), Some(-1), None).unwrap().action,
-            Action::Wait
-        );
+        // News is context only: bad news leaves a rising share at Buy now.
+        let bad = lean(&walk(0.002, 1), Some(-1), None).unwrap();
+        assert_eq!(bad.action, Action::BuyNow);
+        assert!(!bad.news_driven);
     }
 
     #[test]

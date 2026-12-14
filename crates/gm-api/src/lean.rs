@@ -34,7 +34,7 @@ pub fn spark(bars: &[PriceBar]) -> Vec<f64> {
         .collect()
 }
 
-/// The lean as JSON (null when the history is too short).
+/// The lean as JSON (null when the history is too short, or outside India's listings).
 pub fn view(
     symbol: &str,
     bars: &[PriceBar],
@@ -42,6 +42,12 @@ pub fn view(
     news: Option<&crate::news_move::NewsMove>,
     advice: Option<&Advice>,
 ) -> serde_json::Value {
+    // The lean is tested on NSE (Buy now +0.84% a month over the average share); on the S&P
+    // 500 every lean group was flat (0.32), and other markets are untested. Elsewhere: no lean,
+    // as Explore and the US boards already do; a proven call still shows on its own.
+    if !crate::news_move::indian(symbol) && !advice.is_some_and(|a| a.basis == Basis::Proven) {
+        return serde_json::Value::Null;
+    }
     let closes: Vec<f64> = bars.iter().map(|b| b.adjusted_close()).collect();
     let five_star = (single && (symbol.ends_with(".NS") || symbol.ends_with(".BO")))
         .then(|| {

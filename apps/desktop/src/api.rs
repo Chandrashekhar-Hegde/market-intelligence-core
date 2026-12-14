@@ -611,6 +611,8 @@ pub struct Brief {
 #[derive(Clone, Default, Deserialize)]
 pub struct BriefFacts {
     #[serde(default)]
+    pub sell_now: Vec<BriefLine>,
+    #[serde(default)]
     pub sell: Vec<BriefLine>,
     #[serde(default)]
     pub buy: Vec<BriefLine>,

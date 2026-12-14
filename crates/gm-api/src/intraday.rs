@@ -125,6 +125,21 @@ fn today(
     Some((bars, (end - start) / 60, n >= end, date))
 }
 
+/// Whether this market, rule and side lost money reliably in the 60-session test (t ≤ −2 over
+/// days, `intraday.json`).
+fn lost(market: &str, rule: &str, side: gm_domain::analysis::intraday::Side) -> bool {
+    static STUDY: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let study = STUDY
+        .get_or_init(|| serde_json::from_str(include_str!("intraday.json")).unwrap_or_default());
+    let side = serde_json::to_value(side).unwrap_or_default();
+    study["rows"].as_array().into_iter().flatten().any(|r| {
+        r["market"] == market
+            && r["rule"] == rule
+            && r["side"] == side
+            && r["t"].as_f64().is_some_and(|t| t <= -2.0)
+    })
+}
+
 async fn scan(state: &AppState) {
     let now = Utc::now();
     let mut markets: BTreeMap<&'static str, Vec<Value>> = BTreeMap::new();
@@ -149,7 +164,11 @@ async fn scan(state: &AppState) {
             if ended {
                 finished.push((market, date.clone(), row.clone()));
             }
-            markets.entry(market).or_default().push(row);
+            // Recorded either way, but not shown as a signal where its own test lost money
+            // reliably (0.32): e.g. every currency opening range and VWAP pullback.
+            if !lost(market, rule, t.side) {
+                markets.entry(market).or_default().push(row);
+            }
         }
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     }
@@ -251,4 +270,20 @@ pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
         "study": serde_json::from_str::<Value>(include_str!("intraday.json")).unwrap_or_default(),
         "warning": SEBI,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rules_that_lost_reliably_are_not_shown_live() {
+        use gm_domain::analysis::intraday::Side;
+        assert!(super::lost("FX", "Opening range, 15 minutes", Side::Long));
+        assert!(super::lost(
+            "NSE",
+            "VWAP pullback from 90 minutes",
+            Side::Long
+        ));
+        assert!(!super::lost("NSE", "Opening range, 15 minutes", Side::Long));
+        assert!(!super::lost("US", "Opening range, 15 minutes", Side::Short));
+    }
 }

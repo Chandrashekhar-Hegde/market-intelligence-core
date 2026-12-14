@@ -329,6 +329,8 @@ pub fn facts(
     let invest_in: Vec<Value> = ok
         .iter()
         .filter(|i| i["single_stock"] != true)
+        // A futures contract expires (Gold Feb 27): nobody can buy it monthly for 3+ years.
+        .filter(|i| !s(i, "symbol").ends_with("=F"))
         .filter_map(|i| {
             let long = &i["answers"][0];
             let verdict = s(long, "verdict");
@@ -480,8 +482,9 @@ pub fn template_lead(f: &Value) -> String {
 const PROMPT: &str = "You write the lead of a live market brief for a small internal investment team \
 in India, like a terminal's top story but in plain English. Use ONLY the facts in the JSON you are \
 given. In 2 or 3 sentences say what is moving markets right now and what it means for the sell, \
-buy and watch lists, naming the shares. Say that news-driven leans have no track record yet when \
-you mention one. Copy numbers exactly as written in the facts; never add a number, a price target \
+buy and watch lists, naming the shares. Describe a market's move only from moved_today (what \
+actually happened); news_leans are what headlines point to, kept only where the market moved that \
+way. News never changes a lean; it is context. Copy numbers exactly as written in the facts; never add a number, a price target \
 or a forecast that is not in the facts. Never show a field name. Reply with the sentences only.";
 
 /// Every number in the model's bullets must appear in the facts (or the fixed section titles).
@@ -542,7 +545,36 @@ pub async fn refresh(state: &AppState) {
         }
     }
     let Json(desk) = crate::desk(State(state.clone())).await;
-    let f = facts(&items, &desk, &news);
+    let mut f = facts(&items, &desk, &news);
+    // What headlines point to is not what happened (14 Dec 2026: the lead said metal makers were
+    // pressured while Nifty Metal was up 0.75%). The writer gets each tied market's actual move,
+    // and a headline lean only where the market moved that way.
+    let mut moved = Vec::new();
+    let mut agree = Vec::new();
+    for l in desk["leans"].as_array().into_iter().flatten() {
+        let dir = l["lean"].as_i64().unwrap_or(0).signum();
+        let (Some(label), Some(sym)) = (l["label"].as_str(), l["symbol"].as_str()) else {
+            continue;
+        };
+        if dir == 0 {
+            continue;
+        }
+        let Some(pct) = state
+            .yahoo
+            .chart(sym, "5d")
+            .await
+            .ok()
+            .and_then(|c| c.meta.change_pct)
+        else {
+            continue;
+        };
+        moved.push(format!("{label}: {pct:+.2}% today"));
+        if (pct > 0.0) == (dir > 0) {
+            agree.push(format!("{label} {}", if dir > 0 { "up" } else { "down" }));
+        }
+    }
+    f["moved_today"] = serde_json::json!(moved);
+    f["news_leans"] = serde_json::json!(agree);
     let key = facts_key(&f);
     let now = chrono::Utc::now();
     let previous = state
