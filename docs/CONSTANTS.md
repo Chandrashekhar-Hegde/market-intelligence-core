@@ -437,6 +437,7 @@ study reports how much each choice matters.
 | `MAX_CHARGE_SHARE` (gm-api `plan.rs`) | 0.5% of the amount | Judgement | The DP charges on selling (₹15.93 each) stay within this, which sets how many stocks an amount holds (₹10k: 3, ₹1 lakh: 10) |
 | `KEEP_DAYS`, `PACE` (`exchange.rs`) | 520 trading days, 0.7 s | Convention | Two years of NSE daily files kept on the volume; a polite pause between archive requests |
 | `REFRESH`, `RETRY` (`funds.rs`) | 6 h, 10 min | Convention | AMFI publishes NAVs late evening; retry soon after a failure |
+| `FULL_DAY` (`gm-integrations` `amfi.rs`, 0.33) | 5,000 NAVs | Market fact | A business day's AMFI history file lists over 10,000 plans; a weekend's lists only daily-priced funds (616 on 14 Nov 2026), so past NAVs read back to a full day |
 | `HISTORY`, `EQUITY_GROWTH` (`plan.rs`) | 500 trading days, 11.5% a year | Convention; fitted | The planner draws from the last two years of shared days; every market holding is given NIFTY 50's ten-year average growth (the app's own analysis, ±5%) instead of its own recent run, which can't be told apart from luck or selection |
 | `INDICES`, `FACTORS` (`funds.rs`) | names | Market fact | Indices Indian index funds follow, and their factor versions (a different index) |
 | `DAILY_LIMIT_BACKOFF` (`llm.rs`) | 30 min | Judgement | After a "requests per day" refusal, ask again twice an hour instead of on every batch |
