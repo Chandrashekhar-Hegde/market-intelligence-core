@@ -76,7 +76,10 @@ jobs:
 
   records:
     name: The app's NSE records, re-run on fresh files
-    if: github.event_name != 'schedule' || github.event.schedule == '30 2 * * 6'
+    # After the live checks, so the two jobs never fetch from NSE at once (NSE answers a client
+    # that fetches too fast with 403); always(), so a failed live check doesn't hide the records.
+    needs: providers
+    if: always() && (github.event_name != 'schedule' || github.event.schedule == '30 2 * * 6')
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:

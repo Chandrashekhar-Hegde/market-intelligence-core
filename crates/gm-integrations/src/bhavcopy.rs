@@ -430,15 +430,16 @@ Nifty 50,04-01-2016,7924.55,7937.55,7781.1,7791.3\nNifty Smallcap 100,04-01-2016
     async fn live_bhavcopy_reads_a_real_day() {
         let http = client();
         let day = NaiveDate::from_ymd_opt(2026, 11, 27).unwrap();
-        // NSE answers a burst with 403 now and then (seen from GitHub's runners on 15 Dec
-        // 2026, while a full download from the same network worked): wait and retry, as the
-        // studies do, before calling the feed broken.
+        // NSE answers a client it thinks is too fast with 403 (seen from GitHub's runners on
+        // 15 Dec 2026, three times in 30 s, while a full download from the same network
+        // worked). Back off for longer each time, about 3 minutes in all, before calling the
+        // feed broken.
         let mut got = fetch(&http, "https://nsearchives.nseindia.com", day).await;
-        for _ in 0..2 {
+        for wait in [15, 30, 60, 90] {
             if got.is_ok() {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
             got = fetch(&http, "https://nsearchives.nseindia.com", day).await;
         }
         let rows = got.unwrap();

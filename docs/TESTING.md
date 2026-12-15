@@ -58,6 +58,8 @@ CI checks the code; this workflow checks the data and services the code depends 
   |t| falls under 2, the app's number is more than 0.25 points a month away, or the newest NSE
   file is more than 10 days old. The table is in the run summary, the artifact, and on the pull
   request.
+- **NSE throttles fast clients with 403.** The records job waits for the live checks, so the two
+  never fetch from NSE at once, and the live NSE test backs off for about 3 minutes before failing.
 
 ## API Smoke Test
 
