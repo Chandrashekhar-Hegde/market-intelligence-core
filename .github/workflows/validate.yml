@@ -17,6 +17,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/validate.yml
+      - crates/gm-integrations/src/**
       - crates/gm-api/src/bin/claims.rs
       - crates/gm-api/src/bin/lean_study.rs
       - crates/gm-api/src/bin/five_star.rs

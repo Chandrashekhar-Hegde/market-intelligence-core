@@ -94,6 +94,8 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R86 | Barber, B. M., Lee, Y.-T., Liu, Y.-J. & Odean, T. (2014). The cross-section of speculator skill: Evidence from day trading. *Journal of Financial Markets* 18, 1–24. | doi:10.1016/j.finmar.2013.05.006 |
 | R87 | Chague, F., De-Losso, R. & Giovannetti, B. (2019). Day trading for a living? Working paper, University of São Paulo / FGV. | SSRN 3423101 |
 | R88 | SEBI (2025). Comparative study of the equity derivatives segment: individual traders, FY22–FY25 (7 Jul 2025). | https://www.sebi.gov.in/sebi_data/attachdocs/jul-2025/1751900271726.pdf |
+| R89 | Maheshwari, S. & Dhankar, R. S. (2017). Momentum anomaly: evidence from the Indian stock market. *Journal of Advances in Management Research* 14(1), 3–22. | doi:10.1108/JAMR-11-2015-0081 |
+| R90 | Joshipura, M. & Joshipura, N. (2020). Low-risk effect: evidence, explanations and approaches to enhancing the performance of low-risk investment strategies. *Investment Management and Financial Innovations* 17(2), 128–145. | doi:10.21511/imfi.17(2).2020.11 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

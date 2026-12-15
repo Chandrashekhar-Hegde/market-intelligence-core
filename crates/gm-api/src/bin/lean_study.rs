@@ -28,6 +28,8 @@ const HORIZON: usize = lean::HORIZON;
 const COST: f64 = 0.0025;
 /// The recent window reported beside the halves: the last three years of month starts.
 const RECENT_MONTHS: usize = 36;
+/// A spread of monthly gaps under this is rounding, not data (a real group's is about 0.03).
+const NO_SPREAD: f64 = 1e-9;
 
 struct Row {
     session: usize,
@@ -489,9 +491,11 @@ fn main() -> anyhow::Result<()> {
             let sd = (xs.iter().map(|x| (x - m).powi(2)).sum::<f64>()
                 / (xs.len() as f64 - 1.0).max(1.0))
             .sqrt();
+            // The benchmark row is every share against itself: its gaps are rounding noise
+            // (about 1e-18), and noise over noise read as t 3.6. No real spread, no t.
             (
                 m,
-                if sd > 0.0 {
+                if sd > NO_SPREAD {
                     m / sd * (xs.len() as f64).sqrt()
                 } else {
                     0.0

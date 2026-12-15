@@ -169,6 +169,7 @@ mod live {
         };
         assert!(all.len() > 5000, "{}", all.len());
         let day = all.iter().map(|s| s.date).max().unwrap() - chrono::Days::new(30);
-        assert!(super::nav_on(&http, day).await.unwrap().len() > 5000);
+        let past = super::nav_on(&http, day).await.unwrap();
+        assert!(past.len() > 5000, "{} NAVs on {day}", past.len());
     }
 }
