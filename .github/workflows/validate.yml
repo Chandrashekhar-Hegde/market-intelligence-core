@@ -1,0 +1,125 @@
+# Fresh-data validation (0.33). CI checks the code; this checks the world it depends on:
+# - providers: Yahoo, NSE's daily files, AMFI and OpenFIGI still answer and still parse;
+# - production: the Railway app answers, and (with the GM_ACCESS_TOKEN secret) serves the
+#   maths the code computes (audit_live) and passes the smoke test;
+# - records: the NSE files are topped up and the lean's quoted record is re-run on them
+#   (five_star, lean_study, claims). A record that fades, or a number in the app that is out of
+#   date, turns the run red.
+name: Validate on fresh data
+
+on:
+  schedule:
+    # Weekdays 20:00 IST, after NSE posts the day's files: providers and production.
+    - cron: "30 14 * * 1-5"
+    # Saturdays 08:00 IST: the records too.
+    - cron: "30 2 * * 6"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/validate.yml
+      - crates/gm-api/src/bin/claims.rs
+      - crates/gm-api/src/bin/lean_study.rs
+      - crates/gm-api/src/bin/five_star.rs
+      - crates/gm-domain/src/analysis/lean.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PRODUCTION: https://gm-api-production-911a7e90.up.railway.app
+
+jobs:
+  providers:
+    name: Live providers still answer and parse
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Live provider tests
+        run: >
+          cargo test -p gm-integrations --release -- --ignored
+          live_chart_and_search live_bhavcopy_reads_a_real_day
+          live_amfi_lists_schemes_and_past_navs live_openfigi_finds_reliance_on_nse
+
+  production:
+    name: Production answers and does the maths
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GM_ACCESS_TOKEN: ${{ secrets.GM_ACCESS_TOKEN }}
+    steps:
+      - name: Health (no token needed)
+        run: curl -fsS --retry 3 --retry-delay 10 "$PRODUCTION/health"
+      - name: Token present?
+        if: env.GM_ACCESS_TOKEN == ''
+        run: echo "::notice::Add the GM_ACCESS_TOKEN repository secret to audit production's maths and run the smoke test."
+      - uses: actions/checkout@v5
+        if: env.GM_ACCESS_TOKEN != ''
+      - uses: dtolnay/rust-toolchain@stable
+        if: env.GM_ACCESS_TOKEN != ''
+      - uses: Swatinem/rust-cache@v2
+        if: env.GM_ACCESS_TOKEN != ''
+      - name: Smoke test against production
+        if: env.GM_ACCESS_TOKEN != ''
+        run: BASE_URL="$PRODUCTION" scripts/smoke_api.sh
+      - name: Production serves the maths the code computes (audit_live)
+        if: env.GM_ACCESS_TOKEN != ''
+        run: BASE_URL="$PRODUCTION" cargo run --release -p gm-api --bin audit_live
+
+  records:
+    name: The app's NSE records, re-run on fresh files
+    if: github.event_name != 'schedule' || github.event.schedule == '30 2 * * 6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      # No rust-cache here: it would also store the NSE files kept under target/.
+      - name: Restore NSE daily files
+        uses: actions/cache/restore@v4
+        with:
+          path: target/five_star/days
+          key: nse-days-${{ github.run_id }}
+          restore-keys: nse-days-
+      - name: Build the studies
+        run: cargo build --release -p gm-api --bin five_star --bin lean_study --bin claims
+      - name: Top up NSE's daily files (about 30 minutes the first time)
+        run: target/release/five_star
+      - name: Keep the NSE daily files for the next run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: target/five_star/days
+          key: nse-days-${{ github.run_id }}
+      - name: Re-run the lean study
+        run: target/release/lean_study
+      - name: Compare with what the app quotes
+        id: claims
+        run: target/release/claims
+      - name: Post the comparison on the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f target/claims/report.md ] || exit 0
+          { cat target/claims/report.md; echo; echo "Lean study tables: the run's artifact."; echo; echo "_Posted by the validate workflow._"; } > comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: records
+          path: |
+            target/lean_study/*.md
+            target/lean_study/*.json
+            target/claims/report.md
+            target/five_star/results.md

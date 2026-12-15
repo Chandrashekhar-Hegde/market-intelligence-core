@@ -44,6 +44,21 @@ Real-network checks are opt-in:
 - UI: live/delayed/closed logic, tick-to-candle merging across exchange dates, TradingView
   symbol mapping, search → select flow, readable errors, failing quality reports.
 
+## Fresh-Data Validation (`.github/workflows/validate.yml`, 0.33)
+
+CI checks the code; this workflow checks the data and services the code depends on.
+
+- **Weekdays, 20:00 IST:** the live provider tests (Yahoo, NSE's daily files, AMFI, OpenFIGI) and
+  production's `/health`. With the `GM_ACCESS_TOKEN` repository secret it also runs the smoke test
+  and `audit_live` against production; without it, the run says the secret is missing.
+- **Saturdays, 08:00 IST, on demand, and on pull requests that touch the lean or its study:**
+  `five_star` tops up NSE's daily files (kept in the Actions cache), `lean_study` re-runs the
+  lean, and `bin/claims` compares the result with the numbers the app quotes
+  (`lean::BUY_NOW_EDGE`, `lean::AVOID_EDGE`). The run turns red when a record's sign flips, its
+  |t| falls under 2, the app's number is more than 0.25 points a month away, or the newest NSE
+  file is more than 10 days old. The table is in the run summary, the artifact, and on the pull
+  request.
+
 ## API Smoke Test
 
 Start the API:
