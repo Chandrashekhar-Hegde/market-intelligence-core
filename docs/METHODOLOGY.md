@@ -742,7 +742,7 @@ left out by NSE's name as well as the symbol (453 listings):
   more, and Buy now's 2.9 sits just under it. Avoid's −5.6 clears it in every part.
 - **It is the known momentum and low-volatility premia.** The plain top tenth by 12-1 momentum
   beats the average share by +0.69% a month (t 2.9). Both premia are documented on Indian shares
-  [R89], and on the NSE 500 low volatility with a momentum filter did better than either [R90],
+  [R93], and on the NSE 500 low volatility with a momentum filter did better than either [R94],
   which is the lean's Buy now. Harvey, Liu and Zhu is [R42].
 - **One trade is a coin toss:** 50.8% of Buy-now share-months rose after costs. The edge is in
   the average, so it needs a basket.
@@ -2327,3 +2327,13 @@ dropped.
   from NSE's daily files. This is the same benchmark as `bin/lean_study`.
 - **Reading it:** consecutive days overlap by 20 sessions, so the line is a running average, not an
   independent test; the 2016–26 study is the test.
+
+## The holder rule's no-trade band (0.33, `track_record_band`, `bin/holder_band`)
+- **The rule:** at each weekly check, exposure moves to min(1, usual vol / forecast vol) only
+  when it is at least 30 points away (Davis & Norman 1990: with proportional costs, trade only
+  outside a band).
+- **Chosen by a rule written beforehand** (`docs/plans/phase-0.33.md`). On 1,361 NSE shares
+  2016–26, it kept more of the worst-fall saving than trading every week (+3.6 against +2.7
+  points, median) at the same Sharpe, with about 1 change a year instead of 21.
+- **On screen:** "Sell some" shows only past the band; a smaller cut reads "Keep it all", with
+  the reason.

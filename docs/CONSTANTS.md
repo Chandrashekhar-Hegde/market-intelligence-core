@@ -63,7 +63,9 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 ## Plain words (`plain.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
-| `KEEP_ABOVE` | 95% | Judgement | Below a 5% change of size, "trim" isn't worth a trade (costs 0.25% round trip) |
+| `HOLD_BAND` | 30 points of exposure | Estimated | The holder rule's no-trade band: `bin/holder_band` on 1,361 NSE shares 2016–26, chosen by a rule written beforehand (`docs/plans/phase-0.33.md`) |
+| `KEEP_ABOVE` | 70% | Derived | 1 − `HOLD_BAND`: a smaller cut is inside the band, so "keep" |
+| `STORM_ABOVE` | 95% | Judgement | The lean's swings vote: stormy when volatility is about 5% above its usual (the value the lean was tested with) |
 | `JUMP_DIFFUSION_FROM` | 63 sessions | Fitted (research) | From 3 months the Merton jump-diffusion gives the range: held 89 vs 85% for past stretches on the NIFTY 50, equal pinball loss (`stochastic_check.py`) |
 | `REFIT_EVERY` | 250 sessions | Convention | Refit the jump-diffusion yearly in its walk-forward test |
 | `DAILY_JUMPS`, `FIT_DAYS` | 5, 750 | Convention | Jump terms in a day's likelihood; fit on about 3 years, as in the research |

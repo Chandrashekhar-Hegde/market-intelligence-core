@@ -41,3 +41,4 @@ Decision documents (`decision-*.md`) are added here by the research issues (#83,
    one an issue), cross-cutting rules, and "done when".
 2. Open one issue per step from the **Work package** template, then link the issues in the plan.
 3. Add a row to this table and to [ROADMAP.md](../ROADMAP.md) in the same PR.
+- [0.33](phase-0.33.md): the four loose ends from 0.32 (Brief figures, a holder no-trade band, the US reversal tested fairly, five screens) and housekeeping.

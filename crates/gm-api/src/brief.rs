@@ -497,6 +497,76 @@ pub fn numbers_traceable(sections: &[Section], facts_text: &str) -> bool {
         .all(|b| numbers(b).iter().all(|n| allowed.contains(n.as_str())))
 }
 
+/// Every figure in the lead belongs to what its clause names (0.33). For each figure, the nearest
+/// capitalised name the facts use, before it in the same clause (after it when none comes before), e.g. NIFTY,
+/// Realty, Reliance, must appear in a fact line that also holds that figure. On 14 Dec the lead
+/// said "NIFTY 50 down 0.27%" while NIFTY was −0.24%; 0.27 was the rupee's move, so the old check
+/// (the figure anywhere in the facts) let it through. A clause with no name keeps the old check.
+pub fn numbers_named(text: &str, facts: &Value) -> bool {
+    fn leaves(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => out.push(s.to_lowercase()),
+            Value::Array(a) => a.iter().for_each(|x| leaves(x, out)),
+            Value::Object(o) => o.values().for_each(|x| leaves(x, out)),
+            _ => {}
+        }
+    }
+    let mut lines = Vec::new();
+    leaves(facts, &mut lines);
+    let all = facts.to_string();
+    // Names whose digits are part of the name, and words that start sentences but name nothing.
+    const NAMED: [&str; 4] = ["NIFTY 50", "S&P 500", "Nasdaq 100", "NASDAQ 100"];
+    const NOT_NAMES: [&str; 8] = [
+        "The",
+        "Indian",
+        "Investors",
+        "Markets",
+        "While",
+        "Additionally",
+        "Shares",
+        "Today",
+    ];
+    let clauses = text
+        .replace(" and ", "; ")
+        .replace(" while ", "; ")
+        .replace(" but ", "; ")
+        .replace(". ", "; ");
+    clauses.split([';', ',']).all(|clause| {
+        let mut c = clause.to_string();
+        for n in NAMED {
+            c = c.replace(n, &n.replace(|ch: char| ch.is_ascii_digit(), ""));
+        }
+        let words: Vec<&str> = c
+            .split(|ch: char| !ch.is_alphanumeric() && ch != '.')
+            .collect();
+        // A capitalised word the facts also use: "NIFTY", "Realty"; not a sentence's first word
+        // like "Prices".
+        let is_name = |w: &str| {
+            w.len() >= 3
+                && w.chars().next().is_some_and(char::is_uppercase)
+                && !NOT_NAMES.contains(&w)
+                && lines.iter().any(|l| l.contains(&w.to_lowercase()))
+        };
+        words.iter().enumerate().all(|(k, w)| {
+            let Some(n) = numbers(w).into_iter().next() else {
+                return true;
+            };
+            let name = words[..k]
+                .iter()
+                .rev()
+                .find(|x| is_name(x))
+                .or_else(|| words[k + 1..].iter().find(|x| is_name(x)));
+            match name {
+                Some(name) => {
+                    let name = name.to_lowercase();
+                    lines.iter().any(|l| l.contains(&n) && l.contains(&name))
+                }
+                None => all.contains(&n),
+            }
+        })
+    })
+}
+
 /// Runs of digits, with a decimal point or thousands comma between digits ("27,000", "1.6").
 pub(crate) fn numbers(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
@@ -551,6 +621,21 @@ pub async fn refresh(state: &AppState) {
     // and a headline lean only where the market moved that way.
     let mut moved = Vec::new();
     let mut agree = Vec::new();
+    // The market itself, always (0.33): a lead describes it whether or not headlines lean on it.
+    if !desk["leans"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|l| l["symbol"] == "^NSEI")
+        && let Some(pct) = state
+            .yahoo
+            .chart("^NSEI", "5d")
+            .await
+            .ok()
+            .and_then(|c| c.meta.change_pct)
+    {
+        moved.push(format!("Indian shares (NIFTY 50): {pct:+.2}% today"));
+    }
     for l in desk["leans"].as_array().into_iter().flatten() {
         let dir = l["lean"].as_i64().unwrap_or(0).signum();
         let (Some(label), Some(sym)) = (l["label"].as_str(), l["symbol"].as_str()) else {
@@ -593,12 +678,18 @@ pub async fn refresh(state: &AppState) {
         && o["writer"] != "template"
         && let Some(l) = o["lead"].as_str()
     {
-        lead = l.to_string();
-        writer = s(o, "writer");
-        lead_at = o["lead_at"]
-            .as_str()
-            .and_then(|t| t.parse().ok())
-            .unwrap_or(now);
+        // Checked again against today's facts every refresh (0.33): a lead that was right when
+        // written goes stale as prices move.
+        if numbers_named(l, &f) {
+            lead = l.to_string();
+            writer = s(o, "writer");
+            lead_at = o["lead_at"]
+                .as_str()
+                .and_then(|t| t.parse().ok())
+                .unwrap_or(now);
+        } else {
+            note = Some("the model's lead no longer matched the latest numbers, so the lead is the app's own until it is asked again".to_string());
+        }
     }
     let tried = old
         .and_then(|o| o["lead_tried_at"].as_str())
@@ -620,12 +711,12 @@ pub async fn refresh(state: &AppState) {
                     note = Some(
                         "the model's reply wasn't usable, so the lead is the app's own".to_string(),
                     );
-                } else if numbers_traceable(&check, &facts_text) {
+                } else if numbers_traceable(&check, &facts_text) && numbers_named(&reply, &f) {
                     lead = reply;
                     writer = llm.model().to_string();
                     lead_at = now;
                 } else {
-                    note = Some("the model used a number that isn't in the facts, so the lead is the app's own".to_string());
+                    note = Some("the model used a number that isn't in the facts, or put one against the wrong market, so the lead is the app's own".to_string());
                 }
             }
             Err(e) => {
@@ -725,6 +816,33 @@ pub async fn brief(State(state): State<AppState>) -> Json<Value> {
 
 #[cfg(test)]
 mod tests {
+    /// 0.33: the 14 Dec lead, with the facts it was checked against.
+    #[test]
+    fn a_figure_must_belong_to_the_market_it_is_said_of() {
+        let f = serde_json::json!({"moved_today": [
+            "Indian shares (NIFTY 50): -0.24% today",
+            "Dollar in rupees (up = weaker rupee): -0.27% today",
+            "Indian carmakers (Nifty Auto): -0.35% today",
+            "Indian property developers (Nifty Realty): +1.40% today"]});
+        let bad = "Indian markets are under pressure today with the NIFTY 50 down 0.27% and the Nifty Auto index falling 0.35%, while the Nifty Realty index bucked the trend to rise 1.41%.";
+        assert!(!super::numbers_named(bad, &f));
+        // The old check passed it: 0.27 and 0.35 are in the facts (1.41 is not, so fix that too).
+        let only_swapped = "The NIFTY 50 is down 0.27% and the Nifty Auto index is down 0.35%.";
+        assert!(super::numbers_traceable(
+            &[super::Section {
+                title: String::new(),
+                bullets: vec![only_swapped.into()]
+            }],
+            &f.to_string()
+        ));
+        assert!(!super::numbers_named(only_swapped, &f));
+        let good = "The NIFTY 50 is down 0.24% and the Nifty Auto index is down 0.35%, while the Nifty Realty index rose 1.40%.";
+        assert!(super::numbers_named(good, &f), "{good}");
+        // A clause that names nothing keeps the old rule; a figure not in the facts fails.
+        assert!(super::numbers_named("Prices moved 0.24% on the day.", &f));
+        assert!(!super::numbers_named("Prices moved 9.99% on the day.", &f));
+    }
+
     use super::*;
 
     fn item(symbol: &str, action: &str, change: f64, ratio: f64) -> Value {
