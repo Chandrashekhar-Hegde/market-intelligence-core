@@ -122,6 +122,26 @@ pub fn track_record(
     periods_per_year: f64,
     cash_rate: f64,
 ) -> Option<TrackRecord> {
+    track_record_band(dates, returns, periods_per_year, cash_rate, 0.0).map(|b| b.record)
+}
+
+/// The replay with a no-trade band (0.33, Davis & Norman 1990): at each weekly check, exposure
+/// moves to the target only when it is at least `band` away; a band of 0 is `track_record`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Banded {
+    pub record: TrackRecord,
+    /// Changes of exposure made, and their cost as a share of the money, both a year.
+    pub trades_a_year: f64,
+    pub cost_a_year: f64,
+}
+
+pub fn track_record_band(
+    dates: &[NaiveDate],
+    returns: &[f64],
+    periods_per_year: f64,
+    cash_rate: f64,
+    band: f64,
+) -> Option<Banded> {
     let n = returns.len();
     if n != dates.len() || n < WARM_UP * 2 {
         return None;
@@ -130,6 +150,7 @@ pub fn track_record(
     let mut ewma = returns[..WARM_UP].iter().map(|r| r * r).sum::<f64>() / WARM_UP as f64;
     let mut sum_sq = 0.0;
     let mut w = 1.0f64;
+    let (mut trades, mut paid) = (0usize, 0.0f64);
     let (mut app, mut hold, mut exposure) = (Vec::new(), Vec::new(), Vec::new());
     for (t, r) in returns.iter().enumerate() {
         if t >= WARM_UP {
@@ -140,8 +161,17 @@ pub fn track_record(
                 } else {
                     1.0
                 };
-                let cost = (target - w).abs() * ROUND_TRIP_COST / 2.0;
-                w = target;
+                let change = (target - w).abs();
+                let cost = if change >= band {
+                    if change > 0.0 {
+                        trades += 1;
+                    }
+                    paid += change * ROUND_TRIP_COST / 2.0;
+                    w = target;
+                    change * ROUND_TRIP_COST / 2.0
+                } else {
+                    0.0
+                };
                 app.push(w * r + (1.0 - w) * cash - cost);
             } else {
                 app.push(w * r + (1.0 - w) * cash);
@@ -165,14 +195,19 @@ pub fn track_record(
             exposure_at_start: exposure[p.min(exposure.len() - 1)],
         })
         .collect();
-    Some(TrackRecord {
-        first: d[0],
-        last: d[d.len() - 1],
-        cash_rate,
-        app: perf(&app, cash, periods_per_year),
-        hold: perf(&hold, cash, periods_per_year),
-        average_exposure: exposure.iter().sum::<f64>() / exposure.len() as f64,
-        episodes,
+    let years = app.len() as f64 / periods_per_year;
+    Some(Banded {
+        record: TrackRecord {
+            first: d[0],
+            last: d[d.len() - 1],
+            cash_rate,
+            app: perf(&app, cash, periods_per_year),
+            hold: perf(&hold, cash, periods_per_year),
+            average_exposure: exposure.iter().sum::<f64>() / exposure.len() as f64,
+            episodes,
+        },
+        trades_a_year: trades as f64 / years,
+        cost_a_year: paid / years,
     })
 }
 
@@ -185,6 +220,35 @@ mod tests {
         (0..n)
             .map(|i| start + chrono::Days::new(i as u64))
             .collect()
+    }
+
+    /// 0.33: a band of 0 is today's replay exactly; a band skips small changes, trades less, and
+    /// still cuts exposure in a crash.
+    #[test]
+    fn a_band_trades_less_and_a_zero_band_changes_nothing() {
+        let mut r: Vec<f64> = (0..1500)
+            .map(|i| {
+                0.0004 + 0.008 * if i % 2 == 0 { 1.0 } else { -1.0 } * (1.0 + (i % 7) as f64 * 0.05)
+            })
+            .collect();
+        for i in 0..40 {
+            r.push(if i % 2 == 0 { -0.06 } else { 0.035 });
+        }
+        r.extend((0..300).map(|i| 0.0003 + 0.009 * if i % 2 == 0 { 1.0 } else { -1.0 }));
+        let d = days(r.len());
+        let plain = track_record(&d, &r, 252.0, 0.07).unwrap();
+        let zero = track_record_band(&d, &r, 252.0, 0.07, 0.0).unwrap();
+        assert_eq!(zero.record, plain);
+        let wide = track_record_band(&d, &r, 252.0, 0.07, 0.2).unwrap();
+        assert!(
+            wide.trades_a_year < zero.trades_a_year,
+            "{} vs {}",
+            wide.trades_a_year,
+            zero.trades_a_year
+        );
+        assert!(wide.cost_a_year <= zero.cost_a_year);
+        // The crash still moves exposure by far more than 20 points: it still cuts.
+        assert!(wide.record.app.worst_fall > wide.record.hold.worst_fall);
     }
 
     /// Calm years with a slow drift, then a violent, drawn-out crash: holding less once the

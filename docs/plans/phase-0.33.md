@@ -52,4 +52,27 @@ Plan, Your mix, Holdings, Compare and Settings, walked on a local build; fixes i
 - **Disk:** debug builds cleaned; the study caches kept.
 
 ## Results
-To be filled in as found.
+
+### The holder band (16 Dec, `bin/holder_band`)
+1,361 NSE shares (₹1 crore a day, 2016–26) and NIFTY 50:
+
+| Band | Median worst fall saved | Median Sharpe | Median growth | Median trades a year | Median cost a year | NIFTY 50: saved, Sharpe, trades |
+|---|---|---|---|---|---|---|
+| 0% (today) | +2.7 points | 0.031 | +8.14% | 20.6 | 0.190% | +15.1, 0.325, 14.6 |
+| 5% | +3.0 points | 0.033 | +8.19% | 12.0 | 0.166% | +15.2, 0.319, 8.5 |
+| 10% | +3.6 points | 0.037 | +8.53% | 6.3 | 0.128% | +14.6, 0.335, 4.6 |
+| 20% | +4.6 points | 0.042 | +8.44% | 2.2 | 0.072% | +13.9, 0.319, 1.1 |
+| 30% | +3.6 points | 0.031 | +8.12% | 1.0 | 0.044% | +13.1, 0.329, 1.1 |
+
+- **Every band protected better than trading every week.** The small weekly changes mostly
+  whipsaw.
+- **The rule written beforehand adopts 30%,** the largest band keeping 90% of band 0's saving at
+  no worse Sharpe.
+- **20% looked best on every measure,** but choosing it after seeing the results would be
+  fitting; 30% stands, and the next review can test 20% against it on new data.
+- **Applied:**
+  - the holder's "sell some" now starts only when a share swings about 1.4× its usual amount
+    (`KEEP_ABOVE` = 0.70);
+  - the Instrument replay uses the band;
+  - the lean's swings vote keeps its tested threshold (`lean::STORM_ABOVE` = 0.95), so the lean
+    is unchanged.
