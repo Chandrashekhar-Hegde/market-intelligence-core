@@ -48,7 +48,7 @@ pub fn no_lean_note(i: &Instrument, cx: &App) -> Option<Div> {
             .any(|x| i.symbol.starts_with(x));
     (i.analysis["lean"].is_null() && !indian).then(|| {
         ui::card(cx).mt_4().child(div().text_sm().child(
-            "No Buy now, Wait or Avoid here: the lean is tested on NSE, where Buy now beat the average share by 0.84% a month. On the S&P 500 since 2016 it had no edge, and other markets are untested. The numbers below are facts, not a call.",
+            "No Buy now, Wait or Avoid here: the lean is tested on NSE, where Buy now beat the average share by 0.84% a month. On the S&P 500 since 2016 it had no edge, nor did buying after a 10% fall once the index's past members were counted. Other markets are untested. The numbers below are facts, not a call.",
         ))
     })
 }

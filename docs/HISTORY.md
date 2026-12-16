@@ -670,3 +670,28 @@ Each phase has its plan in `docs/plans/` (why, what shipped, what was left and w
   Housekeeping first: payments, Postgres, the old decision engine, the fixture routes and the
   SSE stream were removed; the proof rule was frozen (AGENTS.md principle 1).
 
+## 11–16 Dec: day trading answered, and the advice made honest (0.29–0.33)
+Plans: `docs/plans/phase-0.29.md`, `phase-0.30-0.32.md`, `phase-0.33.md`. In short:
+- **0.29–0.30 (11–12 Dec):** the US as a primary market, with NYSE and NASDAQ boards; penny
+  shares with potential; the traders' multi-timeframe structure method, written down and tested
+  (none of 72 variants passed).
+- **0.31 (12–13 Dec):** the owner asked about 1-minute to 5-hour trading. We built a Day trading
+  screen, tested seven classic indicator rules on every bar size (none passed), and, with the
+  owner's read-only Upstox token, five years of NSE minutes. The one near miss was the 09:15
+  auction price: a minute later it lost.
+- **0.32 (14 Dec):** the owner set a goal of +10% a day.
+  - Simulated exactly as stated: the rules that reach +10% most often lose the most, and the
+    account halves within a year. The large studies of day traders agree; the app will not aim
+    for a daily target.
+  - A live check in NSE hours found the Brief's headings shifted, Buy now quoting a share's own
+    record that argued against it (that record doesn't predict), leans on US shares (no edge
+    there), and news holding back 107 leans for no gain.
+  - Fixed: news is context only, leans are on Indian listings only, and each lean quotes the
+    pooled NSE test. The lean now has a live record.
+- **0.33 (16 Dec):**
+  - the Brief's figures must belong to what they describe;
+  - the holder rule got a 30-point no-trade band, chosen by a rule written before the test
+    (more protection, 1 trade a year instead of 21);
+  - the S&P 500 reversal hint was retested on point-in-time members;
+  - the last five screens were walked.
+

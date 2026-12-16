@@ -390,7 +390,7 @@ impl Render for PlanView {
             .w_full()
             .child(div().text_2xl().font_weight(FontWeight::BOLD).child("Plan"))
             .child(div().w_full().text_sm().text_color(muted).child(
-                "Say how much, for how long, the most you can stand to lose and, if you like, how much you want to make. Each choice is played out 10,000 times on real days from the past two years, all holdings on the same days so they move together as they did, in whole units, after every charge. Today's leans and news decide which shares are offered (a momentum share must lean Buy now) and are shown beside each; the odds give every holding the market's long-run growth, because nothing tested shows one share beats another.",
+                "Say how much, for how long, the most you can stand to lose and, if you like, how much you want to make. Each choice is played out 10,000 times on real days from the past two years, all holdings on the same days so they move together as they did, in whole units, after every charge. Today's leans decide which shares are offered (a momentum share must lean Buy now; news is context) and are shown beside each; the odds give every holding the market's long-run growth, because nothing tested shows one share beats another.",
             ));
         let periods = h_flex()
             .gap_1()
