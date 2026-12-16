@@ -411,8 +411,12 @@ pub fn keep_share(report: &AnalysisReport) -> Option<(f64, f64)> {
 /// news_next_day.py, 28 Nov 2026). Kept in one place so every short-term answer says the same.
 pub const SHORT_TERM_EVIDENCE: &str = "No tested rule beat trading costs here, from 1 day to 3 months. Across the NIFTY 50 over 10 years, buying at the open and selling at the close lost 0.17% a trade after costs. The best signal (buying stocks that opened lower) paid in 2019-21 but has earned less than its costs since 2022. News, read by Gemini or the built-in reader, predicted nothing about the next day.";
 
-/// Above this share of the usual amount, "trim" would be a rounding error: say "keep".
-pub const KEEP_ABOVE: f64 = 0.95;
+/// The holder rule's no-trade band (0.33, `bin/holder_band`, written down beforehand): on 1,361
+/// NSE shares 2016–26 a 30-point band kept more of the worst-fall saving than trading every week
+/// (+3.6 against +2.7 points) at the same Sharpe, with 1 change a year instead of 21.
+pub const HOLD_BAND: f64 = 0.30;
+/// Above this share of the usual amount, "trim" is inside the band: say "keep".
+pub const KEEP_ABOVE: f64 = 1.0 - HOLD_BAND;
 /// Fewer separate 3-year periods than this and the 3+ year answer says "too little history"
 /// (#246): with 2, both beating an FD happens 1 time in 4 by chance (p = 0.25); with 3, 1 in 8.
 /// Three is the least that can say anything at all, and it keeps NIFTY's 10 years (3 periods).
@@ -512,9 +516,17 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
         Some((s, ratio)) if s >= KEEP_ABOVE => Answer {
             question: "If you own it".into(),
             verdict: "Keep it all".into(),
-            why: format!(
-                "It is moving {ratio:.1}× its usual amount, so there is no reason to hold less."
-            ),
+            why: if ratio > 1.05 {
+                format!(
+                    "It is moving {ratio:.1}× its usual amount, but holding {:.0}% less would be a small change: on NSE, skipping changes under {:.0}% kept more of the protection with far fewer trades.",
+                    (1.0 - s) * 100.0,
+                    HOLD_BAND * 100.0
+                )
+            } else {
+                format!(
+                    "It is moving {ratio:.1}× its usual amount, so there is no reason to hold less."
+                )
+            },
         },
         Some((s, ratio)) => {
             let sell = 100.0 - (s * 20.0).round() * 5.0;

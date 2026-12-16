@@ -15,9 +15,7 @@
 //! - **News** and the **5-Star check**, when the caller has them (today only, no history).
 use serde::{Deserialize, Serialize};
 
-use super::{
-    aftershock, impact, plain::KEEP_ABOVE, setup, signals, sizing, volatility::EWMA_LAMBDA,
-};
+use super::{aftershock, impact, setup, signals, sizing, volatility::EWMA_LAMBDA};
 
 /// Days in the trend's average (as `signals::trend_200d`).
 pub const TREND_DAYS: usize = 200;
@@ -26,6 +24,10 @@ pub const MOMENTUM_DAYS: usize = 252;
 pub const SKIP_DAYS: usize = 21;
 /// How far ahead the record looks: a month of trading days.
 pub const HORIZON: usize = 21;
+/// The swings vote: "stormy" when today's volatility × this exceeds the usual (about 5% above
+/// it). The value the lean was tested with (it was `plain::KEEP_ABOVE` until 0.33 moved the
+/// holder's band), so the lean is unchanged.
+pub const STORM_ABOVE: f64 = 0.95;
 /// "Usual" swing: the last three years of daily moves.
 pub const USUAL_DAYS: usize = 750;
 /// A big fall this recent still counts against buying: a month.
@@ -381,7 +383,7 @@ pub fn patterns(closes: &[f64]) -> Vec<Option<Pattern>> {
         let past = &r[t.saturating_sub(USUAL_DAYS)..t];
         let mean = past.iter().sum::<f64>() / past.len() as f64;
         let usual = past.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / past.len() as f64;
-        let storm = var.unwrap_or(0.0).sqrt() * KEEP_ABOVE > usual.sqrt();
+        let storm = var.unwrap_or(0.0).sqrt() * STORM_ABOVE > usual.sqrt();
         let swings = if storm { State::Against } else { State::For };
         let mut sorted = past.to_vec();
         sorted.sort_by(f64::total_cmp);

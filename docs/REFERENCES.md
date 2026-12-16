@@ -94,6 +94,10 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R86 | Barber, B. M., Lee, Y.-T., Liu, Y.-J. & Odean, T. (2014). The cross-section of speculator skill: Evidence from day trading. *Journal of Financial Markets* 18, 1–24. | doi:10.1016/j.finmar.2013.05.006 |
 | R87 | Chague, F., De-Losso, R. & Giovannetti, B. (2019). Day trading for a living? Working paper, University of São Paulo / FGV. | SSRN 3423101 |
 | R88 | SEBI (2025). Comparative study of the equity derivatives segment: individual traders, FY22–FY25 (7 Jul 2025). | https://www.sebi.gov.in/sebi_data/attachdocs/jul-2025/1751900271726.pdf |
+| R89 | Jegadeesh, N. (1990). Evidence of predictable behavior of security returns. *Journal of Finance* 45(3), 881–898. | doi:10.2307/2328797 |
+| R90 | Lehmann, B. N. (1990). Fads, martingales, and market efficiency. *Quarterly Journal of Economics* 105(1), 1–28. | doi:10.2307/2937816 |
+| R91 | Davis, M. H. A. & Norman, A. R. (1990). Portfolio selection with transaction costs. *Mathematics of Operations Research* 15(4), 676–713. | INFORMS |
+| R92 | Barroso, P. & Detzel, A. (2021). Do limits to arbitrage explain the benefits of volatility-managed portfolios? *Journal of Financial Economics* 140(3), 744–767. | doi:10.1016/j.jfineco.2021.02.009 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;
