@@ -2304,3 +2304,13 @@ dropped.
   from NSE's daily files. This is the same benchmark as `bin/lean_study`.
 - **Reading it:** consecutive days overlap by 20 sessions, so the line is a running average, not an
   independent test; the 2016–26 study is the test.
+
+## The holder rule's no-trade band (0.33, `track_record_band`, `bin/holder_band`)
+- **The rule:** at each weekly check, exposure moves to min(1, usual vol / forecast vol) only
+  when it is at least 30 points away (Davis & Norman 1990: with proportional costs, trade only
+  outside a band).
+- **Chosen by a rule written beforehand** (`docs/plans/phase-0.33.md`). On 1,361 NSE shares
+  2016–26, it kept more of the worst-fall saving than trading every week (+3.6 against +2.7
+  points, median) at the same Sharpe, with about 1 change a year instead of 21.
+- **On screen:** "Sell some" shows only past the band; a smaller cut reads "Keep it all", with
+  the reason.

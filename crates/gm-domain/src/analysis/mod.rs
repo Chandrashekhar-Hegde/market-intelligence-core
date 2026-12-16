@@ -200,8 +200,15 @@ pub fn analyze(input: &AnalysisInput) -> Result<AnalysisReport, AnalysisError> {
     );
     let (lead_model, lead_reason) = lead_projection(&projections, validation.as_ref());
     let return_dates: Vec<NaiveDate> = prices[1..].iter().map(|(d, _)| *d).collect();
-    let track_record =
-        track_record::track_record(&return_dates, &returns, periods_per_year, DEPOSIT_RATE);
+    // With the holder's no-trade band (0.33), as the advice now trades.
+    let track_record = track_record::track_record_band(
+        &return_dates,
+        &returns,
+        periods_per_year,
+        DEPOSIT_RATE,
+        plain::HOLD_BAND,
+    )
+    .map(|b| b.record);
 
     let mut report = AnalysisReport {
         symbol: input.symbol.to_string(),
