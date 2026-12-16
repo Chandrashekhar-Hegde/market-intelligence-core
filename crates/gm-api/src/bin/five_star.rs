@@ -357,7 +357,7 @@ async fn one_day(
                     close: n(4)?,
                     prev_close: n(5)?,
                     volume: n(6)?,
-                    name: None,
+                    name: f.get(7).filter(|x| !x.is_empty()).map(|x| x.to_string()),
                 })
             })
             .collect());
@@ -369,9 +369,18 @@ async fn one_day(
                 let text: String = rows
                     .iter()
                     .map(|r| {
+                        // The 8th column is NSE's name for the listing (newer files only), so
+                        // the studies can tell an ETF whose symbol carries no marker.
                         format!(
-                            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-                            r.symbol, r.open, r.high, r.low, r.close, r.prev_close, r.volume
+                            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                            r.symbol,
+                            r.open,
+                            r.high,
+                            r.low,
+                            r.close,
+                            r.prev_close,
+                            r.volume,
+                            r.name.as_deref().unwrap_or_default()
                         )
                     })
                     .collect();

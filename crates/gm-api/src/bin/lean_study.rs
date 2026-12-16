@@ -26,6 +26,10 @@ use serde_json::{Value, json};
 const MIN_VALUE: f64 = 1e7;
 const HORIZON: usize = lean::HORIZON;
 const COST: f64 = 0.0025;
+/// The recent window reported beside the halves: the last three years of month starts.
+const RECENT_MONTHS: usize = 36;
+/// A spread of monthly gaps under this is rounding, not data (a real group's is about 0.03).
+const NO_SPREAD: f64 = 1e-9;
 
 struct Row {
     session: usize,
@@ -112,12 +116,15 @@ fn nse_series() -> anyhow::Result<Sessions> {
         .filter_map(|f| f.file_stem()?.to_str()?.parse().ok())
         .collect();
     let mut series: HashMap<String, Vec<Row>> = HashMap::new();
+    // NSE's name for each listing, from the files that carry one (8th column, newer files):
+    // many ETFs' symbols carry no marker (MON100, HDFCGOLD, MOSILVER), only their names do.
+    let mut names: HashMap<String, String> = HashMap::new();
     for (k, f) in files.iter().enumerate() {
         for line in std::fs::read_to_string(f)?.lines() {
             let v: Vec<&str> = line.split('\t').collect();
             let n = |i: usize| v.get(i).and_then(|x| x.parse::<f64>().ok());
-            if v[0].contains("BEES") || v[0].contains("ETF") {
-                continue;
+            if let Some(name) = v.get(7).filter(|x| !x.is_empty()) {
+                names.insert(v[0].to_string(), name.to_string());
             }
             if let (Some(close), Some(prev_close), Some(volume)) = (n(4), n(5), n(6))
                 && close > 0.0
@@ -132,6 +139,16 @@ fn nse_series() -> anyhow::Result<Sessions> {
             }
         }
     }
+    let before = series.len();
+    series.retain(|sym, _| {
+        !gm_domain::analysis::screen::is_etf(sym, names.get(sym).map(String::as_str))
+    });
+    eprintln!(
+        "{} listings, {} ETFs left out ({} named)",
+        series.len(),
+        before - series.len(),
+        names.len()
+    );
     Ok((dates, series))
 }
 
@@ -474,9 +491,11 @@ fn main() -> anyhow::Result<()> {
             let sd = (xs.iter().map(|x| (x - m).powi(2)).sum::<f64>()
                 / (xs.len() as f64 - 1.0).max(1.0))
             .sqrt();
+            // The benchmark row is every share against itself: its gaps are rounding noise
+            // (about 1e-18), and noise over noise read as t 3.6. No real spread, no t.
             (
                 m,
-                if sd > 0.0 {
+                if sd > NO_SPREAD {
                     m / sd * (xs.len() as f64).sqrt()
                 } else {
                     0.0
@@ -494,13 +513,20 @@ fn main() -> anyhow::Result<()> {
             .filter(|x| dates[x.0].year() >= 2021)
             .map(|x| x.1)
             .collect();
+        // The last RECENT_MONTHS months: does the edge still hold now, not only on average?
+        let recent: Vec<f64> = ex.iter().rev().take(RECENT_MONTHS).map(|x| x.1).collect();
         let (m, t) = stat(&all);
+        let (m1, t1) = stat(&first);
+        let (m2, t2) = stat(&second);
+        let (mr, tr) = stat(&recent);
         let net = by_month.values().map(|v| v.0).sum::<f64>() / n.max(1) as f64;
         let rose = obs.iter().filter(|o| test(&o.1) && o.2 > 0.0).count() as f64 / n.max(1) as f64;
         rows.push(json!({
             "group": name, "n": n, "months": by_month.len(), "rose_after_costs": rose,
             "net_month": net, "over_average_month": m, "t": t,
-            "over_average_2016_20": stat(&first).0, "over_average_2021_26": stat(&second).0,
+            "over_average_2016_20": m1, "t_2016_20": t1,
+            "over_average_2021_26": m2, "t_2021_26": t2,
+            "over_average_recent": mr, "t_recent": tr, "recent_months": recent.len(),
         }));
     }
     // Sell signals (0.26): on every eligible day, does a share that (a) fell more than twice

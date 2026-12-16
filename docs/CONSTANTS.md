@@ -275,6 +275,11 @@ Fixed in CHART-TO-QUANT §21 before the test ran.
 | `ZONES` | 3 per side | Convention | The newest live supply and demand zones; older ones are usually far from price |
 | `BUY_NOW_EDGE` | +0.84% a month, t 2.9 | Estimated | Buy now against the average NSE share, 2016–26 (`bin/lean_study`); quoted in the lean's headline |
 | `AVOID_EDGE` | −1.00% a month, t −5.6 | Estimated | Avoid against the average NSE share, 2016–26 (`bin/lean_study`); quoted in the lean's headline |
+| `T_MIN` (gm-api `bin/claims`, 0.33) | 2.0 | Convention | Two standard errors over months: below it a quoted record is no longer evidence, and the weekly `validate` run turns red |
+| `DRIFT` (gm-api `bin/claims`) | 0.25 points a month | Judgement | Re-run further than this from `BUY_NOW_EDGE` or `AVOID_EDGE` means the app's number is out of date; about a third of Buy now's standard error |
+| `MAX_AGE_DAYS` (gm-api `bin/claims`) | 10 calendar days | Market fact | A long weekend plus NSE's longest holiday run; older means the daily files stopped arriving |
+| `NO_SPREAD` (gm-api `bin/lean_study`) | 1e-9 | Engineering | Below it a group's monthly gaps are float rounding (the benchmark row), so no t is reported |
+| `RECENT_MONTHS` (gm-api `bin/lean_study`) | 36 month starts | Product | Shown beside the two halves so a fading record is visible; not judged on alone |
 | `TREND_EMA` | 200 bars | Convention | §22's trend filter: longs above the 200-bar EMA, shorts below; fixed before testing |
 | `STOP_ATR` | 1.5 ATRs | Convention | §22's stop distance from the entry (ATR(14), Wilder 1978); fixed before testing |
 | `GAP` | 1% | Convention | §22's smallest opening gap the gap fade trades; fixed before testing |
