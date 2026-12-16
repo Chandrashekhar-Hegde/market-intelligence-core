@@ -565,7 +565,14 @@ year's rise skipping the last month (the ranking the momentum study backs) unles
 given. Since 5 Dec 2026:
 - (0.21) each `leans` entry adds `news_driven` and `driver` when today's news changed its action,
   and `view=buy_now` counts that changed action.
-- `sort=1d|3d|1w|1m|1y|vol` orders the whole list, highest first, before `limit` (every market).
+- `sort=` orders the whole list before `limit` (every market; 0.33):
+  - **Keys:** `lean` (Buy now, Wait, Avoid, then rows with no lean), `name` (A–Z by company
+    name), `price`, `value` (traded a day), `from_high` (furthest under its 2-year high first),
+    `momentum` (the 12-1 rise), `1d`, `3d`, `1w`, `1m`, `1y`, `vol`.
+  - **Order:** each in its natural order; `dir=asc|desc` reverses it.
+  - **Missing values** stay last; ties go by amount traded.
+  - **Boards without leans** (US, other markets) leave every row without a lean, so `lean` keeps
+    them in amount-traded order.
 - `q` matches a company name as well as a symbol on NSE and BSE.
 - The other markets (exchanges' index members, `fx`, `cmd`) return `leans` too, as
   `{action}` only, from each row's five years of Yahoo closes; a saved board without them is

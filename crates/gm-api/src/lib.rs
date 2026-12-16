@@ -3549,7 +3549,8 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "buy_now", "momentum", "five_star", "all"], "default": "consider" } },
                         { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["stock", "etf", "all"], "default": "all" } },
                         { "name": "q", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Part of a symbol or company name." },
-                        { "name": "sort", "in": "query", "required": false, "schema": { "type": "string", "enum": ["1d", "3d", "1w", "1m", "1y", "vol"] }, "description": "Highest first over the whole list, before the limit." },
+                        { "name": "sort", "in": "query", "required": false, "schema": { "type": "string", "enum": ["lean", "name", "price", "value", "from_high", "momentum", "1d", "3d", "1w", "1m", "1y", "vol"] }, "description": "Over the whole list, before the limit, in the key's natural order (lean: Buy now first; name: A-Z; from_high: furthest under its 2-year high first; the rest highest first)." },
+                        { "name": "dir", "in": "query", "required": false, "schema": { "type": "string", "enum": ["asc", "desc"] }, "description": "Overrides the sort key's natural order; missing values stay last." },
                         { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "default": 200, "maximum": 2000 } }
                     ],
                     "responses": { "200": { "description": "market, markets [{code, name, index, as_of}], suffix (added to a symbol to open it), currency, note, names {symbol: name}, as_of, days_of_history, n_listings, n_consider, n_avoid, items [{symbol, etf, n_days, median_value (rupees), vol_annual, return_1y, worst_fall_1y, last_close, verdict, reasons}]" } }
@@ -5046,6 +5047,11 @@ mod tests {
                 line("2026-12-10", "OLD.NS", 0.001),
                 line("2026-12-11", "A.NS", 0.002),
                 line("2026-12-11", "B.NS", -0.003),
+                // A currency opening range: its test lost reliably, so it is not shown (0.33).
+                serde_json::json!({"market": "FX", "row": {"date": "2026-12-11", "symbol": "EURUSD=X",
+                    "rule": "Opening range, 15 minutes", "side": "long", "entry": 1.1, "stop": 1.09,
+                    "so_far": -0.001, "done": true}})
+                .to_string(),
             ]
             .join("\n")
                 + "\n",
@@ -5063,7 +5069,15 @@ mod tests {
         let last = &v["intraday"]["last_session"]["NSE"];
         assert_eq!(last["date"], "2026-12-11", "{v}");
         assert_eq!(last["rows"].as_array().unwrap().len(), 2, "{v}");
-        assert_eq!(v["intraday"]["record"][0]["trades"], 3, "{v}");
+        assert!(v["intraday"]["last_session"]["FX"].is_null(), "{v}");
+        // The record keeps every row, shown or not; NSE's has its three trades.
+        let nse = v["intraday"]["record"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["market"] == "NSE")
+            .unwrap();
+        assert_eq!(nse["trades"], 3, "{v}");
         assert!(v["intraday"]["study"]["rows"].is_array());
         assert!(v["indicators"]["study"]["rows"].as_array().unwrap().len() > 200);
         assert_eq!(v["daily_target"]["rows"].as_array().unwrap().len(), 84);
