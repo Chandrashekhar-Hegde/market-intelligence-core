@@ -924,7 +924,21 @@ with numbers.
 4. **Who.** The one-month reversal (R89 Jegadeesh 1990; R90 Lehmann 1990). It was strongest in
    low-turnover stocks and has faded since about 2011.
 5. **References.** R89, R90.
-6. **Result.** To be filled in as found.
+6. **Result** (16 Dec 2026, `bin/us_reversal`): **it fails; the hint was survivorship.**
+   - **Data:** 305 months, March 2000 to August 2025. About 347 members a month had prices and
+     124 did not; about 45 qualified a month.
+   - **Overall:** qualifiers beat the average member by +0.25% a month after costs (t 0.9).
+   - **By halves:** +0.49% (t 1.1) in 2000–12, and 0.00% (t 0.0) in 2013–25.
+   - **Deflated Sharpe:** 0.29.
+   - **The bound:** with every member lacking prices counted as a qualifier at the month's worst
+     return, −16.0%. It is a deliberately extreme bound, and isn't needed: the rule fails without
+     it.
+   - **What it means:**
+     - The +0.87% (t 3.4) on today's members came from leaving out the shares that fell and left
+       the index.
+     - On members as they were, buying after a 10% fall does no better than the average member,
+       and has earned nothing since 2013, as the literature found (R89, R90).
+     - No US rule; US pages stay facts only.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
