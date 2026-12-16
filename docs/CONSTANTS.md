@@ -275,6 +275,11 @@ Fixed in CHART-TO-QUANT §21 before the test ran.
 | `ZONES` | 3 per side | Convention | The newest live supply and demand zones; older ones are usually far from price |
 | `BUY_NOW_EDGE` | +0.84% a month, t 2.9 | Estimated | Buy now against the average NSE share, 2016–26 (`bin/lean_study`); quoted in the lean's headline |
 | `AVOID_EDGE` | −1.00% a month, t −5.6 | Estimated | Avoid against the average NSE share, 2016–26 (`bin/lean_study`); quoted in the lean's headline |
+| `T_MIN` (gm-api `bin/claims`, 0.33) | 2.0 | Convention | Two standard errors over months: below it a quoted record is no longer evidence, and the weekly `validate` run turns red |
+| `DRIFT` (gm-api `bin/claims`) | 0.25 points a month | Judgement | Re-run further than this from `BUY_NOW_EDGE` or `AVOID_EDGE` means the app's number is out of date; about a third of Buy now's standard error |
+| `MAX_AGE_DAYS` (gm-api `bin/claims`) | 10 calendar days | Market fact | A long weekend plus NSE's longest holiday run; older means the daily files stopped arriving |
+| `NO_SPREAD` (gm-api `bin/lean_study`) | 1e-9 | Engineering | Below it a group's monthly gaps are float rounding (the benchmark row), so no t is reported |
+| `RECENT_MONTHS` (gm-api `bin/lean_study`) | 36 month starts | Product | Shown beside the two halves so a fading record is visible; not judged on alone |
 | `TREND_EMA` | 200 bars | Convention | §22's trend filter: longs above the 200-bar EMA, shorts below; fixed before testing |
 | `STOP_ATR` | 1.5 ATRs | Convention | §22's stop distance from the entry (ATR(14), Wilder 1978); fixed before testing |
 | `GAP` | 1% | Convention | §22's smallest opening gap the gap fade trades; fixed before testing |
@@ -439,6 +444,7 @@ study reports how much each choice matters.
 | `MAX_CHARGE_SHARE` (gm-api `plan.rs`) | 0.5% of the amount | Judgement | The DP charges on selling (₹15.93 each) stay within this, which sets how many stocks an amount holds (₹10k: 3, ₹1 lakh: 10) |
 | `KEEP_DAYS`, `PACE` (`exchange.rs`) | 520 trading days, 0.7 s | Convention | Two years of NSE daily files kept on the volume; a polite pause between archive requests |
 | `REFRESH`, `RETRY` (`funds.rs`) | 6 h, 10 min | Convention | AMFI publishes NAVs late evening; retry soon after a failure |
+| `FULL_DAY` (`gm-integrations` `amfi.rs`, 0.33) | 5,000 NAVs | Market fact | A business day's AMFI history file lists over 10,000 plans; a weekend's lists only daily-priced funds (616 on 14 Nov 2026), so past NAVs read back to a full day |
 | `HISTORY`, `EQUITY_GROWTH` (`plan.rs`) | 500 trading days, 11.5% a year | Convention; fitted | The planner draws from the last two years of shared days; every market holding is given NIFTY 50's ten-year average growth (the app's own analysis, ±5%) instead of its own recent run, which can't be told apart from luck or selection |
 | `INDICES`, `FACTORS` (`funds.rs`) | names | Market fact | Indices Indian index funds follow, and their factor versions (a different index) |
 | `DAILY_LIMIT_BACKOFF` (`llm.rs`) | 30 min | Judgement | After a "requests per day" refusal, ask again twice an hour instead of on every batch |

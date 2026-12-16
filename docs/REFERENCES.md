@@ -98,6 +98,8 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R90 | Lehmann, B. N. (1990). Fads, martingales, and market efficiency. *Quarterly Journal of Economics* 105(1), 1–28. | doi:10.2307/2937816 |
 | R91 | Davis, M. H. A. & Norman, A. R. (1990). Portfolio selection with transaction costs. *Mathematics of Operations Research* 15(4), 676–713. | INFORMS |
 | R92 | Barroso, P. & Detzel, A. (2021). Do limits to arbitrage explain the benefits of volatility-managed portfolios? *Journal of Financial Economics* 140(3), 744–767. | doi:10.1016/j.jfineco.2021.02.009 |
+| R93 | Maheshwari, S. & Dhankar, R. S. (2017). Momentum anomaly: evidence from the Indian stock market. *Journal of Advances in Management Research* 14(1), 3–22. | doi:10.1108/JAMR-11-2015-0081 |
+| R94 | Joshipura, M. & Joshipura, N. (2020). Low-risk effect: evidence, explanations and approaches to enhancing the performance of low-risk investment strategies. *Investment Management and Financial Innovations* 17(2), 128–145. | doi:10.21511/imfi.17(2).2020.11 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;

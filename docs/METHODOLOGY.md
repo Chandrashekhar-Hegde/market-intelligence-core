@@ -726,6 +726,29 @@ months on NSE since 2016, absolute money after costs, by NIFTY's state at the mo
   as the latest close (`exchange::leans_of`, `live_at`), so a share that breaks its 200-day
   average or has one of its worst days today shows it. Before, it waited for the evening's file.
 
+## The lean re-run on fresh files, with t for each part (0.33, `validate` workflow)
+NSE's files to 14 Dec 2026 (2,961 sessions from 2015, downloaded afresh on GitHub's runners), ETFs
+left out by NSE's name as well as the symbol (453 listings):
+
+| Record | Whole period | 2016–20 | 2021–26 | Last 36 months |
+|---|---|---|---|---|
+| Buy now against the average share | +0.84% (t 2.9) | +1.27% (t 2.1) | +0.49% (t 3.4) | +0.45% (t 1.8) |
+| Avoid against the average share | −1.00% (t −5.6) | −0.67% (t −2.5) | −1.27% (t −5.5) | −0.81% (t −3.0) |
+
+- **The quoted numbers reproduce** to the second decimal.
+- **Buy now is the smaller, less certain finding.** Its edge since 2021 is about half its
+  2016–20 edge. Over the last three years it is +0.45% a month with t 1.8, under the usual bar.
+  With the dozen groups tried in this study, Harvey, Liu and Zhu (2016) ask for t of about 3 or
+  more, and Buy now's 2.9 sits just under it. Avoid's −5.6 clears it in every part.
+- **It is the known momentum and low-volatility premia.** The plain top tenth by 12-1 momentum
+  beats the average share by +0.69% a month (t 2.9). Both premia are documented on Indian shares
+  [R93], and on the NSE 500 low volatility with a momentum filter did better than either [R94],
+  which is the lean's Buy now. Harvey, Liu and Zhu is [R42].
+- **One trade is a coin toss:** 50.8% of Buy-now share-months rose after costs. The edge is in
+  the average, so it needs a basket.
+- The workflow re-runs this every Saturday and fails when either record stops holding
+  (`bin/claims`).
+
 ## The lean in the US (0.28, `bin/lean_study --market us`)
 The same test on today's S&P 500 members (503 with bars), Yahoo's adjusted daily closes from
 December 2016 to December 2026, the first session of each month, against the average member.

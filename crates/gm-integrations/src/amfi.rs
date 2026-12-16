@@ -114,22 +114,46 @@ pub async fn nav_all(http: &reqwest::Client) -> Result<Vec<Scheme>, ProviderErro
     Ok(parse_nav_all(&get(http, NAV_ALL).await?))
 }
 
-/// NAVs on `day`, or on the nearest earlier business day with data (up to a week back).
+/// A business day's history file lists every open scheme (over 10,000 plans in 2026). A weekend
+/// or a holiday lists only the funds that price every calendar day: 616 on Saturday 14 Nov 2026.
+pub const FULL_DAY: usize = 5000;
+
+/// Each scheme's NAV on `day`, or on its nearest earlier day with one (up to a week back).
+///
+/// Before 0.33 this returned the first day with any NAVs. When `day` fell on a weekend that was
+/// the weekend's short file, so every fund that doesn't price on weekends had no past NAV and
+/// no 1-month or 1-year return. Now it reads back until a full business day and keeps, for each
+/// scheme, its latest NAV on or before `day`.
 pub async fn nav_on(
     http: &reqwest::Client,
     day: NaiveDate,
 ) -> Result<HashMap<u32, f64>, ProviderError> {
+    let mut navs = HashMap::new();
     for back in 0..7 {
         let d = day - chrono::Days::new(back);
         let ds = d.format("%d-%b-%Y");
-        let navs = parse_history(&get(http, &format!("{NAV_HISTORY}?frmdt={ds}&todt={ds}")).await?);
-        if navs.len() > 100 {
+        let earlier =
+            parse_history(&get(http, &format!("{NAV_HISTORY}?frmdt={ds}&todt={ds}")).await?);
+        if merge_earlier(&mut navs, earlier) {
             return Ok(navs);
         }
+    }
+    if navs.len() > 100 {
+        return Ok(navs);
     }
     Err(ProviderError::Unavailable(format!(
         "amfi: no NAVs in the week before {day}"
     )))
+}
+
+/// Adds an earlier day's NAVs for the schemes `navs` has none for yet; true when that day was a
+/// full business day, so nothing earlier is needed.
+fn merge_earlier(navs: &mut HashMap<u32, f64>, earlier: HashMap<u32, f64>) -> bool {
+    let full = earlier.len() >= FULL_DAY;
+    for (code, nav) in earlier {
+        navs.entry(code).or_insert(nav);
+    }
+    full
 }
 
 #[cfg(test)]
@@ -154,6 +178,20 @@ mod tests {
         );
         assert_eq!(h[&120000], 1220.25);
     }
+
+    #[test]
+    fn a_weekend_reads_back_to_the_last_business_day() {
+        // Saturday: only an overnight fund priced. Friday: every scheme.
+        let saturday = HashMap::from([(1u32, 1000.5)]);
+        let friday: HashMap<u32, f64> = (1..=FULL_DAY as u32).map(|c| (c, 10.0)).collect();
+        let mut navs = HashMap::new();
+        assert!(!merge_earlier(&mut navs, saturday));
+        assert!(merge_earlier(&mut navs, friday));
+        assert_eq!(navs.len(), FULL_DAY);
+        // The overnight fund keeps its own Saturday NAV, the latest on or before the day.
+        assert_eq!(navs[&1], 1000.5);
+        assert_eq!(navs[&2], 10.0);
+    }
 }
 
 #[cfg(test)]
@@ -169,6 +207,7 @@ mod live {
         };
         assert!(all.len() > 5000, "{}", all.len());
         let day = all.iter().map(|s| s.date).max().unwrap() - chrono::Days::new(30);
-        assert!(super::nav_on(&http, day).await.unwrap().len() > 5000);
+        let past = super::nav_on(&http, day).await.unwrap();
+        assert!(past.len() > 5000, "{} NAVs on {day}", past.len());
     }
 }
