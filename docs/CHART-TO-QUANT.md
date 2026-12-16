@@ -889,6 +889,43 @@ with numbers.
      - This agrees with every large study of day traders (R86, R87, R77, R88).
      - The app will not aim for a daily target.
 
+## 24. "On the S&P 500, buy what fell 10% under its monthly high"
+1. **Original idea.** Ours, 14 Dec 2026.
+   - `bin/lean_study us` found S&P 500 shares 10% or more under their highest close of the last
+     month beat the average member by +0.87% over the next 21 sessions (t 3.4, both halves
+     positive).
+   - On NSE the same signal is a Sell now.
+   - That test used today's members only.
+2. **What we did.** The fair test, fixed here on 16 Dec 2026 before it ran
+   (`bin/lean_study us_pit`).
+   - **Membership:** S&P 500 members as of each month's first session, from a point-in-time list
+     (github.com/hanshof/sp500_constituents, MIT; checked against Tesla's 21 Dec 2020 and Super
+     Micro's 18 Mar 2024 additions). From January 2000 to August 2025, where the list ends.
+   - **Prices:** Yahoo's adjusted daily closes for every member with data.
+   - **The rule:** buy members whose close is 10% or more under their highest close of the last
+     21 sessions; hold 21 sessions; 0.10% a round trip.
+   - **The benchmark:** the average member with prices that month.
+   - **Survivorship:**
+     - members without Yahoo prices (most acquired or bankrupt ones) are counted every month;
+     - a bound reruns the test giving each such member that month's worst qualifying return
+       whenever it fell 10% under its high, which can only be checked where some data exists;
+       otherwise it is counted as a qualifier with the worst return.
+   - **The bar to pass:**
+     - t of 3 or more over months;
+     - positive in 2000–12 and in 2013–25;
+     - a deflated Sharpe of 0.95 or more across the US variants tried (this one and the 12 lean
+       groups);
+     - still positive under the bound.
+3. **The maths.**
+   - Month m's result = average 21-session return of the qualifiers − 0.10% − the average
+     member's.
+   - t = mean / (sd / √months).
+   - Deflated Sharpe as in §22.
+4. **Who.** The one-month reversal (R89 Jegadeesh 1990; R90 Lehmann 1990). It was strongest in
+   low-turnover stocks and has faded since about 2011.
+5. **References.** R89, R90.
+6. **Result.** To be filled in as found.
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.
