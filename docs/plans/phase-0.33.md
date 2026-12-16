@@ -76,3 +76,20 @@ Plan, Your mix, Holdings, Compare and Settings, walked on a local build; fixes i
   - the Instrument replay uses the band;
   - the lean's swings vote keeps its tested threshold (`lean::STORM_ABOVE` = 0.95), so the lean
     is unchanged.
+
+### The US reversal (16 Dec, `bin/us_reversal`, CHART-TO-QUANT §24)
+- **Result:** fails. On point-in-time S&P 500 members, 2000–25: +0.25% a month (t 0.9); 0.00% in
+  2013–25.
+- **The hint** (+0.87%, t 3.4) was survivorship, from testing today's members only.
+- **Data:** the membership list is github.com/hanshof/sp500_constituents (checked against Tesla's
+  and Super Micro's additions). About a quarter of a month's members have no Yahoo prices; the
+  bound covers them.
+
+### The five screens (16 Dec)
+- **Walked on a local build:** Plan, Your mix, Holdings, Compare, Settings.
+- **Fixed:** Plan said "today's leans and news decide which shares are offered", but news has
+  been context only since 0.32.
+- **Holdings:** its route answers (risk, each holding's share, the hedge). Typing into the screen
+  couldn't be driven from the test browser (GPUI canvas input); the app's UI tests cover it
+  opening and drawing.
+- **Everything else drew without errors**, with no US leans and no news-driven lean wording.

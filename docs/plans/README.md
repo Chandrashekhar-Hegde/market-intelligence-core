@@ -32,6 +32,8 @@ explain the *why* and the *order*.
 | [Phase 0.27: honest numbers, the business, every market](phase-0.27.md) | 2026-12-10 | Shipped | #331–#337 |
 | [Phase 0.28: housekeeping, sources, the proof rule, every market](phase-0.28.md) | 2026-12-11 | Shipped | #338–#342 |
 | [Phase 0.29: the Plan per period, the US as a primary market, penny shares and intraday](phase-0.29.md) | 2026-12-11 | Shipped | #343–#345 |
+| [Phases 0.30–0.32: structure, day trading on every timeframe, the owner's daily target](phase-0.30-0.32.md) | 2026-12-14 | Shipped | #348–#358 |
+| [Phase 0.33: the Brief's figures, a holder no-trade band, the US reversal, housekeeping](phase-0.33.md) | 2026-12-16 | Shipped | #361, #362, and this PR |
 
 Decision documents (`decision-*.md`) are added here by the research issues (#83, #85, #89, #65).
 
@@ -41,4 +43,3 @@ Decision documents (`decision-*.md`) are added here by the research issues (#83,
    one an issue), cross-cutting rules, and "done when".
 2. Open one issue per step from the **Work package** template, then link the issues in the plan.
 3. Add a row to this table and to [ROADMAP.md](../ROADMAP.md) in the same PR.
-- [0.33](phase-0.33.md): the four loose ends from 0.32 (Brief figures, a holder no-trade band, the US reversal tested fairly, five screens) and housekeeping.
