@@ -49,8 +49,13 @@ fn last_sessions(
 pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
     let intraday = state.intraday.read().expect("intraday lock").clone();
     let structure = state.structure.read().expect("structure lock").clone();
+    // The last session hides what the live list hides: rules and pairs whose test lost money
+    // reliably are recorded and scored, not shown (0.32, applied here in 0.33).
     let intraday_last = last_sessions(&state, "intraday.jsonl", |v| {
         let row = &v["row"];
+        if crate::intraday::lost_row(v["market"].as_str()?, row) {
+            return None;
+        }
         Some((
             v["market"].as_str()?.to_string(),
             row["date"].as_str()?.to_string(),
@@ -58,6 +63,10 @@ pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
         ))
     });
     let structure_last = last_sessions(&state, "structure.jsonl", |v| {
+        // The scored setups are 1h→5m reads.
+        if crate::structure::lost(v["market"].as_str()?, "1h→5m") {
+            return None;
+        }
         let t = v["score"]["t"].as_i64()?;
         let date = chrono::DateTime::from_timestamp(t, 0)?
             .date_naive()

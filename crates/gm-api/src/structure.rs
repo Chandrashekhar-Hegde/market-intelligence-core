@@ -206,7 +206,7 @@ pub(crate) fn spawn(state: AppState) {
 /// The live record by market: setups scored, average after costs, share that made money.
 /// Whether every tested variant of this market and pair lost money reliably (t ≤ −2 over
 /// months, `structure.json`): e.g. NSE and currencies on 1h→5m.
-fn lost(market: &str, pair: &str) -> bool {
+pub(crate) fn lost(market: &str, pair: &str) -> bool {
     static STUDY: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     let study = STUDY
         .get_or_init(|| serde_json::from_str(include_str!("structure.json")).unwrap_or_default());

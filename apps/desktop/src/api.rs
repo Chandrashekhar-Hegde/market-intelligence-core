@@ -821,12 +821,14 @@ pub async fn universe(
     kind: &str,
     q: &str,
     sort: Option<&str>,
+    dir: Option<&str>,
 ) -> Result<Universe, String> {
     serde_json::from_value(
         get(&format!(
-            "/api/v1/universe?market={market}&view={view}&kind={kind}&q={}&limit=300{}",
+            "/api/v1/universe?market={market}&view={view}&kind={kind}&q={}&limit=300{}{}",
             enc(q),
-            sort.map(|s| format!("&sort={s}")).unwrap_or_default()
+            sort.map(|s| format!("&sort={s}")).unwrap_or_default(),
+            dir.map(|d| format!("&dir={d}")).unwrap_or_default()
         ))
         .await?,
     )

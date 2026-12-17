@@ -128,14 +128,29 @@ fn today(
 /// Whether this market, rule and side lost money reliably in the 60-session test (t ≤ −2 over
 /// days, `intraday.json`).
 fn lost(market: &str, rule: &str, side: gm_domain::analysis::intraday::Side) -> bool {
+    lost_side(
+        market,
+        rule,
+        &serde_json::to_value(side).unwrap_or_default(),
+    )
+}
+
+/// The same for a recorded row ("long"/"short"), so the last session hides what the live list
+/// hides (0.33).
+pub(crate) fn lost_row(market: &str, row: &Value) -> bool {
+    row["rule"]
+        .as_str()
+        .is_some_and(|rule| lost_side(market, rule, &row["side"]))
+}
+
+fn lost_side(market: &str, rule: &str, side: &Value) -> bool {
     static STUDY: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     let study = STUDY
         .get_or_init(|| serde_json::from_str(include_str!("intraday.json")).unwrap_or_default());
-    let side = serde_json::to_value(side).unwrap_or_default();
     study["rows"].as_array().into_iter().flatten().any(|r| {
         r["market"] == market
             && r["rule"] == rule
-            && r["side"] == side
+            && r["side"] == *side
             && r["t"].as_f64().is_some_and(|t| t <= -2.0)
     })
 }

@@ -33,6 +33,8 @@ pub struct ExploreView {
     /// Which page of `PAGE` rows is shown, and the column the rows are sorted by.
     page: usize,
     sort: Option<&'static str>,
+    /// The sort's direction: None is the column's natural order (0.33).
+    asc: Option<bool>,
     /// The latest trade per symbol shown (symbol with its exchange suffix).
     live: std::collections::HashMap<String, api::Tick>,
     /// The list's explanations are shown (0.30: the list first, the words on a click).
@@ -83,6 +85,7 @@ impl ExploreView {
             loading: false,
             page: 0,
             sort: None,
+            asc: None,
             live: std::collections::HashMap::new(),
             explain: false,
             _task: None,
@@ -117,7 +120,32 @@ impl ExploreView {
         v
     }
 
-    /// The listings in the chosen order: by the clicked column, highest first.
+    /// Whether the sort runs low to high: the chosen direction, or the column's natural one
+    /// (names A–Z and the fall from the high furthest first; the rest highest first).
+    fn ascending(&self) -> bool {
+        self.asc
+            .unwrap_or(matches!(self.sort, Some("sort-name" | "sort-from_high")))
+    }
+
+    /// Picks a sort, as a header click or the Sort by control does: a new column in its natural
+    /// order, the same column again reversed, a third time off (0.33).
+    fn pick_sort(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        if self.sort != Some(id) {
+            self.sort = Some(id);
+            self.asc = None;
+        } else if self.asc.is_none() {
+            self.asc = Some(!self.ascending());
+        } else {
+            self.sort = None;
+            self.asc = None;
+        }
+        // Sorted at once on screen, then over the whole list by the server.
+        self.load(cx);
+        cx.notify();
+    }
+
+    /// The listings in the chosen order. Moves and swings are sorted here too, so live prices
+    /// reorder the page; the other columns keep the server's order over the whole list.
     fn sorted<'a>(&self, u: &'a api::Universe) -> Vec<&'a api::Listing> {
         let mut rows: Vec<&api::Listing> = u.items.iter().collect();
         let key = |l: &api::Listing| {
@@ -136,8 +164,15 @@ impl ExploreView {
                 _ => 0.0,
             }
         };
-        if self.sort.is_some() {
-            rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
+        if matches!(
+            self.sort,
+            Some("sort-1d" | "sort-3d" | "sort-1w" | "sort-1m" | "sort-1y" | "sort-vol")
+        ) {
+            let asc = self.ascending();
+            rows.sort_by(|a, b| {
+                let o = key(b).total_cmp(&key(a));
+                if asc { o.reverse() } else { o }
+            });
         }
         rows
     }
@@ -180,6 +215,7 @@ impl ExploreView {
             self.search.read(cx).value().to_string(),
         );
         let sort = self.sort.and_then(|s| s.strip_prefix("sort-"));
+        let dir = self.asc.map(|a| if a { "asc" } else { "desc" });
         if let Some(use_for) = kind.strip_prefix("fund-") {
             let use_for = use_for.to_string();
             self._task = Some(cx.spawn(async move |this, cx| {
@@ -192,12 +228,12 @@ impl ExploreView {
             }));
             return;
         }
-        if let Some((u, _)) = api::from_disk(|| api::universe(&market, view, kind, &q, sort)) {
+        if let Some((u, _)) = api::from_disk(|| api::universe(&market, view, kind, &q, sort, dir)) {
             self.data = Some(Ok(u));
         }
         self.loading = true;
         self._task = Some(cx.spawn(async move |this, cx| {
-            let data = api::universe(&market, view, kind, &q, sort).await;
+            let data = api::universe(&market, view, kind, &q, sort, dir).await;
             this.update(cx, |v, cx| {
                 if let Ok(u) = &data
                     && !u.markets.is_empty()
@@ -561,29 +597,86 @@ impl Render for ExploreView {
                                  this: &Self,
                                  cx: &mut Context<Self>| {
                     let on = this.sort == Some(id);
+                    let arrow = if this.ascending() { "▲" } else { "▼" };
                     div()
                         .id(id)
                         .test_support()
                         .w(w)
-                        .text_right()
+                        .when(!matches!(id, "sort-name" | "sort-lean"), |d| d.text_right())
+                        .when(id == "sort-lean", |d| d.pl_4())
                         .cursor_pointer()
                         .when(on, |d| d.font_weight(FontWeight::BOLD))
                         .child(if on {
-                            format!("{label} ↓")
+                            format!("{label} {arrow}")
                         } else {
                             label.to_string()
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.sort = if this.sort == Some(id) {
-                                None
-                            } else {
-                                Some(id)
-                            };
-                            // Sorted at once on screen, then over the whole list by the server.
-                            this.load(cx);
-                            cx.notify();
-                        }))
+                        .on_click(cx.listener(move |this, _, _, cx| this.pick_sort(id, cx)))
                 };
+                // The Sort by control (0.33): the same sorts as the headers, in words.
+                let has_leans = u.leans.values().any(|l| l.action.is_some());
+                let options: Vec<(&'static str, &'static str)> = [
+                    ("sort-lean", "Buy now first"),
+                    ("sort-1d", "Today"),
+                    ("sort-1w", "Past week"),
+                    ("sort-1m", "Past month"),
+                    ("sort-1y", "Past year"),
+                    ("sort-value", "Most traded"),
+                    ("sort-from_high", "Furthest under its high"),
+                    ("sort-vol", "Swings"),
+                    ("sort-name", "Name"),
+                    ("sort-price", "Price"),
+                ]
+                .into_iter()
+                .filter(|(id, _)| has_leans || *id != "sort-lean")
+                .collect();
+                let sort_by = h_flex()
+                    .mt_2()
+                    .gap_1()
+                    .flex_wrap()
+                    .items_center()
+                    .text_sm()
+                    .child(div().text_color(muted).child("Sort by"))
+                    .children(options.into_iter().map(|(id, label)| {
+                        let on = self.sort == Some(id);
+                        Button::new(SharedString::from(format!("by-{id}")))
+                            .label(label)
+                            .compact()
+                            .when(on, |b| b.primary())
+                            .when(!on, |b| b.ghost())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.sort != Some(id) {
+                                    this.pick_sort(id, cx);
+                                }
+                            }))
+                    }))
+                    .children(self.sort.map(|_| {
+                        Button::new("sort-dir")
+                            .label(if self.ascending() {
+                                "▲ Low to high"
+                            } else {
+                                "▼ High to low"
+                            })
+                            .compact()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.asc = Some(!this.ascending());
+                                this.load(cx);
+                                cx.notify();
+                            }))
+                    }))
+                    .children(self.sort.map(|_| {
+                        Button::new("sort-clear")
+                            .label("Clear")
+                            .compact()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.sort = None;
+                                this.asc = None;
+                                this.load(cx);
+                                cx.notify();
+                            }))
+                    }));
                 let pages = total.div_ceil(PAGE).max(1);
                 let pager = h_flex()
                     .mt_2()
@@ -683,24 +776,24 @@ impl Render for ExploreView {
                                 Some(at) => match delay {
                                     // A delayed exchange is never called live (#238).
                                     Some(m) => format!(
-                                        "Prices for the rows shown, every 2 s, about {m} minutes behind the exchange (its feed is delayed; last trade {}). The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
+                                        "Prices for the rows shown, every 2 s, about {m} minutes behind the exchange (its feed is delayed; last trade {}). The % columns are how it already moved, not forecasts. Click a column, or use Sort by, to sort the whole list; click again to reverse.",
                                         fmt::ist(at)
                                     ),
                                     None => format!(
-                                        "Live prices for the rows shown, every 2 s (last trade {}). The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first.",
+                                        "Live prices for the rows shown, every 2 s (last trade {}). The % columns are how it already moved, not forecasts. Click a column, or use Sort by, to sort the whole list; click again to reverse.",
                                         fmt::ist(at)
                                     ),
                                 },
                                 None => match u.as_of.as_deref() {
                                     Some(d) if !d.is_empty() => format!(
-                                        "Prices are the last close (as of {d}); live prices appear while the exchange trades. The % columns are how it already moved, not forecasts; click one to sort the whole list, highest first."
+                                        "Prices are the last close (as of {d}); live prices appear while the exchange trades. The % columns are how it already moved, not forecasts. Click a column, or use Sort by, to sort the whole list; click again to reverse."
                                     ),
                                     _ => String::new(),
                                 },
                             }),
                     )
                     .child(pager);
-                let mut list = v_flex().child(
+                let mut list = v_flex().child(sort_by).child(
                     h_flex()
                         .w_full()
                         .mt_2()
@@ -709,19 +802,36 @@ impl Render for ExploreView {
                         .border_color(border)
                         .text_xs()
                         .text_color(muted)
-                        .child(div().w(crate::tokens::COL_LABEL).child("Symbol"))
-                        .child(
-                            div()
-                                .w(crate::tokens::COL_NUM_L)
-                                .text_right()
-                                .child("Price"),
-                        )
-                        .child(
+                        .child(sort_head(
+                            "sort-name",
+                            "Symbol",
+                            crate::tokens::COL_LABEL,
+                            self,
+                            cx,
+                        ))
+                        .child(sort_head(
+                            "sort-price",
+                            "Price",
+                            crate::tokens::COL_NUM_L,
+                            self,
+                            cx,
+                        ))
+                        .child(if has_leans {
+                            sort_head(
+                                "sort-lean",
+                                "What to do",
+                                crate::tokens::COL_ACTION,
+                                self,
+                                cx,
+                            )
+                            .into_any_element()
+                        } else {
                             div()
                                 .w(crate::tokens::COL_ACTION)
                                 .pl_4()
-                                .child("What to do"),
-                        )
+                                .child("What to do")
+                                .into_any_element()
+                        })
                         .child(
                             div()
                                 .w(crate::tokens::COL_NUM_L)
@@ -778,12 +888,13 @@ impl Render for ExploreView {
                                 .text_right()
                                 .child("Worst fall, 1 yr"),
                         )
-                        .child(
-                            div()
-                                .w(crate::tokens::COL_NUM_L)
-                                .text_right()
-                                .child("Traded a day"),
-                        )
+                        .child(sort_head(
+                            "sort-value",
+                            "Traded a day",
+                            crate::tokens::COL_NUM_L,
+                            self,
+                            cx,
+                        ))
                         .child(
                             div()
                                 .w(crate::tokens::COL_NUM_L)
@@ -1146,11 +1257,16 @@ mod tests {
                 })
             })
             .collect();
-        let u: api::Universe = serde_json::from_value(serde_json::json!({
-            "markets": [], "suffix": ".NS", "currency": "INR", "names": {}, "as_of": "2026-11-27",
-            "days_of_history": 500, "n_listings": 120, "n_consider": 120, "n_avoid": 0, "items": items,
-        }))
-        .unwrap();
+        // A sort click also reloads the list (from the server, or a copy on disk), so the steps
+        // below put this list back after each click: the test sees only its own rows.
+        let fresh = move || -> api::Universe {
+            serde_json::from_value(serde_json::json!({
+                "markets": [], "suffix": ".NS", "currency": "INR", "names": {}, "as_of": "2026-11-27",
+                "days_of_history": 500, "n_listings": 120, "n_consider": 120, "n_avoid": 0, "items": items,
+            }))
+            .unwrap()
+        };
+        let u = fresh();
         cx.update_window(window, |_, window, cx| {
             view.update(cx, |v, cx| {
                 v.data = Some(Ok(u));
@@ -1182,6 +1298,36 @@ mod tests {
             window.click("sort-1d", cx);
             window.render_frame(cx);
             assert_eq!(view.read(cx).visible_symbols()[0], "S3.NS");
+            let reset = |cx: &mut App| {
+                view.update(cx, |v, cx| {
+                    v.data = Some(Ok(fresh()));
+                    cx.notify();
+                })
+            };
+            // 0.33: the same header again reverses (S3, today's best, is no longer first) ...
+            window.click("sort-1d", cx);
+            reset(cx);
+            window.render_frame(cx);
+            assert!(view.read(cx).ascending());
+            assert_ne!(view.read(cx).visible_symbols()[0], "S3.NS");
+            // ... and a third time clears it.
+            window.click("sort-1d", cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).sort, None);
+            // The Sort by control sorts too, and its arrow flips the direction.
+            window.click("by-sort-1m", cx);
+            reset(cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).sort, Some("sort-1m"));
+            assert_eq!(view.read(cx).visible_symbols()[0], "S119.NS");
+            window.click("sort-dir", cx);
+            reset(cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).visible_symbols()[0], "S0.NS");
+            // Names sort A-Z by default; the header is clickable.
+            window.click("sort-name", cx);
+            window.render_frame(cx);
+            assert!(view.read(cx).ascending());
         })
         .unwrap();
     }

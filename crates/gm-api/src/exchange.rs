@@ -752,24 +752,93 @@ pub struct UniverseQuery {
     /// Part of a symbol or name.
     q: Option<String>,
     limit: Option<usize>,
-    /// Highest first, over the whole list before the limit: 1d | 3d | 1w | 1m | 1y | vol.
+    /// Over the whole list before the limit (0.33): lean | name | price | value | from_high |
+    /// momentum | 1d | 3d | 1w | 1m | 1y | vol. Each in its natural order (lean: Buy now first;
+    /// name: A–Z; from_high: furthest under first; the rest highest first) unless `dir` says.
     sort: Option<String>,
+    /// asc | desc: overrides the key's natural order.
+    dir: Option<String>,
 }
 
-/// Rows highest first by a column; an unknown or missing column keeps the list's own order.
-fn sort_rows(rows: &mut [&Screened], by: Option<&str>) {
-    let key = |s: &Screened| match by {
-        Some("1d") => s.return_1d,
-        Some("3d") => s.return_3d,
-        Some("1w") => s.return_1w,
-        Some("1m") => s.return_1m,
-        Some("1y") => s.return_1y,
-        Some("vol") => s.vol_annual,
-        _ => 0.0,
+/// The sort keys `sort_rows` knows (0.33), for the API's description and the app's control.
+pub const SORT_KEYS: [&str; 12] = [
+    "lean",
+    "name",
+    "price",
+    "value",
+    "from_high",
+    "momentum",
+    "1d",
+    "3d",
+    "1w",
+    "1m",
+    "1y",
+    "vol",
+];
+
+/// Rows by a column over the whole list (0.33). Each key has a natural order (lean: Buy now,
+/// Wait, Avoid, then none; name: A–Z; from_high: furthest under its 2-year high first; the rest
+/// highest first); `dir` ("asc"/"desc") overrides it. Missing values go last either way; ties by
+/// amount traded. An unknown or missing key keeps the list's own order.
+fn sort_rows(
+    rows: &mut [&Screened],
+    by: Option<&str>,
+    dir: Option<&str>,
+    names: &HashMap<String, String>,
+) {
+    use gm_domain::analysis::lean::Action;
+    use std::cmp::Ordering;
+    let Some(by) = by.filter(|b| SORT_KEYS.contains(b)) else {
+        return;
     };
-    if matches!(by, Some("1d" | "3d" | "1w" | "1m" | "1y" | "vol")) {
-        rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
-    }
+    let number = |s: &Screened| -> Option<f64> {
+        let v = match by {
+            "lean" => Some(match s.lean {
+                Some(Action::BuyNow) => 3.0,
+                Some(Action::Wait) => 2.0,
+                Some(Action::Avoid) => 1.0,
+                None => return None,
+            }),
+            "price" => Some(s.last_close),
+            "value" => Some(s.median_value),
+            "from_high" => s.from_high_2y,
+            "momentum" => s.momentum_12_1,
+            "1d" => Some(s.return_1d),
+            "3d" => Some(s.return_3d),
+            "1w" => Some(s.return_1w),
+            "1m" => Some(s.return_1m),
+            "1y" => Some(s.return_1y),
+            "vol" => Some(s.vol_annual),
+            _ => None,
+        };
+        v.filter(|x| x.is_finite())
+    };
+    let natural_asc = matches!(by, "name" | "from_high");
+    let asc = match dir {
+        Some("asc") => true,
+        Some("desc") => false,
+        _ => natural_asc,
+    };
+    let name = |s: &Screened| {
+        names
+            .get(&s.symbol)
+            .map_or(s.symbol.to_lowercase(), |n| n.to_lowercase())
+    };
+    rows.sort_by(|a, b| {
+        let primary = if by == "name" {
+            name(a).cmp(&name(b))
+        } else {
+            match (number(a), number(b)) {
+                (Some(x), Some(y)) => x.total_cmp(&y),
+                // Missing last, whichever way the list runs.
+                (Some(_), None) => return Ordering::Less,
+                (None, Some(_)) => return Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        };
+        let primary = if asc { primary } else { primary.reverse() };
+        primary.then(b.median_value.total_cmp(&a.median_value))
+    });
 }
 
 /// The screened exchange: what is fit to consider and what to avoid, each with its reason.
@@ -837,7 +906,7 @@ pub async fn universe(
             });
             items.truncate(gm_domain::analysis::screen::MOMENTUM_TOP);
         } else {
-            sort_rows(&mut items, q.sort.as_deref());
+            sort_rows(&mut items, q.sort.as_deref(), q.dir.as_deref(), &b.names);
         }
         items.truncate(q.limit.unwrap_or(200).min(2000));
         let consider = b
@@ -1097,7 +1166,7 @@ pub async fn universe(
                 .unwrap_or(f64::MIN)
                 .total_cmp(&a.momentum_12_1.unwrap_or(f64::MIN))
         }),
-        by => sort_rows(&mut items, by),
+        by => sort_rows(&mut items, by, q.dir.as_deref(), &store.names),
     }
     items.truncate(q.limit.unwrap_or(200).min(2000));
     let consider = screened
@@ -1489,16 +1558,53 @@ mod tests {
             x
         };
         let (a, b, c) = (row("A", 0.1), row("B", 0.5), row("C", -0.2));
+        let none = HashMap::new();
+        let order = |rows: &[&Screened]| rows.iter().map(|s| s.symbol.clone()).collect::<Vec<_>>();
         let mut rows = vec![&a, &b, &c];
-        sort_rows(&mut rows, Some("1y"));
-        assert_eq!(
-            rows.iter().map(|s| s.symbol.as_str()).collect::<Vec<_>>(),
-            ["B", "A", "C"]
-        );
+        sort_rows(&mut rows, Some("1y"), None, &none);
+        assert_eq!(order(&rows), ["B", "A", "C"]);
+        // The other way round.
+        sort_rows(&mut rows, Some("1y"), Some("asc"), &none);
+        assert_eq!(order(&rows), ["C", "A", "B"]);
         // An unknown column keeps the list's order.
         let mut rows = vec![&a, &b, &c];
-        sort_rows(&mut rows, Some("nonsense"));
+        sort_rows(&mut rows, Some("nonsense"), None, &none);
         assert_eq!(rows[0].symbol, "A");
+    }
+
+    /// 0.33: Buy now first, then Wait, Avoid and none, ties by amount traded; names A–Z by the
+    /// company's name; the fall from the high furthest first, missing last both ways.
+    #[test]
+    fn explore_sorts_by_lean_name_and_fall_from_the_high() {
+        use gm_domain::analysis::lean::Action;
+        let row = |sym: &str, lean: Option<Action>, value: f64, high: Option<f64>| {
+            let mut x = gm_domain::analysis::screen::screen(sym, &[0.01; 300], &[1e8; 301], 100.0);
+            x.lean = lean;
+            x.median_value = value;
+            x.from_high_2y = high;
+            x
+        };
+        let w = row("W", Some(Action::Wait), 5e8, Some(-0.1));
+        let b1 = row("B1", Some(Action::BuyNow), 1e8, Some(-0.3));
+        let b2 = row("B2", Some(Action::BuyNow), 9e8, None);
+        let av = row("AV", Some(Action::Avoid), 7e8, Some(-0.5));
+        let n = row("N", None, 8e8, Some(-0.05));
+        let order = |rows: &[&Screened]| rows.iter().map(|s| s.symbol.clone()).collect::<Vec<_>>();
+        let names = HashMap::from([
+            ("W".to_string(), "Zeta Ltd".to_string()),
+            ("B1".to_string(), "alpha Ltd".to_string()),
+        ]);
+        let mut rows = vec![&w, &b1, &b2, &av, &n];
+        sort_rows(&mut rows, Some("lean"), None, &names);
+        assert_eq!(order(&rows), ["B2", "B1", "W", "AV", "N"]);
+        sort_rows(&mut rows, Some("lean"), Some("asc"), &names);
+        assert_eq!(order(&rows), ["AV", "W", "B2", "B1", "N"]);
+        sort_rows(&mut rows, Some("name"), None, &names);
+        assert_eq!(order(&rows), ["B1", "AV", "B2", "N", "W"]);
+        sort_rows(&mut rows, Some("from_high"), None, &names);
+        assert_eq!(order(&rows), ["AV", "B1", "W", "N", "B2"]);
+        sort_rows(&mut rows, Some("from_high"), Some("desc"), &names);
+        assert_eq!(order(&rows), ["N", "W", "B1", "AV", "B2"]);
     }
 
     #[test]
