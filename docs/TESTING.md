@@ -19,10 +19,21 @@ scripts/check.sh --live               # also hit real Yahoo and OpenFIGI (run be
 | Rust format | `cargo fmt --all -- --check` |
 | Rust lint | `cargo clippy --workspace --all-targets --all-features -- -D warnings` |
 | Rust tests | `cargo test --workspace --all-features` |
-| Dependency audit | `cargo audit --deny warnings` (skipped if not installed; CI always runs it) |
+| Dependency audit | `cargo audit --deny warnings` (skipped if not installed; CI runs it whenever Rust is touched) |
 | The app (macOS) | `cd apps/desktop`: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (GPUI UI tests and logic) |
 | The app for the browser | `cargo +nightly-2026-10-31 check --lib --target wasm32-unknown-unknown` (warnings fail) |
 | Web app smoke | `scripts/build_web.sh`, serve it, `tests/browser/smoke.mjs` in Chromium and WebKit (skipped without the web toolchain or with `--fast`) |
+
+**CI runs what a pull request touches (0.34).** A `changes` job lists the PR's files:
+- **The Rust checks** (fmt, clippy, tests, audit) run for `crates/`, `Cargo.*`, and the two docs
+  the tests read: `docs/CONSTANTS.md` and `docs/WRITING.md`.
+- **The image and browser smoke** run for the server crates (not the study binaries in
+  `crates/gm-api/src/bin`), `apps/desktop/`, the Dockerfile and `tests/browser/`.
+- **The macOS desktop job** runs for `apps/desktop/` and `crates/gm-domain` (its only path
+  dependency).
+- **Always:** a change to `ci.yml` runs everything, and so does every push to `main`.
+- **The required `quality` check** always reports. It fails if the `changes` job failed, so a
+  skipped check never passes by default.
 
 The React site and its Vitest, Playwright and axe suites were retired on 29 Nov 2026 (#171): the
 web app is the GPUI app compiled to WebAssembly. Its UI tests run headless GPUI windows with real

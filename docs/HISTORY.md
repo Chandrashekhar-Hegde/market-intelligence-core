@@ -695,3 +695,21 @@ Plans: `docs/plans/phase-0.29.md`, `phase-0.30-0.32.md`, `phase-0.33.md`. In sho
   - the S&P 500 reversal hint was retested on point-in-time members;
   - the last five screens were walked.
 
+## 17 Dec: rules judged live, a lead without typed numbers, and the owner's penny rule tested (0.34)
+Plan: `docs/plans/phase-0.34.md`.
+- **Live intraday rules** are judged on their own record, by sessions, not trades: trades on one
+  day move together. A rule is hidden after 10 sessions with t ≤ −2. Judged that way, the US
+  rules' losses were still within chance after 4 sessions.
+- **The Brief's lead:** the model writes tokens such as `{M1}`, and the app fills in the figures.
+  Rejected leads are kept with their reasons.
+- **The holder band** is retested only on days after its choice; it decides 20% or 30% around
+  June 2027.
+- **The owner's "stagnant penny share" rule** was written down (§25), tested and not applied. On
+  NSE such shares did better; in the US they lost half more often. The owner decides on a
+  US-only version.
+- **CI:**
+  - #366 merged with its macOS check cancelled: only `quality` is required, and the merge script
+    stopped only on failures. It passed afterwards on `main`.
+  - The merge script now needs every check to pass.
+  - CI now runs only the checks a pull request can affect.
+

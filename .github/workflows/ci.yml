@@ -6,49 +6,100 @@ on:
   pull_request:
 
 jobs:
-  quality:
+  # What a pull request touched, so it runs only the checks that can see the change. Pushes to
+  # main run everything. Docs that tests read (CONSTANTS.md: the constants register; WRITING.md:
+  # compiled into explain.rs) count as Rust; the desktop app depends only on gm-domain.
+  changes:
     runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.f.outputs.rust }}
+      web: ${{ steps.f.outputs.web }}
+      desktop: ${{ steps.f.outputs.desktop }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: f
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            printf 'rust=true\nweb=true\ndesktop=true\n' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "origin/$BASE...HEAD")
+          echo "$files"
+          has() { echo "$files" | grep -qE "$1|^\.github/workflows/ci\.yml$" && echo true || echo false; }
+          rust=$(has '^crates/|^Cargo\.(toml|lock)$|^rust-toolchain|^\.cargo/|^docs/(CONSTANTS|WRITING)\.md$')
+          # Study binaries (crates/gm-api/src/bin) are not in the image: no web smoke for them.
+          web=$(files=$(echo "$files" | grep -v '^crates/gm-api/src/bin/'); has '^crates/|^Cargo\.(toml|lock)$|^apps/desktop/|^Dockerfile$|^docker-entrypoint\.sh$|^\.dockerignore$|^tests/browser/|^scripts/build_web\.sh$|^docs/WRITING\.md$')
+          desktop=$(has '^apps/desktop/|^crates/gm-domain/')
+          printf 'rust=%s\nweb=%s\ndesktop=%s\n' "$rust" "$web" "$desktop" | tee -a "$GITHUB_OUTPUT"
+
+  # The required check: it always reports, and runs the steps this change needs.
+  quality:
+    needs: changes
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      RUST: ${{ needs.changes.outputs.rust }}
+      WEB: ${{ needs.changes.outputs.web }}
+    steps:
+      - name: Changed-files check succeeded (a skipped check must not pass by default)
+        run: '[ "${{ needs.changes.result }}" = success ]'
+      - uses: actions/checkout@v5
+        if: env.RUST == 'true' || env.WEB == 'true'
       - uses: dtolnay/rust-toolchain@stable
+        if: env.RUST == 'true'
         with:
           components: clippy,rustfmt
       - uses: Swatinem/rust-cache@v2
+        if: env.RUST == 'true'
       - name: Format
+        if: env.RUST == 'true'
         run: cargo fmt --all -- --check
       - name: Clippy
+        if: env.RUST == 'true'
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Tests
+        if: env.RUST == 'true'
         run: cargo test --workspace --all-features
       - uses: taiki-e/install-action@v2
+        if: env.RUST == 'true'
         with:
           tool: cargo-audit
       - name: Audit dependencies
+        if: env.RUST == 'true'
         run: cargo audit --deny warnings
       - name: Docker build
+        if: env.WEB == 'true'
         run: docker build -t market-intelligence-core:ci .
       # The web app is the GPUI app compiled to WebAssembly (built inside the image): start the
       # real image and check the app starts in Chromium and WebKit.
       - name: Start the image
+        if: env.WEB == 'true'
         run: |
           docker run -d --name gm -p 8000:8000 market-intelligence-core:ci
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 2; done
       - uses: actions/setup-node@v6
+        if: env.WEB == 'true'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: tests/browser/package-lock.json
       - name: Install browser smoke
+        if: env.WEB == 'true'
         run: npm ci && npx playwright install --with-deps chromium webkit
         working-directory: tests/browser
       - name: Browser smoke (the app starts, draws and calls the API)
+        if: env.WEB == 'true'
         run: mkdir -p shots && node smoke.mjs http://127.0.0.1:8000/ shots
         working-directory: tests/browser
       - name: Server log on failure
-        if: failure()
+        if: failure() && env.WEB == 'true'
         run: docker logs gm | tail -100
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.WEB == 'true'
         with:
           name: browser-smoke
           path: tests/browser/shots
@@ -56,6 +107,8 @@ jobs:
   # The native desktop app (GPUI) is its own workspace and toolchain (apps/desktop/rust-toolchain.toml);
   # it is built where GPUI's Metal backend lives. Free for public repositories.
   desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: macos-latest
     defaults:
       run:
