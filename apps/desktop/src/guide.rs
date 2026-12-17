@@ -61,7 +61,7 @@ fn how_to_read_a_lean(cx: &App) -> Div {
         )
         .child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child("The lights behind it"))
         .child(vote("Trend", State::For, "above its 200-day average", "Green when the price is above its average of the last 200 days."))
-        .child(vote("Momentum", State::Against, "down over the past year", "Red when the past year (leaving out the last month) fell."))
+        .child(vote("Momentum", State::Against, "down from a year ago to a month ago", "Red when the past year (leaving out the last month) fell."))
         .child(vote("Swings", State::Against, "swinging more than usual", "Red when it moves more than usual: wait for it to settle."))
         .child(vote("Big fall", State::Neutral, "none this month", "Red after one of its worst days in the last month: moves stay larger for weeks after."))
         .child(vote("News", State::Against, "bad news today", "Today's headlines about it. Bad news can hold a share back; good news never makes it Buy now, because on NSE news showed no edge after its day."))

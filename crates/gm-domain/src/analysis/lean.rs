@@ -561,7 +561,14 @@ pub fn lean(closes: &[f64], news: Option<i8>, five_star: Option<bool>) -> Option
         Vote {
             name: "Momentum".into(),
             state: momentum,
-            words: word(momentum, "up over the past year", "down over the past year"),
+            // Measured from a year ago to a month ago (the last month left out), so it can be
+            // "up" while the past year to today is down after a weak month (Bharti Airtel on
+            // 17 Dec 2026: −1.3% on the year, −5.9% the last month). Said exactly (0.33).
+            words: word(
+                momentum,
+                "up from a year ago to a month ago",
+                "down from a year ago to a month ago",
+            ),
         },
         Vote {
             name: "Swings".into(),
