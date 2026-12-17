@@ -96,7 +96,7 @@ jobs:
           key: nse-days-${{ github.run_id }}
           restore-keys: nse-days-
       - name: Build the studies
-        run: cargo build --release -p gm-api --bin five_star --bin lean_study --bin claims
+        run: cargo build --release -p gm-api --bin five_star --bin lean_study --bin claims --bin holder_band
       - name: Top up NSE's daily files (about 30 minutes the first time)
         run: target/release/five_star
       - name: Keep the NSE daily files for the next run
@@ -107,6 +107,11 @@ jobs:
           key: nse-days-${{ github.run_id }}
       - name: Re-run the lean study
         run: target/release/lean_study
+      - name: Retest the holder band on days after the choice (0.34; reported, never fails the run)
+        continue-on-error: true
+        run: |
+          target/release/holder_band --since 2026-12-17
+          cat target/holder_band/results.md >> "$GITHUB_STEP_SUMMARY"
       - name: Compare with what the app quotes
         id: claims
         run: target/release/claims
@@ -127,3 +132,4 @@ jobs:
             target/lean_study/*.json
             target/claims/report.md
             target/five_star/results.md
+            target/holder_band/results.md
