@@ -484,10 +484,83 @@ in India, like a terminal's top story but in plain English. Use ONLY the facts i
 given. In 2 or 3 sentences say what is moving markets right now and what it means for the sell, \
 buy and watch lists, naming the shares. Describe a market's move only from moved_today (what \
 actually happened); news_leans are what headlines point to, kept only where the market moved that \
-way. News never changes a lean; it is context. Copy numbers exactly as written in the facts; never add a number, a price target \
-or a forecast that is not in the facts. Never show a field name. Reply with the sentences only.";
+way. News never changes a lean; it is context. Each move in moved_today ends in a token such as \
+{M1}: write that token, braces and all, where the move's size goes, right after the market it \
+belongs to, and the app replaces it with words like \"down 0.24%\". Never write a digit yourself, \
+and never a price target or a forecast. Never show a field name. Reply with the sentences only.";
 
-/// Every number in the model's bullets must appear in the facts (or the fixed section titles).
+/// Fills the lead's tokens with their moves (0.34). The model writes `{M1}` and never a digit
+/// (delexicalisation, Wen et al. 2015): a typed number, an unknown token or a stray brace
+/// rejects the lead, with the reason.
+pub fn fill_slots(text: &str, slots: &[(String, String)]) -> Result<String, &'static str> {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find(['{', '}']) {
+        let (before, after) = rest.split_at(open);
+        let close = after.find('}').filter(|_| after.starts_with('{'));
+        let Some(close) = close else {
+            return Err("a stray brace");
+        };
+        let Some((_, fill)) = slots.iter().find(|(t, _)| *t == after[..=close]) else {
+            return Err("a token that isn't in the facts");
+        };
+        out.push_str(before);
+        out.push_str(fill);
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    // Digits the model typed itself, apart from names such as NIFTY 50.
+    let mut typed = text.to_string();
+    for (t, _) in slots {
+        typed = typed.replace(t.as_str(), "");
+    }
+    for n in [
+        "NIFTY 50",
+        "Nifty 50",
+        "S&P 500",
+        "Nasdaq 100",
+        "NASDAQ 100",
+    ] {
+        typed = typed.replace(n, "");
+    }
+    if typed.chars().any(|c| c.is_ascii_digit()) {
+        return Err("a number typed by the model");
+    }
+    Ok(out)
+}
+
+/// The model's leads that failed a check, newest last, so the reasons can be read (0.34).
+const REJECTED_KEPT: usize = 20;
+
+fn keep_rejected(old: Option<&Value>, add: Option<Value>) -> Vec<Value> {
+    let mut v: Vec<Value> = old
+        .and_then(|o| o["rejected"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    v.extend(add);
+    let drop = v.len().saturating_sub(REJECTED_KEPT);
+    v.drain(..drop);
+    v
+}
+
+/// Today's model leads (UTC day): how many were asked for and how many passed (0.34).
+fn tally(
+    old: Option<&Value>,
+    now: chrono::DateTime<chrono::Utc>,
+    asked: bool,
+    passed: bool,
+) -> Value {
+    let day = now.date_naive().to_string();
+    let t = old
+        .map(|o| &o["lead_tally"])
+        .filter(|t| t["day"] == day.as_str());
+    let n = |k: &str| t.and_then(|t| t[k].as_u64()).unwrap_or(0);
+    serde_json::json!({"day": day, "asked": n("asked") + asked as u64, "passed": n("passed") + passed as u64})
+}
+
+/// Every number in the bullets must appear in the facts (or the fixed section titles): the
+/// template's own check now; the model's lead writes tokens instead (0.34).
+#[cfg(test)]
 pub fn numbers_traceable(sections: &[Section], facts_text: &str) -> bool {
     // Names with numbers in them are not figures: NIFTY 50, S&P 500, Nasdaq 100.
     let allowed = format!("{facts_text} 1 day 3 days 3+ years 6 NIFTY 50 S&P 500 Nasdaq 100");
@@ -660,6 +733,36 @@ pub async fn refresh(state: &AppState) {
     }
     f["moved_today"] = serde_json::json!(moved);
     f["news_leans"] = serde_json::json!(agree);
+    // What the model sees: each move's size as a token it copies (0.34).
+    let slots: Vec<(String, String)> = moved
+        .iter()
+        .enumerate()
+        .filter_map(|(k, m)| {
+            let pct: f64 = m
+                .rsplit(": ")
+                .next()?
+                .trim_end_matches("% today")
+                .parse()
+                .ok()?;
+            let dir = if pct < 0.0 { "down" } else { "up" };
+            Some((
+                format!("{{M{}}}", k + 1),
+                format!("{dir} {:.2}%", pct.abs()),
+            ))
+        })
+        .collect();
+    let mut for_model = f.clone();
+    for_model["moved_today"] = serde_json::json!(
+        moved
+            .iter()
+            .zip(&slots)
+            .map(|(m, (t, fill))| format!(
+                "{}: {} today, written {t}",
+                m.rsplit_once(": ").map_or(m.as_str(), |x| x.0),
+                fill.split(' ').next().unwrap_or("")
+            ))
+            .collect::<Vec<_>>()
+    );
     let key = facts_key(&f);
     let now = chrono::Utc::now();
     let previous = state
@@ -695,28 +798,36 @@ pub async fn refresh(state: &AppState) {
         .and_then(|o| o["lead_tried_at"].as_str())
         .and_then(|t| t.parse::<chrono::DateTime<chrono::Utc>>().ok());
     let mut lead_tried_at = tried;
+    let mut rejected = None;
+    let (mut asked, mut passed) = (false, false);
     if let Some(llm) = &state.llm
         && ask_model(old.and_then(|o| o["facts_key"].as_u64()), key, tried, now)
     {
         lead_tried_at = Some(now);
-        let facts_text = f.to_string();
-        match llm.complete(PROMPT, &facts_text).await {
+        match llm.complete(PROMPT, &for_model.to_string()).await {
             Ok(reply) => {
+                asked = true;
                 let reply = reply.trim().to_string();
-                let check = [Section {
-                    title: String::new(),
-                    bullets: vec![reply.clone()],
-                }];
-                if reply.is_empty() || reply.contains('{') {
-                    note = Some(
-                        "the model's reply wasn't usable, so the lead is the app's own".to_string(),
-                    );
-                } else if numbers_traceable(&check, &facts_text) && numbers_named(&reply, &f) {
-                    lead = reply;
-                    writer = llm.model().to_string();
-                    lead_at = now;
-                } else {
-                    note = Some("the model used a number that isn't in the facts, or put one against the wrong market, so the lead is the app's own".to_string());
+                let why = match fill_slots(&reply, &slots) {
+                    _ if reply.is_empty() => Err("an empty reply"),
+                    Ok(filled) if numbers_named(&filled, &f) => Ok(filled),
+                    Ok(_) => Err("a move put against the wrong market"),
+                    Err(e) => Err(e),
+                };
+                match why {
+                    Ok(filled) => {
+                        passed = true;
+                        lead = filled;
+                        writer = llm.model().to_string();
+                        lead_at = now;
+                    }
+                    Err(why) => {
+                        note = Some(format!(
+                            "the model's lead had {why}, so the lead is the app's own"
+                        ));
+                        rejected =
+                            Some(serde_json::json!({"at": now, "text": reply, "reason": why}));
+                    }
                 }
             }
             Err(e) => {
@@ -743,6 +854,8 @@ pub async fn refresh(state: &AppState) {
             "events": f["events"],
             "facts": f,
             "facts_key": key,
+            "rejected": keep_rejected(old, rejected),
+            "lead_tally": tally(old, now, asked, passed),
         }),
     );
 }
@@ -841,6 +954,80 @@ mod tests {
         // A clause that names nothing keeps the old rule; a figure not in the facts fails.
         assert!(super::numbers_named("Prices moved 0.24% on the day.", &f));
         assert!(!super::numbers_named("Prices moved 9.99% on the day.", &f));
+    }
+
+    /// 0.34: the model writes tokens, the app writes the figures.
+    #[test]
+    fn the_lead_s_figures_come_from_tokens_the_app_fills() {
+        let f = serde_json::json!({"moved_today": [
+            "Indian shares (NIFTY 50): -0.24% today",
+            "Dollar in rupees (up = weaker rupee): -0.27% today"]});
+        let slots = vec![
+            ("{M1}".to_string(), "down 0.24%".to_string()),
+            ("{M2}".to_string(), "down 0.27%".to_string()),
+        ];
+        let filled = super::fill_slots(
+            "The NIFTY 50 is {M1} today, and the Dollar is {M2}.",
+            &slots,
+        );
+        assert_eq!(
+            filled.as_deref(),
+            Ok("The NIFTY 50 is down 0.24% today, and the Dollar is down 0.27%.")
+        );
+        assert!(super::numbers_named(filled.as_ref().unwrap(), &f));
+        // A number typed by the model, an unknown token and a stray brace are each rejected.
+        assert_eq!(
+            super::fill_slots("The NIFTY 50 is down 0.24%.", &slots),
+            Err("a number typed by the model")
+        );
+        assert_eq!(
+            super::fill_slots("The NIFTY 50 is {M9}.", &slots),
+            Err("a token that isn't in the facts")
+        );
+        assert_eq!(
+            super::fill_slots("The NIFTY 50 is {M1.", &slots),
+            Err("a stray brace")
+        );
+        // A token put against the wrong market still fails the named check.
+        let swapped = super::fill_slots("The NIFTY 50 is {M2} today.", &slots).unwrap();
+        assert!(!super::numbers_named(&swapped, &f), "{swapped}");
+        // At most 20 rejected leads are kept, the newest last.
+        let mut old = serde_json::json!({"rejected": []});
+        for k in 0..25 {
+            old["rejected"] =
+                serde_json::json!(super::keep_rejected(Some(&old), Some(serde_json::json!(k))));
+        }
+        let kept = old["rejected"].as_array().unwrap();
+        assert_eq!(
+            (kept.len(), kept[0].as_i64(), kept[19].as_i64()),
+            (20, Some(5), Some(24))
+        );
+        // Today's tally starts again on a new day.
+        let now = chrono::Utc::now();
+        let t = super::tally(
+            Some(
+                &serde_json::json!({"lead_tally": {"day": now.date_naive().to_string(), "asked": 3, "passed": 1}}),
+            ),
+            now,
+            true,
+            true,
+        );
+        assert_eq!(
+            (t["asked"].as_u64(), t["passed"].as_u64()),
+            (Some(4), Some(2))
+        );
+        let t = super::tally(
+            Some(
+                &serde_json::json!({"lead_tally": {"day": "2020-01-01", "asked": 3, "passed": 1}}),
+            ),
+            now,
+            true,
+            false,
+        );
+        assert_eq!(
+            (t["asked"].as_u64(), t["passed"].as_u64()),
+            (Some(1), Some(0))
+        );
     }
 
     use super::*;
