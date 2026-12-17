@@ -100,6 +100,11 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R92 | Barroso, P. & Detzel, A. (2021). Do limits to arbitrage explain the benefits of volatility-managed portfolios? *Journal of Financial Economics* 140(3), 744–767. | doi:10.1016/j.jfineco.2021.02.009 |
 | R93 | Maheshwari, S. & Dhankar, R. S. (2017). Momentum anomaly: evidence from the Indian stock market. *Journal of Advances in Management Research* 14(1), 3–22. | doi:10.1108/JAMR-11-2015-0081 |
 | R94 | Joshipura, M. & Joshipura, N. (2020). Low-risk effect: evidence, explanations and approaches to enhancing the performance of low-risk investment strategies. *Investment Management and Financial Innovations* 17(2), 128–145. | doi:10.21511/imfi.17(2).2020.11 |
+| R95 | Petersen, M. A. (2009). Estimating standard errors in finance panel data sets: comparing approaches. *Review of Financial Studies* 22(1), 435–480. | doi:10.1093/rfs/hhn053 |
+| R96 | Wen, T.-H., Gašić, M., Mrkšić, N., Su, P.-H., Vandyke, D. & Young, S. (2015). Semantically conditioned LSTM-based natural language generation for spoken dialogue systems. *EMNLP 2015*, 1711–1721. | doi:10.18653/v1/D15-1199 |
+| R97 | De Bondt, W. F. M. & Thaler, R. (1985). Does the stock market overreact? *Journal of Finance* 40(3), 793–805. | AFA Papers and Proceedings, Jul 1985 |
+| R98 | Moskowitz, T. J. & Grinblatt, M. (1999). Do industries explain momentum? *Journal of Finance* 54(4), 1249–1290. | doi:10.1111/0022-1082.00146 |
+| R99 | Bali, T. G., Cakici, N. & Whitelaw, R. F. (2011). Maxing out: Stocks as lotteries and the cross-section of expected returns. *Journal of Financial Economics* 99(2), 427–446. | RePEc eee:jfinec:v:99:y:2011:i:2:p:427-446 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;
