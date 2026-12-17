@@ -327,9 +327,37 @@ pub fn record_line(d: &serde_json::Value, tab: &str) -> Option<String> {
             w + k * r["win"].as_f64().unwrap_or(0.0),
         )
     });
+    // Judged by sessions, not trades (0.34): a rule is hidden once its own record lost reliably
+    // over 10 sessions or more.
+    let sessions = rows
+        .iter()
+        .filter_map(|r| r["sessions"].as_u64())
+        .max()
+        .unwrap_or(0);
+    let hidden = rows
+        .iter()
+        .filter(|r| {
+            r["sessions"].as_u64().unwrap_or(0) >= 10 && r["t"].as_f64().is_some_and(|t| t <= -2.0)
+        })
+        .count();
+    let judged = if tab == "h1" || sessions == 0 {
+        String::new()
+    } else if sessions < 10 {
+        format!(
+            " {sessions} sessions so far: each rule is judged after 10, by its sessions, not its trades."
+        )
+    } else if hidden > 0 {
+        format!(
+            " Over {sessions} sessions, {hidden} rule{} lost reliably and {} hidden.",
+            if hidden == 1 { "" } else { "s" },
+            if hidden == 1 { "is" } else { "are" }
+        )
+    } else {
+        format!(" Over {sessions} sessions, none lost reliably.")
+    };
     (n > 0.0).then(|| {
         format!(
-            "Live record so far: {} trades scored, {:+.2}% on average after costs, {:.0}% made money.",
+            "Live record so far: {} trades scored, {:+.2}% on average after costs, {:.0}% made money.{judged}",
             n as u64,
             sum / n * 100.0,
             wins / n * 100.0
@@ -502,6 +530,19 @@ mod tests {
             super::record_line(&d, "m5").unwrap(),
             "Live record so far: 10 trades scored, +0.10% on average after costs, 50% made money."
         );
+        // 0.34: judged by sessions, after ten of them.
+        let judged = |sessions: u64, t: f64| {
+            let mut x = d.clone();
+            x["intraday"]["record"] = serde_json::json!([{"trades": 60, "mean": -0.004, "win": 0.4, "sessions": sessions, "t": t}]);
+            super::record_line(&x, "m5").unwrap()
+        };
+        assert!(judged(5, -3.0).ends_with(
+            "5 sessions so far: each rule is judged after 10, by its sessions, not its trades."
+        ));
+        assert!(
+            judged(12, -2.4).ends_with("Over 12 sessions, 1 rule lost reliably and is hidden.")
+        );
+        assert!(judged(12, -1.0).ends_with("Over 12 sessions, none lost reliably."));
         assert!(super::signal_lines(&d, "m1").0.contains("Upstox"));
         assert!(super::test_rows(&d, "m1").is_empty());
         assert!(super::target_lines(&d).is_none());
