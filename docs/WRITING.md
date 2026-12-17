@@ -60,8 +60,10 @@ to the instructions Gemini gets when it words an answer. Owner's rule, 30 Nov an
 
 Gemini may word a section from its facts: the morning brief (`brief.rs`) and, through
 `POST /api/v1/explain` (`explain.rs`), the "In plain words" box on Instrument. It
-gets these rules in its instructions. Every number it writes must appear in the facts, or its text
-is thrown away and the template is shown instead (`brief.rs::numbers_traceable`, reused by
-`explain.rs`). To review every sentence at once, run `bin/wording_review.rs` (see AGENTS.md); it
+gets these rules in its instructions. The brief's lead has no numbers typed by the model: it
+writes a token such as `{M1}` for each move, the app fills in "down 0.24%", and the filled lead
+must still name the right market for each figure (`brief.rs::fill_slots`, `numbers_named`, 0.34).
+Any other text it writes is thrown away if a number in it is not in the facts, and the template
+is shown instead. To review every sentence at once, run `bin/wording_review.rs` (see AGENTS.md); it
 only suggests, and a person applies what keeps the maths true. The template
 follows these rules too, so the app reads well with no model at all.
