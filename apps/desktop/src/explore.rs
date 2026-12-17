@@ -35,6 +35,9 @@ pub struct ExploreView {
     sort: Option<&'static str>,
     /// The sort's direction: None is the column's natural order (0.33).
     asc: Option<bool>,
+    /// The server's whole-list sort didn't arrive: the rows on screen are sorted, the rest not
+    /// (0.35).
+    sort_failed: bool,
     /// The latest trade per symbol shown (symbol with its exchange suffix).
     live: std::collections::HashMap<String, api::Tick>,
     /// The list's explanations are shown (0.30: the list first, the words on a click).
@@ -86,6 +89,7 @@ impl ExploreView {
             page: 0,
             sort: None,
             asc: None,
+            sort_failed: false,
             live: std::collections::HashMap::new(),
             explain: false,
             _task: None,
@@ -127,6 +131,12 @@ impl ExploreView {
             .unwrap_or(matches!(self.sort, Some("sort-name" | "sort-from_high")))
     }
 
+    /// The sort runs against its column's natural order (a header clicked twice, or Reverse).
+    fn reversed(&self) -> bool {
+        self.asc
+            .is_some_and(|a| a != matches!(self.sort, Some("sort-name" | "sort-from_high")))
+    }
+
     /// Picks a sort, as a header click or the Sort by control does: a new column in its natural
     /// order, the same column again reversed, a third time off (0.33).
     fn pick_sort(&mut self, id: &'static str, cx: &mut Context<Self>) {
@@ -144,36 +154,44 @@ impl ExploreView {
         cx.notify();
     }
 
-    /// The listings in the chosen order. Moves and swings are sorted here too, so live prices
-    /// reorder the page; the other columns keep the server's order over the whole list.
+    /// The listings in the chosen order. Every sort orders the rows on screen at once, the way
+    /// the server does (0.35: the click used to leave the old order up until the server answered,
+    /// 1-2 s on production, so "Buy now first" sat over rows that said Wait). The server's answer
+    /// then brings the order over the whole list; moves and swings use live prices too.
     fn sorted<'a>(&self, u: &'a api::Universe) -> Vec<&'a api::Listing> {
         let mut rows: Vec<&api::Listing> = u.items.iter().collect();
-        let key = |l: &api::Listing| {
+        let Some(sort) = self.sort else {
+            return rows;
+        };
+        let key = |l: &api::Listing| -> SortKey {
             let tick = self.live.get(&format!("{}{}", l.symbol, u.suffix));
             // The same base as the columns on screen (#247).
             let live_move = tick
                 .filter(|t| after_file(&t.at, u.as_of.as_deref()))
                 .map_or(0.0, |t| t.change_pct / 100.0);
-            match self.sort {
-                Some("sort-1d") => tick.map_or(l.return_1d, |t| t.change_pct / 100.0),
-                Some("sort-3d") => with_today(l.return_3d, live_move),
-                Some("sort-1w") => with_today(l.return_1w, live_move),
-                Some("sort-1m") => with_today(l.return_1m, live_move),
-                Some("sort-1y") => with_today(l.return_1y, live_move),
-                Some("sort-vol") => l.vol_annual,
-                _ => 0.0,
-            }
+            SortKey::Num(match sort {
+                "sort-1d" => Some(tick.map_or(l.return_1d, |t| t.change_pct / 100.0)),
+                "sort-3d" => Some(with_today(l.return_3d, live_move)),
+                "sort-1w" => Some(with_today(l.return_1w, live_move)),
+                "sort-1m" => Some(with_today(l.return_1m, live_move)),
+                "sort-1y" => Some(with_today(l.return_1y, live_move)),
+                "sort-vol" => Some(l.vol_annual),
+                "sort-lean" => lean_rank(u.leans.get(&l.symbol).and_then(|r| r.action)),
+                "sort-value" => Some(l.median_value),
+                "sort-price" => Some(l.last_close),
+                "sort-from_high" => l.from_high_2y,
+                "sort-momentum" => l.momentum_12_1,
+                "sort-name" => {
+                    return SortKey::Text(
+                        u.names
+                            .get(&l.symbol)
+                            .map_or(l.symbol.to_lowercase(), |n| n.to_lowercase()),
+                    );
+                }
+                _ => return SortKey::Num(None),
+            })
         };
-        if matches!(
-            self.sort,
-            Some("sort-1d" | "sort-3d" | "sort-1w" | "sort-1m" | "sort-1y" | "sort-vol")
-        ) {
-            let asc = self.ascending();
-            rows.sort_by(|a, b| {
-                let o = key(b).total_cmp(&key(a));
-                if asc { o.reverse() } else { o }
-            });
-        }
+        order_rows(&mut rows, self.ascending(), key);
         rows
     }
 
@@ -240,6 +258,9 @@ impl ExploreView {
                 {
                     v.markets = u.markets.clone();
                 }
+                // An answer that failed keeps the list on screen; with a sort on, say that only
+                // these rows are sorted (0.35).
+                v.sort_failed = data.is_err() && v.data.is_some() && v.sort.is_some();
                 if data.is_ok() || v.data.is_none() {
                     v.data = Some(data);
                 }
@@ -639,6 +660,13 @@ impl Render for ExploreView {
                     .child(div().text_color(muted).child("Sort by"))
                     .children(options.into_iter().map(|(id, label)| {
                         let on = self.sort == Some(id);
+                        // The words say the direction (0.35): reversed, "Buy now first" reads
+                        // "Don't buy now first", not the same words with a small arrow.
+                        let label = if on && self.reversed() {
+                            reversed_words(id).unwrap_or(label)
+                        } else {
+                            label
+                        };
                         Button::new(SharedString::from(format!("by-{id}")))
                             .label(label)
                             .compact()
@@ -652,11 +680,7 @@ impl Render for ExploreView {
                     }))
                     .children(self.sort.map(|_| {
                         Button::new("sort-dir")
-                            .label(if self.ascending() {
-                                "▲ Low to high"
-                            } else {
-                                "▼ High to low"
-                            })
+                            .label("Reverse")
                             .compact()
                             .ghost()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -676,6 +700,13 @@ impl Render for ExploreView {
                                 this.load(cx);
                                 cx.notify();
                             }))
+                    }))
+                    .children(self.sort_failed.then(|| {
+                        div()
+                            .id("sort-failed")
+                            .test_support()
+                            .text_color(muted)
+                            .child("Couldn't sort the whole list (no answer from the server): the rows here are sorted, the rest of the list isn't yet.")
                     }));
                 let pages = total.div_ceil(PAGE).max(1);
                 let pager = h_flex()
@@ -1230,6 +1261,122 @@ mod tests {
         .unwrap();
     }
 
+    /// 0.35: the list as the owner saw it, a lean on every row, in the server's order before
+    /// the sort: Wait, Avoid, Buy now, no lean, Buy now.
+    fn mixed() -> api::Universe {
+        serde_json::from_value(serde_json::json!({
+            "markets": [], "suffix": ".NS", "currency": "INR", "as_of": "2026-12-16",
+            "names": {"HDFCBANK": "HDFC Bank", "ICICIBANK": "Icici Bank", "BSE": "BSE Limited", "ZEN": "Zen Tech", "ABB": "ABB India"},
+            "days_of_history": 500, "n_listings": 5, "n_consider": 5, "n_avoid": 0,
+            "items": [
+                {"symbol": "HDFCBANK", "etf": false, "median_value": 9e9, "vol_annual": 0.2, "return_1y": 0.1, "worst_fall_1y": -0.1, "last_close": 879.0, "momentum_12_1": null, "from_high_2y": -0.05, "reasons": []},
+                {"symbol": "ICICIBANK", "etf": false, "median_value": 8e9, "vol_annual": 0.2, "return_1y": 0.1, "worst_fall_1y": -0.1, "last_close": 1633.0, "momentum_12_1": null, "from_high_2y": -0.20, "reasons": []},
+                {"symbol": "BSE", "etf": false, "median_value": 7e9, "vol_annual": 0.4, "return_1y": 0.9, "worst_fall_1y": -0.2, "last_close": 4038.0, "momentum_12_1": null, "from_high_2y": null, "reasons": []},
+                {"symbol": "ZEN", "etf": false, "median_value": 6e9, "vol_annual": 0.5, "return_1y": -0.3, "worst_fall_1y": -0.4, "last_close": 1200.0, "momentum_12_1": null, "from_high_2y": -0.45, "reasons": []},
+                {"symbol": "ABB", "etf": false, "median_value": 5e9, "vol_annual": 0.3, "return_1y": 0.2, "worst_fall_1y": -0.1, "last_close": 7540.0, "momentum_12_1": null, "from_high_2y": -0.10, "reasons": []}
+            ],
+            "leans": {"HDFCBANK": {"action": "wait"}, "ICICIBANK": {"action": "avoid"},
+                      "BSE": {"action": "buy_now"}, "ABB": {"action": "buy_now"}}
+        }))
+        .unwrap()
+    }
+
+    /// 0.35: each sort orders the rows on screen as the server would (missing last, ties by value).
+    #[test]
+    fn the_rows_on_screen_sort_as_the_server_does() {
+        let u = mixed();
+        let order = |asc: bool, key: &dyn Fn(&api::Listing) -> SortKey| {
+            let mut rows: Vec<&api::Listing> = u.items.iter().collect();
+            order_rows(&mut rows, asc, key);
+            rows.iter()
+                .map(|l| l.symbol.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let lean = |l: &api::Listing| {
+            SortKey::Num(lean_rank(u.leans.get(&l.symbol).and_then(|r| r.action)))
+        };
+        // Buy now first (ties by value: BSE trades more than ABB), then Wait, Avoid, no lean.
+        assert_eq!(order(false, &lean), "BSE,ABB,HDFCBANK,ICICIBANK,ZEN");
+        // Reversed: Avoid first; the row with no lean stays last.
+        assert_eq!(order(true, &lean), "ICICIBANK,HDFCBANK,BSE,ABB,ZEN");
+        let high = |l: &api::Listing| SortKey::Num(l.from_high_2y);
+        assert_eq!(order(true, &high), "ZEN,ICICIBANK,ABB,HDFCBANK,BSE");
+        let name = |l: &api::Listing| SortKey::Text(u.names[&l.symbol].to_lowercase());
+        assert_eq!(order(true, &name), "ABB,BSE,HDFCBANK,ICICIBANK,ZEN");
+        assert_eq!(reversed_words("sort-lean"), Some("Don't buy now first"));
+        assert_eq!(reversed_words("sort-value"), Some("Least traded"));
+    }
+
+    /// 0.35: a sort click reorders the rows at once, before the server answers; the words say the
+    /// direction; a failed answer says only these rows are sorted.
+    #[gpui_kit::test]
+    async fn a_sort_click_reorders_the_rows_at_once(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (window, view) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: Point::default(),
+                    size: size(px(1400.), px(900.)),
+                })),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| ExploreView::new(window, cx))
+            })
+            .expect("window")
+        });
+        cx.update_window(window, |_, window, cx| {
+            // The click also asks the server (or a copy on disk): put the unsorted list back
+            // after it, as the screen has before the answer comes.
+            let before_answer = |cx: &mut App| {
+                view.update(cx, |v, cx| {
+                    v.data = Some(Ok(mixed()));
+                    cx.notify();
+                })
+            };
+            before_answer(cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).visible_symbols()[0], "HDFCBANK.NS");
+            window.click("by-sort-lean", cx);
+            before_answer(cx);
+            window.render_frame(cx);
+            assert_eq!(
+                view.read(cx).visible_symbols(),
+                ["BSE.NS", "ABB.NS", "HDFCBANK.NS", "ICICIBANK.NS", "ZEN.NS"]
+            );
+            assert!(window.find("by-sort-lean").visible());
+            // Reverse: the words change, and Avoid comes first.
+            window.click("sort-dir", cx);
+            before_answer(cx);
+            window.render_frame(cx);
+            assert!(view.read(cx).reversed());
+            assert_eq!(view.read(cx).visible_symbols()[0], "ICICIBANK.NS");
+            // Most traded, Name and Price sort on screen too.
+            window.click("by-sort-name", cx);
+            before_answer(cx);
+            window.render_frame(cx);
+            assert!(
+                !view.read(cx).reversed(),
+                "a new sort starts in its natural order"
+            );
+            assert_eq!(view.read(cx).visible_symbols()[0], "ABB.NS");
+            window.click("by-sort-price", cx);
+            before_answer(cx);
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).visible_symbols()[0], "ABB.NS");
+            assert_eq!(view.read(cx).visible_symbols()[1], "BSE.NS");
+            // The server's answer failed: the note says only these rows are sorted.
+            view.update(cx, |v, cx| {
+                v.sort_failed = true;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert!(window.find("sort-failed").visible());
+        })
+        .unwrap();
+    }
+
     #[gpui_kit::test]
     async fn pages_of_fifty_sort_by_a_column_and_ask_live_prices_for_the_page(
         cx: &mut TestAppContext,
@@ -1331,6 +1478,57 @@ mod tests {
         })
         .unwrap();
     }
+}
+
+/// What a row is sorted by: a number (missing ones last, either way) or a name.
+#[derive(Debug, Clone, PartialEq)]
+enum SortKey {
+    Num(Option<f64>),
+    Text(String),
+}
+
+/// The lean's order for "Buy now first", as the server's (`exchange::sort_rows`).
+fn lean_rank(a: Option<gm_domain::analysis::lean::Action>) -> Option<f64> {
+    use gm_domain::analysis::lean::Action;
+    a.map(|a| match a {
+        Action::BuyNow => 3.0,
+        Action::Wait => 2.0,
+        Action::Avoid => 1.0,
+    })
+}
+
+/// Orders rows as the server does (`exchange::sort_rows`): by the key, highest first unless
+/// `asc`, missing values last either way, ties by value traded (most first).
+fn order_rows(rows: &mut [&api::Listing], asc: bool, key: impl Fn(&api::Listing) -> SortKey) {
+    use std::cmp::Ordering;
+    rows.sort_by(|a, b| {
+        let primary = match (key(a), key(b)) {
+            (SortKey::Text(x), SortKey::Text(y)) => x.cmp(&y),
+            (SortKey::Num(Some(x)), SortKey::Num(Some(y))) => x.total_cmp(&y),
+            (SortKey::Num(Some(_)), SortKey::Num(None)) => return Ordering::Less,
+            (SortKey::Num(None), SortKey::Num(Some(_))) => return Ordering::Greater,
+            _ => Ordering::Equal,
+        };
+        let primary = if asc { primary } else { primary.reverse() };
+        primary.then(b.median_value.total_cmp(&a.median_value))
+    });
+}
+
+/// A sort's words when it runs the other way (0.35).
+fn reversed_words(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "sort-lean" => "Don't buy now first",
+        "sort-1d" => "Today, lowest first",
+        "sort-1w" => "Past week, lowest first",
+        "sort-1m" => "Past month, lowest first",
+        "sort-1y" => "Past year, lowest first",
+        "sort-value" => "Least traded",
+        "sort-from_high" => "Nearest its high",
+        "sort-vol" => "Calmest first",
+        "sort-name" => "Name, Z to A",
+        "sort-price" => "Price, lowest first",
+        _ => return None,
+    })
 }
 
 /// A period's return to the file's close, carried on to now by today's live move.
