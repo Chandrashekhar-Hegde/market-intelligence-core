@@ -940,6 +940,64 @@ with numbers.
        and has earned nothing since 2013, as the literature found (R89, R90).
      - No US rule; US pages stay facts only.
 
+## 25. "A share that stayed low for years, in an industry that went nowhere, is not a penny prospect"
+1. **Original idea.** The owner's, 17 Dec 2026: "Not everything just because the value of a stock
+   is low actually gets eligible to be a penny or a multi-bagger stock. If a stock value is very
+   low for a long duration… more than 5 years, never improved, or even the market is not
+   improving… it should not be in that particular field." The owner chose "market" to mean the
+   share's industry, and 5 years.
+2. **What we did.** Fixed here on 17 Dec 2026, before the test ran (`bin/stagnant`).
+   - **Gone nowhere:** with prices 5 years back (a session within a week of the date), the
+     share's split-adjusted close at the start is not above its close 5 years earlier.
+   - **Its industry gone nowhere:** among every share in the same market with Yahoo's same
+     industry and prices both at the start and 5 years earlier, the median 5-year return is ≤ 0.
+     With fewer than 5 such shares, unknown, and the share is kept.
+   - **Excluded:** both. Also reported: the share alone, without the industry.
+   - **The penny shares tested:** every tradeable penny share at each start, statements not
+     needed: under ₹50 and ₹10 lakh a day on NSE; under $5 and $100,000 a day in the US
+     (`potential::is_penny`).
+   - **NSE:** starts each 1 January, 2021–2025, from NSE's daily files (2015 onwards, so 5-year
+     look-backs fit). Each start is followed 12 months, the last to the latest day. Shares that
+     stopped trading end at their last trade.
+   - **US (NYSE and NASDAQ):** starts 2024-07-01 and 2025-01-01 on 10-year Yahoo prices,
+     followed to the latest day. Shares that left the exchanges are missing.
+   - **Outcomes, for excluded and kept:** count, median multiple at the end, touched 2× on the
+     way, lost half or more.
+   - **The decision rule:**
+     - **Apply** the exclusion to the penny and multibagger lists if, pooled over the starts,
+       the excluded did worse than the kept in **both** NSE and the US: a lower median multiple
+       **and** a higher share losing half.
+     - **Otherwise,** don't apply it; report to the owner, who decides.
+3. **The maths.**
+   - 5-year return = level(start) / level(start − 5 years) − 1.
+   - An industry's figure is the median of its members' 5-year returns.
+   - Multiples are level(end) / level(start); the peak is the highest level in between.
+4. **Who.** The owner. In the literature both ways:
+   - long-term losers later beat winners (R97);
+   - industries that lagged keep lagging (R98);
+   - lottery-like shares underperform (R99).
+5. **References.** R97, R98, R99.
+6. **Result (17 Dec 2026, `bin/stagnant`): not applied.** The rule written beforehand needed the
+   excluded shares to do worse in both markets. They did not.
+   - **NSE (5 yearly starts, 12 months each):** the excluded did *better*.
+     - **Pooled:** 126 excluded shares, median 1.44× against 1.15× for the 913 kept; lost half
+       or more 2% against 9%.
+     - **By start:** higher medians in 2021–23; almost no shares qualified in 2024–25, after
+       three rising years.
+     - This is what long-term reversal predicts (R97).
+   - **US (NYSE and NASDAQ, 2024-07 and 2025-01 to today):**
+     - **Pooled:** the excluded lost half more often (38% against 31%) at the same median (0.86×).
+     - **The share alone gone nowhere**, industry aside, did worse on both: 0.83× and 35%.
+   - **So:** on NSE the exclusion would have dropped the penny shares that did best; in the US it
+     points the owner's way but is small.
+   - **Data:**
+     - industries known for 1,247 of 1,437 NSE shares and 1,465 of 1,469 US shares;
+     - US shares that left the exchanges are missing;
+     - NSE shares that stopped trading end at their last trade.
+   - **What the app does:** nothing changes. The penny and multibagger lists stay as they were.
+     The owner decides whether to apply a US-only version, which would be a new rule with its own
+     test.
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.
