@@ -125,22 +125,43 @@ fn today(
     Some((bars, (end - start) / 60, n >= end, date))
 }
 
-/// Whether this market, rule and side lost money reliably in the 60-session test (t ≤ −2 over
-/// days, `intraday.json`).
-fn lost(market: &str, rule: &str, side: gm_domain::analysis::intraday::Side) -> bool {
-    lost_side(
-        market,
-        rule,
-        &serde_json::to_value(side).unwrap_or_default(),
-    )
+/// A live record says "lost reliably" only after this many sessions (0.34): trades on one day
+/// move together, so the record is judged by sessions (Petersen 2009), and with fewer than this
+/// its t means little.
+pub const LIVE_MIN_SESSIONS: usize = 10;
+
+/// Whether this market, rule and side lost money reliably: in the 60-session test (t ≤ −2 over
+/// days, `intraday.json`), or in its own live record (0.34: `LIVE_MIN_SESSIONS` or more sessions,
+/// t ≤ −2 over them).
+fn lost(
+    market: &str,
+    rule: &str,
+    side: gm_domain::analysis::intraday::Side,
+    record: &[Value],
+) -> bool {
+    let side = serde_json::to_value(side).unwrap_or_default();
+    lost_side(market, rule, &side) || lost_live(record, market, rule, &side)
 }
 
 /// The same for a recorded row ("long"/"short"), so the last session hides what the live list
 /// hides (0.33).
-pub(crate) fn lost_row(market: &str, row: &Value) -> bool {
-    row["rule"]
-        .as_str()
-        .is_some_and(|rule| lost_side(market, rule, &row["side"]))
+pub(crate) fn lost_row(market: &str, row: &Value, record: &[Value]) -> bool {
+    row["rule"].as_str().is_some_and(|rule| {
+        lost_side(market, rule, &row["side"]) || lost_live(record, market, rule, &row["side"])
+    })
+}
+
+/// The live record of this market, rule and side lost reliably (0.34).
+fn lost_live(record: &[Value], market: &str, rule: &str, side: &Value) -> bool {
+    record.iter().any(|r| {
+        r["market"] == market
+            && r["rule"] == rule
+            && r["side"] == *side
+            && r["sessions"]
+                .as_u64()
+                .is_some_and(|n| n as usize >= LIVE_MIN_SESSIONS)
+            && r["t"].as_f64().is_some_and(|t| t <= -2.0)
+    })
 }
 
 fn lost_side(market: &str, rule: &str, side: &Value) -> bool {
@@ -159,6 +180,7 @@ async fn scan(state: &AppState) {
     let now = Utc::now();
     let mut markets: BTreeMap<&'static str, Vec<Value>> = BTreeMap::new();
     let mut finished: Vec<(&'static str, String, Value)> = Vec::new();
+    let so_far = record(state);
     for (market, sym, name) in watched(state) {
         let Ok(d) = state.yahoo.intraday(&sym, "5d").await else {
             continue;
@@ -179,9 +201,9 @@ async fn scan(state: &AppState) {
             if ended {
                 finished.push((market, date.clone(), row.clone()));
             }
-            // Recorded either way, but not shown as a signal where its own test lost money
-            // reliably (0.32): e.g. every currency opening range and VWAP pullback.
-            if !lost(market, rule, t.side) {
+            // Recorded either way, but not shown as a signal where its test (0.32) or its own
+            // live record (0.34) lost money reliably.
+            if !lost(market, rule, t.side, &so_far) {
                 markets.entry(market).or_default().push(row);
             }
         }
@@ -245,12 +267,24 @@ pub(crate) fn spawn(state: AppState) {
 
 /// The live record: per market, rule and side, the finished trades' count, average after costs
 /// and share that made money.
+/// Mean over its standard error; 0 under two values.
+fn t_over(v: &[f64]) -> f64 {
+    let n = v.len() as f64;
+    if n < 2.0 {
+        return 0.0;
+    }
+    let m = v.iter().sum::<f64>() / n;
+    let sd = (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+    if sd > 0.0 { m / (sd / n.sqrt()) } else { 0.0 }
+}
+
 pub(crate) fn record(state: &AppState) -> Vec<Value> {
     let Some(dir) = &state.data_dir else {
         return Vec::new();
     };
     let text = std::fs::read_to_string(dir.join(RECORD)).unwrap_or_default();
-    let mut by: BTreeMap<(String, String, String), Vec<f64>> = BTreeMap::new();
+    // Each variant's results by session (date), so it can be judged by sessions (0.34).
+    let mut by: BTreeMap<(String, String, String), BTreeMap<String, Vec<f64>>> = BTreeMap::new();
     for v in text
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
@@ -263,14 +297,22 @@ pub(crate) fn record(state: &AppState) -> Vec<Value> {
                 r["side"].as_str().unwrap_or("").into(),
             ))
             .or_default()
+            .entry(r["date"].as_str().unwrap_or("").to_string())
+            .or_default()
             .push(x);
         }
     }
     by.into_iter()
-        .map(|((market, rule, side), v)| {
+        .map(|((market, rule, side), days)| {
+            let v: Vec<f64> = days.values().flatten().copied().collect();
             let n = v.len() as f64;
+            let daily: Vec<f64> = days
+                .values()
+                .map(|d| d.iter().sum::<f64>() / d.len() as f64)
+                .collect();
             json!({"market": market, "rule": rule, "side": side, "trades": v.len(),
-                "mean": v.iter().sum::<f64>() / n, "win": v.iter().filter(|x| **x > 0.0).count() as f64 / n})
+                "mean": v.iter().sum::<f64>() / n, "win": v.iter().filter(|x| **x > 0.0).count() as f64 / n,
+                "sessions": daily.len(), "t": t_over(&daily)})
         })
         .collect()
 }
@@ -292,13 +334,51 @@ mod tests {
     #[test]
     fn rules_that_lost_reliably_are_not_shown_live() {
         use gm_domain::analysis::intraday::Side;
-        assert!(super::lost("FX", "Opening range, 15 minutes", Side::Long));
+        let none = [];
+        assert!(super::lost(
+            "FX",
+            "Opening range, 15 minutes",
+            Side::Long,
+            &none
+        ));
         assert!(super::lost(
             "NSE",
             "VWAP pullback from 90 minutes",
-            Side::Long
+            Side::Long,
+            &none
         ));
-        assert!(!super::lost("NSE", "Opening range, 15 minutes", Side::Long));
-        assert!(!super::lost("US", "Opening range, 15 minutes", Side::Short));
+        assert!(!super::lost(
+            "NSE",
+            "Opening range, 15 minutes",
+            Side::Long,
+            &none
+        ));
+        assert!(!super::lost(
+            "US",
+            "Opening range, 15 minutes",
+            Side::Short,
+            &none
+        ));
+    }
+
+    /// 0.34: a live record loses reliably only after enough sessions, judged by sessions.
+    #[test]
+    fn a_live_record_hides_a_rule_after_ten_losing_sessions() {
+        use gm_domain::analysis::intraday::Side;
+        let rule = "Opening range, 15 minutes";
+        let rec = |sessions: usize, t: f64| {
+            [
+                serde_json::json!({"market": "US", "rule": rule, "side": "short",
+                "sessions": sessions, "t": t}),
+            ]
+        };
+        assert!(super::lost("US", rule, Side::Short, &rec(12, -2.5)));
+        assert!(!super::lost("US", rule, Side::Short, &rec(5, -4.0)));
+        assert!(!super::lost("US", rule, Side::Short, &rec(12, -1.5)));
+        assert!(!super::lost("US", rule, Side::Long, &rec(12, -2.5)));
+        // t over sessions: each session's mean, then the mean over its standard error.
+        assert_eq!(super::t_over(&[0.01]), 0.0);
+        let t = super::t_over(&[-0.01, -0.02, -0.03]);
+        assert!((t - (-0.02 / (0.01 / 3f64.sqrt()))).abs() < 1e-9, "{t}");
     }
 }

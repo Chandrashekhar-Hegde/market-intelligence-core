@@ -370,7 +370,7 @@ async fn main() -> anyhow::Result<()> {
                 && x["lost_half"].as_f64().unwrap_or(0.0) > sk["lost_half"].as_f64().unwrap_or(0.0)
         };
         md += &format!(
-            "| {label} | pooled | excluded / alone / kept | {} / {} / {} | {} / {} / {} | | {} / {} / {} |\n",
+            "| {label} | pooled | excluded / alone / kept | {} / {} / {} | {} / {} / {} | | {:.0}% / {:.0}% / {:.0}% |\n",
             sb["n"],
             sa["n"],
             sk["n"],
@@ -383,9 +383,9 @@ async fn main() -> anyhow::Result<()> {
             sk["median"]
                 .as_f64()
                 .map_or("–".into(), |x| format!("{x:.2}×")),
-            format!("{:.0}%", sb["lost_half"].as_f64().unwrap_or(0.0) * 100.0),
-            format!("{:.0}%", sa["lost_half"].as_f64().unwrap_or(0.0) * 100.0),
-            format!("{:.0}%", sk["lost_half"].as_f64().unwrap_or(0.0) * 100.0),
+            sb["lost_half"].as_f64().unwrap_or(0.0) * 100.0,
+            sa["lost_half"].as_f64().unwrap_or(0.0) * 100.0,
+            sk["lost_half"].as_f64().unwrap_or(0.0) * 100.0,
         );
         out.push(json!({"market": label, "starts": per_start, "pooled": {"excluded": sb, "alone": sa, "kept": sk},
             "excluded_worse": worse(&sb), "alone_worse": worse(&sa), "industries_known": industry.len()}));
