@@ -3243,16 +3243,31 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
         "Brief",
         brief.as_ref().map(|(t, _)| when(*t)),
         match brief.as_ref().map(|(_, b)| b) {
-            Some(b) if b["writer"] == "template" => format!(
-                "Rebuilt every 2 minutes; lead in the app's own words ({}).",
-                b["note"]
-                    .as_str()
-                    .unwrap_or("the model hasn't worded one since it last failed")
-            ),
-            Some(b) => format!(
-                "Rebuilt every 2 minutes; lead worded by {}.",
-                b["writer"].as_str().unwrap_or("the model")
-            ),
+            Some(b) => {
+                let lead = if b["writer"] == "template" {
+                    format!(
+                        "lead in the app's own words ({})",
+                        b["note"]
+                            .as_str()
+                            .unwrap_or("the model hasn't worded one since it last failed")
+                    )
+                } else {
+                    format!(
+                        "lead worded by {}",
+                        b["writer"].as_str().unwrap_or("the model")
+                    )
+                };
+                // 0.34: how often today the model's lead passed the figure checks.
+                let t = &b["lead_tally"];
+                let today = match (t["asked"].as_u64(), t["passed"].as_u64()) {
+                    (Some(a), Some(p)) if a > 0 => format!(
+                        " Today {p} of the model's {a} leads passed the figure checks; the last {} that failed are kept with their reasons.",
+                        b["rejected"].as_array().map_or(0, Vec::len)
+                    ),
+                    _ => String::new(),
+                };
+                format!("Rebuilt every 2 minutes; {lead}.{today}")
+            }
             None => "Not written yet.".into(),
         },
     );
