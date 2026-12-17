@@ -63,6 +63,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 ## Plain words (`plain.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
+| `RETEST_SESSIONS` (gm-api `bin/holder_band.rs`, 0.34) | 120 NSE sessions | Judgement | The holder band's retest decides only after about six months of days it never saw |
 | `HOLD_BAND` | 30 points of exposure | Estimated | The holder rule's no-trade band: `bin/holder_band` on 1,361 NSE shares 2016–26, chosen by a rule written beforehand (`docs/plans/phase-0.33.md`) |
 | `KEEP_ABOVE` | 70% | Derived | 1 − `HOLD_BAND`: a smaller cut is inside the band, so "keep" |
 | `STORM_ABOVE` | 95% | Judgement | The lean's swings vote: stormy when volatility is about 5% above its usual (the value the lean was tested with) |
