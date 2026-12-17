@@ -7,16 +7,24 @@
 //! NIFTY 50; the holder rule as `track_record` replays it, with bands of 0, 5, 10, 20 and 30
 //! points of exposure. The rule: adopt the largest band whose median worst-fall saving is at least
 //! 90% of band 0's and whose median Sharpe is no more than 0.01 lower.
+//!
+//! **The retest (0.34):** `holder_band --since 2026-12-17` scores only the days after the choice
+//! (the rule still warms up on the years before). Fixed on 17 Dec 2026 in
+//! `docs/plans/phase-0.34.md`: once there are 120 NSE sessions or more after 16 Dec 2026, switch to
+//! a 20% band only if it beats 30% on both median worst-fall saving and median Sharpe; otherwise
+//! keep 30%. The weekly validate workflow runs it on Saturdays.
 use std::collections::HashMap;
 
 use chrono::NaiveDate;
-use gm_domain::analysis::track_record::{Banded, track_record_band};
+use gm_domain::analysis::track_record::{Banded, track_record_band_since};
 use serde_json::json;
 
 const BANDS: [f64; 5] = [0.0, 0.05, 0.10, 0.20, 0.30];
 const CASH: f64 = 0.07;
 const MIN_VALUE: f64 = 1e7;
 const MIN_DAYS: usize = 500;
+/// The retest needs this many NSE sessions after the choice (0.34).
+const RETEST_SESSIONS: usize = 120;
 
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(f64::total_cmp);
@@ -27,6 +35,12 @@ fn median(mut v: Vec<f64>) -> f64 {
 }
 
 fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let since: Option<NaiveDate> = args
+        .iter()
+        .position(|a| a == "--since")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|d| d.parse().ok());
     let mut files: Vec<_> = std::fs::read_dir("target/five_star/days")?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
@@ -80,7 +94,7 @@ fn main() -> anyhow::Result<()> {
     let replay = |dates: &[NaiveDate], r: &[f64]| -> Option<Vec<Banded>> {
         BANDS
             .iter()
-            .map(|b| track_record_band(dates, r, 252.0, CASH, *b))
+            .map(|b| track_record_band_since(dates, r, 252.0, CASH, *b, since))
             .collect()
     };
     let nifty_r: Vec<(NaiveDate, f64)> = nifty
@@ -100,7 +114,14 @@ fn main() -> anyhow::Result<()> {
         }
     }
     eprintln!("{} shares", runs.len());
-    let mut md = format!(
+    let sessions = since.map(|s| nd.iter().filter(|d| **d >= s).count());
+    let mut md = since.map_or(String::new(), |s| {
+        format!(
+            "Retest: scored only from {s} on ({} NSE sessions so far; the decision needs {RETEST_SESSIONS}).\n\n",
+            sessions.unwrap_or(0)
+        )
+    });
+    md += &format!(
         "{} NSE shares (₹1 crore a day, 2016–26) and NIFTY 50; holder rule replayed weekly, 0.125% a change.\n\n| Band | Median worst fall saved | Median Sharpe | Median growth a year | Median trades a year | Median cost a year | NIFTY 50: worst fall saved, Sharpe, trades a year |\n|---|---|---|---|---|---|---|\n",
         runs.len()
     );
@@ -149,10 +170,29 @@ fn main() -> anyhow::Result<()> {
             "trades_a_year": trades, "cost_a_year": cost, "passes": passes,
             "nifty": n.map(|(s, sh, t)| json!({"worst_fall_saved": s, "sharpe": sh, "trades_a_year": t}))}));
     }
-    md += &format!(
-        "\nAdopted by the rule written beforehand: a band of {:.0}%.\n",
-        adopted * 100.0
-    );
+    if since.is_some() {
+        // 0.34: 20% replaces 30% only if it beats it on both, over enough new sessions.
+        let at = |b: f64, k: &str| {
+            rows.iter()
+                .find(|r| r["band"].as_f64() == Some(b))
+                .and_then(|r| r[k].as_f64())
+                .unwrap_or(f64::NAN)
+        };
+        let better = at(0.20, "worst_fall_saved") > at(0.30, "worst_fall_saved")
+            && at(0.20, "sharpe") > at(0.30, "sharpe");
+        md += &match sessions {
+            Some(n) if n >= RETEST_SESSIONS && better => {
+                "\nDecision: 20% beat 30% on both; switch to 20%.\n".to_string()
+            }
+            Some(n) if n >= RETEST_SESSIONS => "\nDecision: keep 30%.\n".to_string(),
+            _ => "\nToo few sessions yet; no decision.\n".to_string(),
+        };
+    } else {
+        md += &format!(
+            "\nAdopted by the rule written beforehand: a band of {:.0}%.\n",
+            adopted * 100.0
+        );
+    }
     std::fs::create_dir_all("target/holder_band")?;
     std::fs::write(
         "target/holder_band/results.json",

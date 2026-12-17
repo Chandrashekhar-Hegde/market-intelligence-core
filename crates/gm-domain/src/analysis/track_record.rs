@@ -142,6 +142,19 @@ pub fn track_record_band(
     cash_rate: f64,
     band: f64,
 ) -> Option<Banded> {
+    track_record_band_since(dates, returns, periods_per_year, cash_rate, band, None)
+}
+
+/// The same, scored only from `since` on (0.34): the rule still warms up on the history before,
+/// so a choice made on old data can be retested on days it never saw.
+pub fn track_record_band_since(
+    dates: &[NaiveDate],
+    returns: &[f64],
+    periods_per_year: f64,
+    cash_rate: f64,
+    band: f64,
+    since: Option<NaiveDate>,
+) -> Option<Banded> {
     let n = returns.len();
     if n != dates.len() || n < WARM_UP * 2 {
         return None;
@@ -162,11 +175,14 @@ pub fn track_record_band(
                     1.0
                 };
                 let change = (target - w).abs();
+                let scored = since.is_none_or(|s| dates[t] >= s);
                 let cost = if change >= band {
-                    if change > 0.0 {
+                    if change > 0.0 && scored {
                         trades += 1;
                     }
-                    paid += change * ROUND_TRIP_COST / 2.0;
+                    if scored {
+                        paid += change * ROUND_TRIP_COST / 2.0;
+                    }
                     w = target;
                     change * ROUND_TRIP_COST / 2.0
                 } else {
@@ -182,9 +198,15 @@ pub fn track_record_band(
         ewma = EWMA_LAMBDA * ewma + (1.0 - EWMA_LAMBDA) * r * r;
         sum_sq += r * r;
     }
-    let d = &dates[WARM_UP..];
+    // Scored from `since` on: the days before only warmed the rule up.
+    let k = since.map_or(0, |s| dates[WARM_UP..].partition_point(|x| *x < s));
+    if app.len() - k < 2 {
+        return None;
+    }
+    let (app, hold, exposure) = (&app[k..], &hold[k..], &exposure[k..]);
+    let d = &dates[WARM_UP + k..];
     let total = |x: &[f64]| x.iter().sum::<f64>().exp() - 1.0;
-    let episodes = worst_falls(&hold, 3)
+    let episodes = worst_falls(hold, 3)
         .into_iter()
         .map(|(p, t)| Episode {
             // Cumulative index p is "after p returns": the episode's returns are p..t.
@@ -201,8 +223,8 @@ pub fn track_record_band(
             first: d[0],
             last: d[d.len() - 1],
             cash_rate,
-            app: perf(&app, cash, periods_per_year),
-            hold: perf(&hold, cash, periods_per_year),
+            app: perf(app, cash, periods_per_year),
+            hold: perf(hold, cash, periods_per_year),
             average_exposure: exposure.iter().sum::<f64>() / exposure.len() as f64,
             episodes,
         },
@@ -238,6 +260,22 @@ mod tests {
         let d = days(r.len());
         let plain = track_record(&d, &r, 252.0, 0.07).unwrap();
         let zero = track_record_band(&d, &r, 252.0, 0.07, 0.0).unwrap();
+        // 0.34: scored from a later day (in the crash), the record starts there, warmed up and cut.
+        let later = track_record_band_since(&d, &r, 252.0, 0.07, 0.0, Some(d[1510])).unwrap();
+        assert_eq!(later.record.first, d[1510]);
+        assert_eq!(later.record.last, zero.record.last);
+        assert!(later.record.average_exposure < 1.0);
+        assert!(
+            track_record_band_since(
+                &d,
+                &r,
+                252.0,
+                0.07,
+                0.0,
+                Some(d[r.len() - 1] + chrono::Days::new(5))
+            )
+            .is_none()
+        );
         assert_eq!(zero.record, plain);
         let wide = track_record_band(&d, &r, 252.0, 0.07, 0.2).unwrap();
         assert!(
