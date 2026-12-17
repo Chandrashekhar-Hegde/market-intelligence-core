@@ -2337,3 +2337,9 @@ dropped.
   points, median) at the same Sharpe, with about 1 change a year instead of 21.
 - **On screen:** "Sell some" shows only past the band; a smaller cut reads "Keep it all", with
   the reason.
+- **The retest (0.34):** the band was chosen on 2016–26, so it is retested only on days after the
+  choice. `holder_band --since 2026-12-17` warms the rule up on the years before and scores only
+  the new days (`track_record_band_since`); the weekly validate workflow adds the table to its
+  Saturday summary. Fixed on 17 Dec 2026: after 120 NSE sessions or more (around June 2027),
+  switch to 20% only if it beats 30% on both median worst-fall saving and median Sharpe;
+  otherwise keep 30%.
