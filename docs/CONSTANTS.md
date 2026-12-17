@@ -63,6 +63,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 ## Plain words (`plain.rs`)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
+| `LIVE_MIN_SESSIONS` (gm-api `intraday.rs`, 0.34) | 10 sessions | Judgement | A live intraday record is judged "lost reliably" (t ≤ −2 over sessions) only after this many sessions; trades on one day move together (Petersen 2009) |
 | `HOLD_BAND` | 30 points of exposure | Estimated | The holder rule's no-trade band: `bin/holder_band` on 1,361 NSE shares 2016–26, chosen by a rule written beforehand (`docs/plans/phase-0.33.md`) |
 | `KEEP_ABOVE` | 70% | Derived | 1 − `HOLD_BAND`: a smaller cut is inside the band, so "keep" |
 | `STORM_ABOVE` | 95% | Judgement | The lean's swings vote: stormy when volatility is about 5% above its usual (the value the lean was tested with) |

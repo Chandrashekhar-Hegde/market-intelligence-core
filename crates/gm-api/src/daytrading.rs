@@ -51,9 +51,10 @@ pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
     let structure = state.structure.read().expect("structure lock").clone();
     // The last session hides what the live list hides: rules and pairs whose test lost money
     // reliably are recorded and scored, not shown (0.32, applied here in 0.33).
+    let so_far = crate::intraday::record(&state);
     let intraday_last = last_sessions(&state, "intraday.jsonl", |v| {
         let row = &v["row"];
-        if crate::intraday::lost_row(v["market"].as_str()?, row) {
+        if crate::intraday::lost_row(v["market"].as_str()?, row, &so_far) {
             return None;
         }
         Some((
@@ -85,7 +86,7 @@ pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
         "warning": crate::intraday::SEBI,
         "intraday": {
             "at": intraday.at, "live": intraday.markets, "last_session": intraday_last,
-            "record": crate::intraday::record(&state),
+            "record": so_far,
             "study": serde_json::from_str::<Value>(include_str!("intraday.json")).unwrap_or_default(),
         },
         "structure": {
