@@ -7,7 +7,9 @@
 //! - NSE: every tradeable penny share at each 1 January 2021–2025, followed 12 months (the last
 //!   start to the latest day).
 //! - US (NYSE, NASDAQ): every tradeable penny share at 2024-07-01 and 2025-01-01, to the latest
-//!   day.
+//!   day. Which shares were penny shares comes from `bin/penny`'s 5-year bars
+//!   (`target/potential/cache`); 10-year bars are fetched for them and for the S&P 500 and S&P
+//!   600, which give each industry its median (S&P 500 bars reused from `bin/us_reversal`).
 //! - Gone nowhere: the close at the start not above its close 5 years before. Its industry: the
 //!   median 5-year return of the market's shares with Yahoo's same industry (5 or more) ≤ 0.
 //! - Excluded: both. The share alone is reported too.
@@ -16,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
 use gm_domain::analysis::potential::{Market, Quote, is_penny};
-use gm_integrations::yahoo::{ChartData, YahooClient};
+use gm_integrations::yahoo::{ChartData, YahooClient, parse_chart};
 use serde_json::{Value, json};
 
 const YEARS: i64 = 5;
@@ -178,24 +180,84 @@ async fn main() -> anyhow::Result<()> {
 
     eprintln!("NSE: the daily files");
     let nse = nse_tracks();
-    eprintln!("US: today's listings and 10-year bars (cached)");
+    eprintln!("US: penny shares at the starts (from bin/penny's 5-year bars), then 10-year bars");
     let listings =
         gm_integrations::us_listings::fetch(&gm_integrations::bhavcopy::client()).await?;
-    let mut us: BTreeMap<String, (Track, &'static str)> = BTreeMap::new();
-    for (k, l) in listings.iter().enumerate() {
-        let c: Option<ChartData> = cached(dir.join(format!("{}.c.json", l.symbol)), async {
-            yahoo
-                .chart(&l.symbol, "10y")
-                .await
+    let us_days = [ymd(2024, 7, 1), ymd(2025, 1, 1)];
+    let mut wanted: Vec<String> = listings
+        .iter()
+        .filter(|l| {
+            std::fs::read_to_string(format!("target/potential/cache/{}.c.json", l.symbol))
                 .ok()
-                .map(|a| (*a).clone())
+                .and_then(|t| serde_json::from_str::<Option<ChartData>>(&t).ok().flatten())
+                .is_some_and(|c| {
+                    let t = us_track(&c);
+                    us_days.iter().any(|d| {
+                        t.at(*d)
+                            .and_then(|i| t.quote(i))
+                            .is_some_and(|q| is_penny(&q, Market::Us))
+                    })
+                })
         })
-        .await;
-        if let Some(c) = c {
-            us.insert(l.symbol.clone(), (us_track(&c), l.board));
+        .map(|l| l.symbol.clone())
+        .collect();
+    let pennies = wanted.len();
+    // Industry medians also need ordinary shares: the S&P 500 and S&P 600.
+    wanted.extend(
+        include_str!("../index_members/us.txt")
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+            .filter_map(|l| l.split('\t').next().map(String::from)),
+    );
+    wanted.extend(
+        std::fs::read_to_string("target/potential/sp600.txt")
+            .unwrap_or_default()
+            .lines()
+            .map(String::from),
+    );
+    wanted.sort();
+    wanted.dedup();
+    eprintln!(
+        "  {pennies} penny shares at a start; {} shares in all",
+        wanted.len()
+    );
+    let http = reqwest::Client::new();
+    let mut us: BTreeMap<String, (Track, &'static str)> = BTreeMap::new();
+    for (k, sym) in wanted.iter().enumerate() {
+        // Daily bars since 2000 from bin/us_reversal where it has them, else 10 years.
+        let path = dir.join(format!("{sym}.r.json"));
+        let body = match std::fs::read_to_string(format!("target/us_reversal/bars/{sym}.json"))
+            .or_else(|_| std::fs::read_to_string(&path))
+        {
+            Ok(b) => b,
+            Err(_) => {
+                let url = format!(
+                    "https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=10y&interval=1d"
+                );
+                let got = async {
+                    http.get(&url)
+                        .header("user-agent", "Mozilla/5.0")
+                        .send()
+                        .await?
+                        .text()
+                        .await
+                }
+                .await
+                .unwrap_or_default();
+                let _ = std::fs::write(&path, &got);
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                got
+            }
+        };
+        if let Ok(c) = parse_chart(&body, chrono::Utc::now()) {
+            let board = listings
+                .iter()
+                .find(|l| &l.symbol == sym)
+                .map_or("other", |l| l.board);
+            us.insert(sym.clone(), (us_track(&c), board));
         }
-        if k % 500 == 0 {
-            eprintln!("  US bars {k}/{}", listings.len());
+        if k % 250 == 0 {
+            eprintln!("  US bars {k}/{}", wanted.len());
         }
     }
 

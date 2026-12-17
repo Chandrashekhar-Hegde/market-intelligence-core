@@ -977,7 +977,26 @@ with numbers.
    - industries that lagged keep lagging (R98);
    - lottery-like shares underperform (R99).
 5. **References.** R97, R98, R99.
-6. **Result.** To be filled in from `bin/stagnant`, as found.
+6. **Result (17 Dec 2026, `bin/stagnant`): not applied.** The rule written beforehand needed the
+   excluded shares to do worse in both markets. They did not.
+   - **NSE (5 yearly starts, 12 months each):** the excluded did *better*.
+     - **Pooled:** 126 excluded shares, median 1.44× against 1.15× for the 913 kept; lost half
+       or more 2% against 9%.
+     - **By start:** higher medians in 2021–23; almost no shares qualified in 2024–25, after
+       three rising years.
+     - This is what long-term reversal predicts (R97).
+   - **US (NYSE and NASDAQ, 2024-07 and 2025-01 to today):**
+     - **Pooled:** the excluded lost half more often (38% against 31%) at the same median (0.86×).
+     - **The share alone gone nowhere**, industry aside, did worse on both: 0.83× and 35%.
+   - **So:** on NSE the exclusion would have dropped the penny shares that did best; in the US it
+     points the owner's way but is small.
+   - **Data:**
+     - industries known for 1,247 of 1,437 NSE shares and 1,465 of 1,469 US shares;
+     - US shares that left the exchanges are missing;
+     - NSE shares that stopped trading end at their last trade.
+   - **What the app does:** nothing changes. The penny and multibagger lists stay as they were.
+     The owner decides whether to apply a US-only version, which would be a new rule with its own
+     test.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
