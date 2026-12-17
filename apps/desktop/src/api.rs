@@ -726,6 +726,9 @@ pub struct Listing {
     pub worst_fall_1y: f64,
     pub last_close: f64,
     pub momentum_12_1: Option<f64>,
+    /// Below its 2-year high (−0.3 is 30% under), for sorting on screen (0.35).
+    #[serde(default)]
+    pub from_high_2y: Option<f64>,
     pub reasons: Vec<String>,
 }
 
