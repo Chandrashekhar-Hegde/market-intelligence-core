@@ -63,6 +63,7 @@ Gemini may word a section from its facts: the morning brief (`brief.rs`) and, th
 gets these rules in its instructions. The brief's lead has no numbers typed by the model: it
 writes a token such as `{M1}` for each move, the app fills in "down 0.24%", and the filled lead
 must still name the right market for each figure (`brief.rs::fill_slots`, `numbers_named`, 0.34).
+A lead that passed keeps its tokens and is refilled with each refresh's moves (`refill`, 0.36).
 Any other text it writes is thrown away if a number in it is not in the facts, and the template
 is shown instead. To review every sentence at once, run `bin/wording_review.rs` (see AGENTS.md); it
 only suggests, and a person applies what keeps the maths true. The template
