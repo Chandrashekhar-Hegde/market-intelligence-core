@@ -713,3 +713,18 @@ Plan: `docs/plans/phase-0.34.md`.
   - The merge script now needs every check to pass.
   - CI now runs only the checks a pull request can affect.
 
+## 17–18 Dec: the Explore sort, CI by path, and a Brief lead that lasts (0.35–0.36)
+- **The owner saw "Buy now first" over rows that said Wait.**
+  - The server's order was right. The click changed the label at once, but the rows only when
+    the server answered (1–2 s), and a failed answer left them unsorted.
+  - Now the rows sort on screen at once (#371).
+- **CI runs only what a pull request touches** (#370).
+  - The macOS job was cancelled three times for lack of GitHub runners.
+  - The merge script now needs every check to pass, and updates a PR that fell behind.
+- **On 18 Dec production was checked end to end.** Every service was on time, every screen's
+  data answered in under 2 s, and the audit matched.
+- **The Brief:** a lead that passed is now refilled with each refresh's moves instead of going
+  stale.
+- **Stale `blocked` labels** on #82, #84, #92, #93 and #176 were cleared; their blockers had
+  closed.
+

@@ -44,3 +44,4 @@ Decision documents (`decision-*.md`) are added here by the research issues (#83,
    one an issue), cross-cutting rules, and "done when".
 2. Open one issue per step from the **Work package** template, then link the issues in the plan.
 3. Add a row to this table and to [ROADMAP.md](../ROADMAP.md) in the same PR.
+| [Phase 0.36: where the app stands, and the next batch](phase-0.36.md) | 2026-12-18 | In progress | this PR and after |
