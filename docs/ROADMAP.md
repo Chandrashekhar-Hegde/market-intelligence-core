@@ -94,6 +94,8 @@ Item states (GitHub labels):
 | 22t | — | 0.33 the Brief's figures tied to what they describe; a 30-point no-trade band for the holder rule (#92); the S&P 500 reversal tested on point-in-time members (§24); five screens walked; housekeeping ([plan](plans/phase-0.33.md)) | done (#361, #362, this PR) | — |
 | 22u | — | 0.34 live intraday rules judged on their own record by sessions; the Brief's lead written with tokens the app fills; the holder band's retest wired up; the owner's "stagnant penny share" rule tested (§25) ([plan](plans/phase-0.34.md)) | done (#366–#370) | — |
 | 22v | — | June 2027: the holder band retest decides 20% or 30% on 120+ NSE sessions after 16 Dec 2026 (`holder_band --since 2026-12-17`, rule in the plan) | waiting for data | 120 sessions |
+| 22w | — | 0.35 Explore sorts the rows on screen at once, says when the full sort failed, and words a reversed sort; CI runs only what a PR touches; the merge chain needs every check to pass | done (#370, #371) | — |
+| 22x | — | 0.36 a Brief lead that passed stays up all day (refilled by market); ROADMAP and issue labels brought into step; then #71 chrono, #87 → #88 ([status and plan](plans/phase-0.36.md)) | in progress | — |
 | 22i | [#318](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/318) | audit_live: USDINR=X differs since 8 Dec (not a code change; same from production's commit) | done (#322; audit all OK since) | — |
 | 23 | [#238](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/238) | 0.17 delayed feeds (BSE, CME) labelled as delayed, not live | done (#260, #302) | — |
 | 24 | [#239](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/239) | 0.17 production speed in market hours (smoke test fails on warm analyze) | done (#304; smoke passed in NSE hours on 8 Dec) | — |
@@ -116,7 +118,7 @@ Item states (GitHub labels):
 | 41 | [#71](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/71) | Replace chrono (RUSTSEC advisory) | `agent-ready` | — |
 | 42 | [#9](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/9) | Operations status panel: provider health, cache, stream | `agent-ready` | — |
 | 43 | [#94](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/94) | Link each panel to its How it works section (good first issue) | `agent-ready` | — |
-| 44 | [#92](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/92) | Sizing and rebalancing ranges | `agent-ready` | — |
+| 44 | [#92](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/92) | Sizing ranges (Kelly bounds, costs); rebalancing shipped in #362 | `agent-ready` | — |
 | 45 | [#84](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/84) | Link events (NSE filings, headlines) to instruments | `agent-ready` | — |
 | 46 | [#13](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/13) | Event markers and CAR chart (the market model is in, #64) | `blocked` | #84 |
 | 47 | [#82](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/82) | SEC EDGAR filings | `agent-ready` | — |

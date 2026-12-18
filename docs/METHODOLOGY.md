@@ -1965,8 +1965,23 @@ averaged over the year's start and end; the first year uses its closing figure.
 - A ratio is left blank when a line is missing or its denominator isn't positive (negative equity
   has no meaningful ROE). It is never shown as 0.
 - **Checked:** RELIANCE.NS's year to March 2026 was worked by hand from Yahoo's figures
-  (`company::tests`). Comparing Yahoo's figures with the published annual reports of three
-  companies is still to do (#87); until then the figures are Yahoo's, not the reports'.
+  (`company::tests`).
+- **Checked against the companies' own reports** (18 Dec 2026, #87), year to 31 March 2026:
+  - **Reliance:** profit ₹80,775 crore is the profit attributable to owners. The ₹95,754 crore
+    headline also includes minority shareholders' share. Owners' equity ₹9,04,030 crore matches.
+    Yahoo's sales (₹10,57,219 crore) are below the ₹11,75,919 crore "gross revenue" headline,
+    which includes GST and excise; margins use the lower figure.
+  - **TCS:** sales ₹2,67,021 crore, profit ₹49,210 crore and equity attributable to shareholders
+    ₹1,07,240 crore (audited Ind AS) all match exactly.
+  - **Infosys:** Yahoo has it **in US dollars**, from its US (IFRS) filing.
+    - Sales $20,158 million match.
+    - Yahoo's profit, $3.31 billion, matches the release: free cash flow of $3,733 million was
+      112.6% of profit, so profit was about $3,315 million.
+    - Equity $9.78 billion is consistent with ₹92,852 crore at about ₹95 a dollar (the exact
+      rate is unchecked).
+  - **What the app does with this:** the company card states its amounts in the currency the
+    company reports. It says ₹ only for rupee figures, and names the currency otherwise.
+  - **Sources:** each company's results release (April 2026) and its consolidated statements.
 - **Not yet:** the DCF in #87's scope. It needs a discount rate and a growth path, each with a
   cited source (principle 3), and it comes with the investor formulas (#176).
 

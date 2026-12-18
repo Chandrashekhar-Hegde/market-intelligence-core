@@ -529,6 +529,58 @@ pub fn fill_slots(text: &str, slots: &[(String, String)]) -> Result<String, &'st
     Ok(out)
 }
 
+/// One market's move today as the model sees it: its token, the market, and the words the token
+/// becomes ("down 0.24%").
+struct Marked {
+    token: String,
+    label: String,
+    fill: String,
+}
+
+/// `moved_today` lines ("Indian shares (NIFTY 50): -0.24% today") as tokens {M1}, {M2}, ...
+fn mark_moves(moved: &[String]) -> Vec<Marked> {
+    moved
+        .iter()
+        .filter_map(|m| {
+            let (label, pct) = m.rsplit_once(": ")?;
+            let pct: f64 = pct.trim_end_matches("% today").parse().ok()?;
+            let dir = if pct < 0.0 { "down" } else { "up" };
+            Some((label.to_string(), format!("{dir} {:.2}%", pct.abs())))
+        })
+        .enumerate()
+        .map(|(k, (label, fill))| Marked {
+            token: format!("{{M{}}}", k + 1),
+            label,
+            fill,
+        })
+        .collect()
+}
+
+/// Which market each token stood for when the lead was written.
+fn labels_of(marked: &[Marked]) -> Value {
+    marked
+        .iter()
+        .map(|m| (m.token.clone(), Value::String(m.label.clone())))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// The stored lead with each token filled from its market's move now (0.36). None when a market
+/// it names is no longer among today's moves.
+fn refill(tokens: &str, labels: &Value, now: &[Marked]) -> Option<String> {
+    let slots: Vec<(String, String)> = labels
+        .as_object()?
+        .iter()
+        .filter_map(|(token, label)| {
+            let m = now
+                .iter()
+                .find(|m| Some(m.label.as_str()) == label.as_str())?;
+            Some((token.clone(), m.fill.clone()))
+        })
+        .collect();
+    fill_slots(tokens, &slots).ok()
+}
+
 /// The model's leads that failed a check, newest last, so the reasons can be read (0.34).
 const REJECTED_KEPT: usize = 20;
 
@@ -734,32 +786,20 @@ pub async fn refresh(state: &AppState) {
     f["moved_today"] = serde_json::json!(moved);
     f["news_leans"] = serde_json::json!(agree);
     // What the model sees: each move's size as a token it copies (0.34).
-    let slots: Vec<(String, String)> = moved
+    let marked = mark_moves(&moved);
+    let slots: Vec<(String, String)> = marked
         .iter()
-        .enumerate()
-        .filter_map(|(k, m)| {
-            let pct: f64 = m
-                .rsplit(": ")
-                .next()?
-                .trim_end_matches("% today")
-                .parse()
-                .ok()?;
-            let dir = if pct < 0.0 { "down" } else { "up" };
-            Some((
-                format!("{{M{}}}", k + 1),
-                format!("{dir} {:.2}%", pct.abs()),
-            ))
-        })
+        .map(|m| (m.token.clone(), m.fill.clone()))
         .collect();
     let mut for_model = f.clone();
     for_model["moved_today"] = serde_json::json!(
-        moved
+        marked
             .iter()
-            .zip(&slots)
-            .map(|(m, (t, fill))| format!(
-                "{}: {} today, written {t}",
-                m.rsplit_once(": ").map_or(m.as_str(), |x| x.0),
-                fill.split(' ').next().unwrap_or("")
+            .map(|m| format!(
+                "{}: {} today, written {}",
+                m.label,
+                m.fill.split(' ').next().unwrap_or(""),
+                m.token
             ))
             .collect::<Vec<_>>()
     );
@@ -776,14 +816,29 @@ pub async fn refresh(state: &AppState) {
     let mut writer = "template".to_string();
     let mut lead_at = now;
     let mut note = None;
+    // The model's words with their tokens, and which market each token is (0.36), so a lead
+    // that passed is refilled with each refresh's moves instead of going stale.
+    let mut lead_tokens: Option<(String, Value)> = None;
     // The last model lead stands until the model is asked again.
     if let Some(o) = old
         && o["writer"] != "template"
         && let Some(l) = o["lead"].as_str()
     {
-        // Checked again against today's facts every refresh (0.33): a lead that was right when
-        // written goes stale as prices move.
-        if numbers_named(l, &f) {
+        // Refilled from the same markets' moves now (0.36); a market no longer in the facts drops
+        // it. A lead stored before 0.36 has no tokens and is checked as it stands (0.33).
+        let refilled = o["lead_tokens"]
+            .as_str()
+            .and_then(|t| refill(t, &o["lead_labels"], &marked).map(|r| (t, r)))
+            .filter(|(_, r)| numbers_named(r, &f));
+        if let Some((t, r)) = refilled {
+            lead = r;
+            lead_tokens = Some((t.to_string(), o["lead_labels"].clone()));
+            writer = s(o, "writer");
+            lead_at = o["lead_at"]
+                .as_str()
+                .and_then(|t| t.parse().ok())
+                .unwrap_or(now);
+        } else if o["lead_tokens"].is_null() && numbers_named(l, &f) {
             lead = l.to_string();
             writer = s(o, "writer");
             lead_at = o["lead_at"]
@@ -818,6 +873,7 @@ pub async fn refresh(state: &AppState) {
                     Ok(filled) => {
                         passed = true;
                         lead = filled;
+                        lead_tokens = Some((reply.clone(), labels_of(&marked)));
                         writer = llm.model().to_string();
                         lead_at = now;
                     }
@@ -839,8 +895,10 @@ pub async fn refresh(state: &AppState) {
             lead = template_lead(&f);
             writer = "template".into();
             lead_at = now;
+            lead_tokens = None;
         }
     }
+    let (tokens, labels) = lead_tokens.unzip();
     store(
         state,
         serde_json::json!({
@@ -856,6 +914,8 @@ pub async fn refresh(state: &AppState) {
             "facts_key": key,
             "rejected": keep_rejected(old, rejected),
             "lead_tally": tally(old, now, asked, passed),
+            "lead_tokens": tokens,
+            "lead_labels": labels,
         }),
     );
 }
@@ -1028,6 +1088,34 @@ mod tests {
             (t["asked"].as_u64(), t["passed"].as_u64()),
             (Some(1), Some(0))
         );
+    }
+
+    /// 0.36: a lead that passed is refilled with the same markets' moves at each refresh, even
+    /// when their order (and so their token numbers) changed; a market that is gone drops it.
+    #[test]
+    fn a_passed_lead_is_refilled_by_market_not_position() {
+        let then = super::mark_moves(&[
+            "Indian shares (NIFTY 50): -0.24% today".into(),
+            "Indian banks (Nifty Bank): +0.50% today".into(),
+        ]);
+        let tokens = "The NIFTY 50 is {M1} today, while Indian banks are {M2}.";
+        let labels = super::labels_of(&then);
+        // Later: the banks come first now, and both moved.
+        let now = super::mark_moves(&[
+            "Indian banks (Nifty Bank): +0.80% today".into(),
+            "Indian shares (NIFTY 50): -0.10% today".into(),
+        ]);
+        let r = super::refill(tokens, &labels, &now).unwrap();
+        assert_eq!(
+            r,
+            "The NIFTY 50 is down 0.10% today, while Indian banks are up 0.80%."
+        );
+        let f = serde_json::json!({"moved_today": [
+            "Indian banks (Nifty Bank): +0.80% today", "Indian shares (NIFTY 50): -0.10% today"]});
+        assert!(super::numbers_named(&r, &f), "{r}");
+        // The banks are no longer among today's moves: the lead is dropped.
+        let gone = super::mark_moves(&["Indian shares (NIFTY 50): -0.10% today".into()]);
+        assert_eq!(super::refill(tokens, &labels, &gone), None);
     }
 
     use super::*;
