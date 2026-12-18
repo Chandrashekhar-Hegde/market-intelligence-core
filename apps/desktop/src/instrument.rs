@@ -1147,6 +1147,21 @@ pub fn company_rows(v: &serde_json::Value) -> CompanyTable {
             .collect()
     };
     let pc = |x: f64| format!("{:.1}%", x * 100.0);
+    // Amounts per unit in the company's own reporting currency (0.36: Infosys and US companies
+    // report in dollars, and these rows said ₹).
+    let inr = matches!(cur, "INR" | "");
+    let per = |x: f64| {
+        if inr {
+            format!("₹{x:.2}")
+        } else {
+            format!("{x:.2} {cur}")
+        }
+    };
+    let one = if inr {
+        "₹1".to_string()
+    } else {
+        format!("1 {cur}")
+    };
     let rows = vec![
         ("Sales".to_string(), line("TotalRevenue")),
         ("Profit after tax".to_string(), line("NetIncome")),
@@ -1163,16 +1178,16 @@ pub fn company_rows(v: &serde_json::Value) -> CompanyTable {
             ratio("operating_margin", &pc),
         ),
         (
-            "Debt for each ₹1 of shareholders' money".to_string(),
-            ratio("debt_to_equity", &|x| format!("₹{x:.2}")),
+            format!("Debt for each {one} of shareholders' money"),
+            ratio("debt_to_equity", &per),
         ),
         (
             "Times operating profit covers the interest".to_string(),
             ratio("interest_cover", &|x| format!("{x:.1} times")),
         ),
         (
-            "Cash from the business for each ₹1 of profit".to_string(),
-            ratio("cash_conversion", &|x| format!("₹{x:.2}")),
+            format!("Cash from the business for each {one} of profit"),
+            ratio("cash_conversion", &per),
         ),
         (
             "Owner earnings: profit + depreciation − capital spending".to_string(),
@@ -1180,16 +1195,32 @@ pub fn company_rows(v: &serde_json::Value) -> CompanyTable {
         ),
     ];
     let last = quality.last().map(|q| &q["ratios"]);
+    let hundred = if inr {
+        "₹100".to_string()
+    } else {
+        format!("100 {cur}")
+    };
     let lead = match last.and_then(|r| r["roe"].as_f64()) {
         Some(roe) => format!(
-            "In its latest year it made ₹{:.1} on each ₹100 of shareholders' money{}.",
-            roe * 100.0,
+            "In its latest year it made {} on each {hundred} of shareholders' money{}.",
+            if inr {
+                format!("₹{:.1}", roe * 100.0)
+            } else {
+                format!("{:.1} {cur}", roe * 100.0)
+            },
             last.and_then(|r| r["debt_to_equity"].as_f64())
                 .map_or(String::new(), |d| format!(
-                    ", and owed ₹{d:.2} of debt for each ₹1 of it"
+                    ", and owed {} of debt for each {one} of it",
+                    per(d)
                 ))
         ),
         None => "Its latest year's figures are incomplete.".to_string(),
+    };
+    // Say the currency when it isn't rupees: Infosys trades in rupees but reports in dollars.
+    let lead = if inr {
+        lead
+    } else {
+        format!("{lead} Its figures are in {cur}, as it reports them.")
     };
     (lead, years, rows)
 }
@@ -2599,6 +2630,27 @@ mod tests {
         assert_eq!(rows[3].1[1], "–", "a missing ratio is a dash, never 0");
         assert!(
             lead.contains("₹9.2 on each ₹100") && lead.contains("₹0.44 of debt"),
+            "{lead}"
+        );
+        // 0.36: a company reporting in dollars (Infosys, every US company) is never shown in ₹;
+        // the figures are Infosys's year to March 2026, checked against its release.
+        let usd = serde_json::json!({
+            "currency": "USD",
+            "annual": [{ "end": "2026-03-31", "values": { "TotalRevenue": 2.0158e10, "NetIncome": 3.31e9 } }],
+            "quality": [{ "end": "2026-03-31", "ratios": { "roe": 0.316, "debt_to_equity": 0.099, "cash_conversion": 1.219 } }],
+        });
+        let (lead, _, rows) = super::company_rows(&usd);
+        assert_eq!(rows[0].1[0], "20.2 bn USD");
+        assert!(
+            rows.iter().all(
+                |(label, cells)| !label.contains('₹') && cells.iter().all(|c| !c.contains('₹'))
+            ),
+            "{rows:?}"
+        );
+        assert_eq!(rows[5].0, "Debt for each 1 USD of shareholders' money");
+        assert_eq!(rows[5].1[0], "0.10 USD");
+        assert!(
+            !lead.contains('₹') && lead.ends_with("Its figures are in USD, as it reports them."),
             "{lead}"
         );
         let none = super::company_rows(
