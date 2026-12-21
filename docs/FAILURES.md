@@ -208,6 +208,18 @@ Add an entry in the same PR as the fix.
 - **Fix:** tests put their own data back after each click.
 - **Guard:** `pages_of_fifty_sort_by_a_column_and_ask_live_prices_for_the_page`.
 
+### 8d. Edits made in the checkout while its gate was running (22 Dec 2026, #387)
+- **What happened:** #376's test edits were made in the same checkout as #375's running
+  pre-push gate. The gate compiled them in (`reference.json` is included at build time), so it
+  tested more than was being pushed.
+- **Root cause:** the gate tests the working tree, not the commit, and the checkout was treated
+  as free while the gate ran.
+- **Found by:** `git status` before moving on: uncommitted files on #375's branch.
+- **Fix:** the edits moved to their own branch. The run was valid this time only because the
+  extra tests passed.
+- **Guard:** `AGENTS.md` ("While the gate runs, the checkout is the gate's": parallel work goes in
+  a `git worktree`).
+
 ## 9. Flaky checks
 
 ### 9a. GitHub had no macOS runner (17–18 Dec 2026)
