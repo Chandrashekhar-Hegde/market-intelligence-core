@@ -444,6 +444,13 @@ study reports how much each choice matters.
 |---|---|---|---|
 | `A`, `B`, `C`, `D` (`stochastic.rs`) | coefficients | Literature | Acklam's rational approximation to the normal quantile |
 
+## The replay engine and the risk levels (`replay.rs`, 0.38, #379)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `SAFE` | risk 0.25% a trade; stop for the day at −0.75%; at most 1× | Judgement | The owner's numbers (21 Dec 2026, docs/plans/phase-0.37.md §7). Each level's tested chance of a 10% account fall is shown beside it, so the numbers are judged by their result |
+| `MEDIUM` | 0.5%; −1.5%; at most 2× | Judgement | As above |
+| `AGGRESSIVE` | 1%; −3%; at most 5× | Judgement; market fact | As above; 5× is SEBI's intraday ceiling (margin at least 20% of the position) |
+
 ## Outside the domain crate
 | Number | Value | Kind | Where and basis |
 |---|---|---|---|

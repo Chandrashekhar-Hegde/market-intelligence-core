@@ -1,0 +1,323 @@
+//! One replay engine for every study and the live signals (0.38, #379).
+//!
+//! **Why:** each study wrote its own fills, stops and costs (about 15 copies), and a 2026
+//! evaluation of trading strategies found a deliberately leaky one at Sharpe 35 that still passed
+//! the overfitting tests ("What survives honest evaluation?", arXiv 2608.27734, [R122]). So leaks
+//! must be impossible by construction, not caught afterwards.
+//!
+//! **How a leak is made impossible:** a strategy never sees the bar list. At each bar the engine
+//! hands it the bars up to and including that one, and nothing later; there is no other path to
+//! the data.
+//!
+//! **Fills** (docs/FORMULAS.md §1.3–1.6 for why a stop is a level, not a promise):
+//! - a decision made at bar i's close is filled at bar i+1's **open**, gaps included;
+//! - a long's stop is hit when a later bar's low reaches it: filled at the stop, or at that bar's
+//!   open if it opened below the stop (a gap through it, a loss bigger than planned);
+//! - a short mirrors that with highs;
+//! - at the deadline (the bar whose start is at or after `exit_by`) the position is sold at that
+//!   bar's close;
+//! - costs are a round trip, taken off each trade once.
+//!
+//! **Size:** from the risk level (`Level`): the stop costs `risk_share` of the account, capped by
+//! the level's leverage; after the day's loss reaches `day_loss`, no new entries that day.
+use serde::{Deserialize, Serialize};
+
+use super::structure::Candle;
+
+/// Long or short.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Long,
+    Short,
+}
+
+/// What a strategy asks for at a bar's close.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Order {
+    pub side: Side,
+    /// The stop as a price level.
+    pub stop: f64,
+    /// Sell at the close of the first bar starting at or after this time (Unix seconds).
+    pub exit_by: i64,
+}
+
+/// A strategy: shown only the past, it may ask for one trade at each bar's close.
+pub trait Strategy {
+    /// `seen` holds every bar up to and including the current one, oldest first, and nothing
+    /// after it. Return an order to enter at the next bar's open.
+    fn decide(&mut self, seen: &[Candle]) -> Option<Order>;
+}
+
+/// The Safe, Medium and Aggressive limits (owner, 21 Dec 2026; docs/plans/phase-0.37.md §7).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Level {
+    /// The loss at the stop as a share of the account.
+    pub risk_share: f64,
+    /// No new entries for the rest of the day after the day's result reaches −`day_loss`.
+    pub day_loss: f64,
+    /// The position is at most this many times the account.
+    pub leverage: f64,
+}
+
+pub const SAFE: Level = Level {
+    risk_share: 0.0025,
+    day_loss: 0.0075,
+    leverage: 1.0,
+};
+pub const MEDIUM: Level = Level {
+    risk_share: 0.005,
+    day_loss: 0.015,
+    leverage: 2.0,
+};
+/// 5×: SEBI's intraday margin is at least 20% of the position.
+pub const AGGRESSIVE: Level = Level {
+    risk_share: 0.01,
+    day_loss: 0.03,
+    leverage: 5.0,
+};
+
+/// One completed trade.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trade {
+    pub side: Side,
+    /// Bar indices of the entry fill and the exit fill.
+    pub entry_bar: usize,
+    pub exit_bar: usize,
+    pub entry: f64,
+    pub exit: f64,
+    /// The price move after costs, as a share of the entry (before sizing).
+    pub ret: f64,
+    /// The position as a share of the account at entry.
+    pub weight: f64,
+    pub stopped: bool,
+    /// The stop was gapped through: filled at the open, beyond the stop.
+    pub gapped: bool,
+}
+
+/// Everything a replay produced.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Replay {
+    pub trades: Vec<Trade>,
+    /// The account after each bar, starting from 1.
+    pub equity: Vec<f64>,
+}
+
+/// The calendar day of a bar (UTC days; a session never crosses midnight UTC on NSE or the US).
+fn day(t: i64) -> i64 {
+    t.div_euclid(86_400)
+}
+
+/// Replays `strategy` over `bars` with round-trip `cost` (a share of the price) at `level`.
+/// One position at a time.
+pub fn run(bars: &[Candle], strategy: &mut dyn Strategy, cost: f64, level: Level) -> Replay {
+    let mut trades = Vec::new();
+    let mut equity = Vec::with_capacity(bars.len());
+    let mut account = 1.0_f64;
+    // (side, entry bar, entry price, stop, exit_by, weight)
+    let mut open: Option<(Side, usize, f64, f64, i64, f64)> = None;
+    let mut pending: Option<Order> = None;
+    let (mut today, mut day_start) = (None::<i64>, 1.0_f64);
+    for (i, bar) in bars.iter().enumerate() {
+        if today != Some(day(bar.t)) {
+            today = Some(day(bar.t));
+            day_start = account;
+        }
+        // An order from the last close fills at this open.
+        if let Some(o) = pending.take()
+            && open.is_none()
+        {
+            let entry = bar.open;
+            let risk_per_unit = match o.side {
+                Side::Long => entry - o.stop,
+                Side::Short => o.stop - entry,
+            } + entry * cost;
+            let blocked = account <= day_start * (1.0 - level.day_loss);
+            if risk_per_unit > 0.0 && entry > 0.0 && !blocked {
+                let weight = (level.risk_share / (risk_per_unit / entry)).min(level.leverage);
+                open = Some((o.side, i, entry, o.stop, o.exit_by, weight));
+            }
+        }
+        // The open position: stop (gap or touch), else the deadline at this close.
+        if let Some((side, entry_bar, entry, stop, exit_by, weight)) = open {
+            let (hit, gapped, at) = match side {
+                Side::Long if bar.open <= stop => (true, true, bar.open),
+                Side::Long if bar.low <= stop => (true, false, stop),
+                Side::Short if bar.open >= stop => (true, true, bar.open),
+                Side::Short if bar.high >= stop => (true, false, stop),
+                _ => (false, false, bar.close),
+            };
+            // The stop can't fire on the entry bar's own open before the entry: an entry at the
+            // open below its stop is a gap at entry, treated as stopped at that price.
+            let deadline = bar.t >= exit_by;
+            if hit || deadline {
+                let exit = if hit { at } else { bar.close };
+                let raw = match side {
+                    Side::Long => exit / entry - 1.0,
+                    Side::Short => entry / exit - 1.0,
+                };
+                let ret = raw - cost;
+                account *= 1.0 + weight * ret;
+                trades.push(Trade {
+                    side,
+                    entry_bar,
+                    exit_bar: i,
+                    entry,
+                    exit,
+                    ret,
+                    weight,
+                    stopped: hit,
+                    gapped: hit && gapped,
+                });
+                open = None;
+            }
+        }
+        equity.push(account);
+        // The strategy sees bars 0..=i and nothing later; it may ask for the next open.
+        if open.is_none() && i + 1 < bars.len() {
+            pending = strategy.decide(&bars[..=i]);
+        }
+    }
+    Replay { trades, equity }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bar(t: i64, o: f64, h: f64, l: f64, c: f64) -> Candle {
+        Candle {
+            t,
+            end: t + 60,
+            open: o,
+            high: h,
+            low: l,
+            close: c,
+        }
+    }
+
+    /// Buys once, at the first decision, with the given stop and deadline.
+    struct Once {
+        order: Option<Order>,
+        seen: Vec<usize>,
+    }
+    impl Strategy for Once {
+        fn decide(&mut self, seen: &[Candle]) -> Option<Order> {
+            self.seen.push(seen.len());
+            self.order.take()
+        }
+    }
+
+    fn once(stop: f64, exit_by: i64) -> Once {
+        Once {
+            order: Some(Order {
+                side: Side::Long,
+                stop,
+                exit_by,
+            }),
+            seen: Vec::new(),
+        }
+    }
+
+    /// A strategy is shown only the past: at the k-th decision it has seen k bars.
+    #[test]
+    fn a_strategy_never_sees_a_later_bar() {
+        let bars: Vec<Candle> = (0..10)
+            .map(|i| bar(i * 60, 100.0, 101.0, 99.0, 100.0))
+            .collect();
+        let mut s = Once {
+            order: None,
+            seen: Vec::new(),
+        };
+        run(&bars, &mut s, 0.0, SAFE);
+        assert_eq!(s.seen, (1..=9).collect::<Vec<_>>());
+    }
+
+    /// Filled at the next open; out at the deadline bar's close; costs once.
+    #[test]
+    fn an_order_fills_at_the_next_open_and_leaves_at_the_deadline() {
+        let bars = [
+            bar(0, 100.0, 100.0, 100.0, 100.0),
+            bar(60, 101.0, 103.0, 100.5, 102.0),
+            bar(120, 102.0, 104.0, 101.5, 103.0),
+        ];
+        let r = run(&bars, &mut once(95.0, 120), 0.001, SAFE);
+        let t = &r.trades[0];
+        assert_eq!(
+            (t.entry_bar, t.entry, t.exit_bar, t.exit),
+            (1, 101.0, 2, 103.0)
+        );
+        assert!((t.ret - (103.0 / 101.0 - 1.0 - 0.001)).abs() < 1e-12);
+        assert!(!t.stopped);
+    }
+
+    /// A low that touches the stop sells at the stop; an open below it sells at the open (a gap).
+    #[test]
+    fn a_touch_sells_at_the_stop_and_a_gap_at_the_open() {
+        let touch = [
+            bar(0, 100.0, 100.0, 100.0, 100.0),
+            bar(60, 100.0, 101.0, 99.0, 100.0),
+            bar(120, 99.5, 100.0, 97.0, 98.0),
+        ];
+        let r = run(&touch, &mut once(98.0, 10_000), 0.0, SAFE);
+        assert_eq!(
+            (r.trades[0].exit, r.trades[0].stopped, r.trades[0].gapped),
+            (98.0, true, false)
+        );
+        let gap = [
+            bar(0, 100.0, 100.0, 100.0, 100.0),
+            bar(60, 100.0, 101.0, 99.0, 100.0),
+            bar(120, 95.0, 96.0, 94.0, 95.5),
+        ];
+        let r = run(&gap, &mut once(98.0, 10_000), 0.0, SAFE);
+        assert_eq!((r.trades[0].exit, r.trades[0].gapped), (95.0, true));
+        assert!(
+            r.trades[0].ret < 98.0 / 100.0 - 1.0,
+            "a gap loses more than planned"
+        );
+    }
+
+    /// The stop costs the level's share of the account, capped by its leverage.
+    #[test]
+    fn size_comes_from_the_stop_and_stops_at_the_leverage_cap() {
+        let bars = [
+            bar(0, 100.0, 100.0, 100.0, 100.0),
+            bar(60, 100.0, 100.0, 98.0, 99.0),
+        ];
+        // A 2% stop at Medium (0.5% risk): weight 0.25; hit, the account loses 0.5%.
+        let r = run(&bars, &mut once(98.0, 10_000), 0.0, MEDIUM);
+        assert!((r.trades[0].weight - 0.25).abs() < 1e-12);
+        assert!((r.equity[1] - 0.995).abs() < 1e-12);
+        // A 0.1% stop at Aggressive (1% risk) would want 10×: capped at 5×.
+        let r = run(&bars, &mut once(99.9, 10_000), 0.0, AGGRESSIVE);
+        assert_eq!(r.trades[0].weight, 5.0);
+    }
+
+    /// After the day's loss limit, no new entries that day.
+    #[test]
+    fn the_day_loss_limit_stops_new_entries() {
+        struct Always;
+        impl Strategy for Always {
+            fn decide(&mut self, seen: &[Candle]) -> Option<Order> {
+                let c = seen.last()?.close;
+                Some(Order {
+                    side: Side::Long,
+                    stop: c * 0.99,
+                    exit_by: i64::MAX,
+                })
+            }
+        }
+        // Every bar opens at 100 and falls to 98: each trade is stopped for −1% × weight.
+        let bars: Vec<Candle> = (0..30)
+            .map(|i| bar(i * 60, 100.0, 100.0, 98.0, 100.0))
+            .collect();
+        let r = run(&bars, &mut Always, 0.0, SAFE);
+        // Safe risks 0.25% a trade (of the account as it is) and stops for the day at −0.75%.
+        // Three losses compound to −0.748%, short of the limit, so a fourth is allowed; then
+        // none. The day can overshoot the limit by at most one trade's risk.
+        assert_eq!(r.trades.len(), 4, "{:?}", r.trades.len());
+        let last = *r.equity.last().unwrap();
+        assert!((last - 0.9975f64.powi(4)).abs() < 1e-12, "{last}");
+        assert!(last > 1.0 - SAFE.day_loss - SAFE.risk_share);
+    }
+}
