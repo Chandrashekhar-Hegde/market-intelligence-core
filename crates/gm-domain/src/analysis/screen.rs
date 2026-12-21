@@ -127,7 +127,14 @@ fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close
     } else {
         v_year[v_year.len() / 2]
     };
-    let vol_annual = numeric::variance(year).sqrt() * 252f64.sqrt();
+    let vol_annual = numeric::variance(year).sqrt() * crate::asset::sessions_a_year(symbol).sqrt();
+    // A bad day, the worst 5% of days: the share's own 5th-percentile day over the year, not a
+    // normal 1.645σ (0.37, #375: fat tails make the normal figure too small).
+    let bad_day = if year.len() > 1 {
+        -numeric::quantile_sorted(&numeric::sorted(year), 0.05).exp_m1()
+    } else {
+        0.0
+    };
     let return_1y = year.iter().sum::<f64>().exp_m1();
     let last = |k: usize| {
         returns[returns.len().saturating_sub(k)..]
@@ -158,7 +165,7 @@ fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close
         reasons.push(format!(
             "Very jumpy: {:.0}% a year, so a bad day (the worst 5% of days) typically costs about {:.0}% of what you hold.",
             vol_annual * 100.0,
-            vol_annual / 252f64.sqrt() * 1.645 * 100.0
+            bad_day * 100.0
         ));
     }
     let verdict = if reasons.is_empty() {

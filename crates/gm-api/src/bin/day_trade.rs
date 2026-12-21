@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 const MIN_VALUE: f64 = 1e8;
 const MIN_PRICE: f64 = 50.0;
-const COST: f64 = 0.00126;
+const COST: f64 = gm_domain::asset::EQUITY_INTRADAY.rate;
 const STOPS: [Option<f64>; 3] = [None, Some(0.01), Some(0.02)];
 const T_PASS: f64 = 3.0;
 

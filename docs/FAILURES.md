@@ -119,8 +119,10 @@ Add an entry in the same PR as the fix.
 - **Root cause:** each study and screen wrote its own maths.
 - **Found by:** the 0.37 inventory.
 - **Fix:** one implementation each (#375).
-- **Guard:** the literal ban added by #375. Until then, `docs/plans/phase-0.37.md` §4 lists each
-  place.
+- **Guard:** `typed_statistics_and_calendar_numbers_live_only_in_constants`: a typed z value, 252
+  or 250 outside a named constant fails the build's tests. It was proven by planting a 252, which
+  it caught. One EWMA step (`volatility::ewma_step`), one σ (`numeric::variance`), one RSI, costs
+  only from `asset.rs`.
 
 ## 5. Data that wasn't what it seemed
 

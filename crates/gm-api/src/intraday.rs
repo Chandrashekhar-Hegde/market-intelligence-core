@@ -51,7 +51,7 @@ fn cost(market: &str) -> f64 {
     match market {
         "NSE" => gm_domain::asset::EQUITY_INTRADAY.rate,
         "FX" => gm_domain::asset::CURRENCY_FUTURES.rate,
-        _ => 0.0002,
+        _ => gm_domain::asset::US_EQUITY_INTRADAY.rate,
     }
 }
 
@@ -269,13 +269,7 @@ pub(crate) fn spawn(state: AppState) {
 /// and share that made money.
 /// Mean over its standard error; 0 under two values.
 fn t_over(v: &[f64]) -> f64 {
-    let n = v.len() as f64;
-    if n < 2.0 {
-        return 0.0;
-    }
-    let m = v.iter().sum::<f64>() / n;
-    let sd = (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
-    if sd > 0.0 { m / (sd / n.sqrt()) } else { 0.0 }
+    gm_domain::analysis::numeric::t_stat(v)
 }
 
 pub(crate) fn record(state: &AppState) -> Vec<Value> {

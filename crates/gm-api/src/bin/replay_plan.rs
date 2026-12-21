@@ -108,7 +108,8 @@ async fn main() -> anyhow::Result<()> {
                                 .map(|&(i, amount)| {
                                     // Daily returns before i only, the last HISTORY of them, each with the
                                     // market's growth (as /plan does).
-                                    let drift = EQUITY_GROWTH.ln_1p() / 250.0;
+                                    let drift = EQUITY_GROWTH.ln_1p()
+                                        / gm_domain::asset::NSE_SESSIONS_A_YEAR;
                                     let adjust = |r: &[f64]| -> Vec<f64> {
                                         let w = &r[i - HISTORY..i];
                                         let m = w.iter().sum::<f64>() / w.len() as f64;

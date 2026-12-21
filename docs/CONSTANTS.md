@@ -98,7 +98,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
 | `NON_VOTING` | general, price_move | Convention | Price reports and chatter describe, not explain |
-| `FIT_T` | 1.96 | Convention | Two-sided 5% |
+| `fit_bar` (was `FIT_T` 1.96) | Student t 97.5% at n − 1 (2.045 at n = 30) | Convention | Two-sided 5% on a t-statistic, as a t (0.37, #375: the normal 1.96 was too lenient for small samples) |
 | `MIN_FIT_EVENTS`, `MIN_EVENTS` | 30 | Convention | As `MIN_INDEPENDENT` |
 | `MATERIALITY_WEIGHT` | 0.25/0.5/1 | Judgement, **superseded** | Used only until the calibration fit is authoritative (30+ events in any kind). On 3 years of backfill no kind of news moved prices after it was published, so news no longer votes |
 | `STRONG_SCORE` | 0.9 | Judgement, **superseded** | As above; the fitted vote compares the expected move with `ROUND_TRIP_COST` |
@@ -227,6 +227,12 @@ round trip is buy plus sell; GST is 18% on brokerage, exchange and SEBI fees.
 
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
+| `US_EQUITY_INTRADAY` (`asset.rs`, 0.37) | 0.02% a round trip | Market fact | Liquid US shares and ETFs: commission-free broker, SEC and FINRA fees, a cent's spread (was typed in five places, #375) |
+| `US_EQUITY_SWING` (`asset.rs`) | 0.1% a round trip | Judgement | A wider spread allowance for US shares held for weeks, as §24 used |
+| `Z_975` (`numeric.rs`, 0.37) | 1.959963984540054 | Convention | Φ⁻¹(0.975), the two-sided 95% z; one copy for the Wilson interval and the Monte Carlo error (#375) |
+| `NSE_SESSIONS_A_YEAR` (`asset.rs`, 0.37) | 248 | Fitted | Measured from NSE's daily files: 247.8 sessions a year, 2016–2025 (#375; was 252, the US calendar) |
+| `US_SESSIONS_A_YEAR` (`asset.rs`) | 252 | Market fact | NYSE and NASDAQ trading calendar |
+| `FX_SESSIONS_A_YEAR` (`asset.rs`) | 260 | Market fact | Yahoo has a currency bar every weekday (52 × 5) |
 | `EQUITY_DELIVERY` | 0.25% + ₹15.93 | Market fact | NSE delivery round trip (`ROUND_TRIP_COST`) and the DP charge (`DP_CHARGE`). Shares, ETFs, and gold and silver held through ETFs. The schedule now shows DP ₹15.34; `DP_CHARGE` still uses the earlier ₹15.93 |
 | `EQUITY_INTRADAY` | 0.126% | Market fact | NSE intraday equity round trip (0.23, Plan's day trade): brokerage 0.03% a side (capped at ₹20 an order), STT 0.025% on the sell, exchange 0.00297% a side (NSE uniform charge from 1 Oct 2024), SEBI ₹10/crore a side, stamp 0.003% on the buy, GST 18% on brokerage, exchange and SEBI fees, a 0.02% spread allowance; no DP charge. 0.06 + 0.025 + 0.00594 + 0.0002 + 0.003 + 18% × 0.06614 + 0.02 = 0.126% |
 | `FAN_POINTS` | 60 | Display | The most days a Plan fan is drawn at (0.23); the same futures as the outcome, so its last point is the outcome |
