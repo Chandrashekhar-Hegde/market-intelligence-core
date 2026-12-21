@@ -32,10 +32,21 @@ pub enum Side {
     Short,
 }
 
+/// How an order enters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Entry {
+    /// At the next bar's open.
+    NextOpen,
+    /// A stop order: a long fills when a bar's high reaches `level` (at the level, or at the
+    /// open if it opened past it); a short mirrors that with lows. Cancelled at `until`.
+    Stop { level: f64, until: i64 },
+}
+
 /// What a strategy asks for at a bar's close.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Order {
     pub side: Side,
+    pub entry: Entry,
     /// The stop as a price level.
     pub stop: f64,
     /// Sell at the close of the first bar starting at or after this time (Unix seconds).
@@ -93,6 +104,9 @@ pub struct Trade {
     pub stopped: bool,
     /// The stop was gapped through: filled at the open, beyond the stop.
     pub gapped: bool,
+    /// Still open when the bars ran out: closed at the last close.
+    #[serde(default)]
+    pub at_end: bool,
 }
 
 /// Everything a replay produced.
@@ -123,27 +137,47 @@ pub fn run(bars: &[Candle], strategy: &mut dyn Strategy, cost: f64, level: Level
             today = Some(day(bar.t));
             day_start = account;
         }
-        // An order from the last close fills at this open.
+        // An order from an earlier close: at this open, or, for a stop order, when this bar
+        // trades through its level (it waits until filled or cancelled).
+        let mut entered_here = false;
         if let Some(o) = pending.take()
             && open.is_none()
         {
-            let entry = bar.open;
-            let risk_per_unit = match o.side {
-                Side::Long => entry - o.stop,
-                Side::Short => o.stop - entry,
-            } + entry * cost;
-            let blocked = account <= day_start * (1.0 - level.day_loss);
-            if risk_per_unit > 0.0 && entry > 0.0 && !blocked {
-                let weight = (level.risk_share / (risk_per_unit / entry)).min(level.leverage);
-                open = Some((o.side, i, entry, o.stop, o.exit_by, weight));
+            let fill = match o.entry {
+                Entry::NextOpen => Some(bar.open),
+                Entry::Stop { until, .. } if bar.t >= until => None,
+                Entry::Stop { level, .. } => match o.side {
+                    Side::Long if bar.high >= level => Some(level.max(bar.open)),
+                    Side::Short if bar.low <= level => Some(level.min(bar.open)),
+                    _ => {
+                        pending = Some(o);
+                        None
+                    }
+                },
+            };
+            if let Some(entry) = fill {
+                entered_here = true;
+                let risk_per_unit = match o.side {
+                    Side::Long => entry - o.stop,
+                    Side::Short => o.stop - entry,
+                } + entry * cost;
+                let blocked = account <= day_start * (1.0 - level.day_loss);
+                if risk_per_unit > 0.0 && entry > 0.0 && !blocked {
+                    let weight = (level.risk_share / (risk_per_unit / entry)).min(level.leverage);
+                    open = Some((o.side, i, entry, o.stop, o.exit_by, weight));
+                }
             }
         }
         // The open position: stop (gap or touch), else the deadline at this close.
         if let Some((side, entry_bar, entry, stop, exit_by, weight)) = open {
+            // On the bar a stop order filled, the order of events inside the bar is unknown:
+            // a touch of the stop there counts as stopped at the stop (the worst case), and the
+            // open (before the entry) is not a gap.
+            let gap_possible = !entered_here || entry_bar != i;
             let (hit, gapped, at) = match side {
-                Side::Long if bar.open <= stop => (true, true, bar.open),
+                Side::Long if gap_possible && bar.open <= stop => (true, true, bar.open),
                 Side::Long if bar.low <= stop => (true, false, stop),
-                Side::Short if bar.open >= stop => (true, true, bar.open),
+                Side::Short if gap_possible && bar.open >= stop => (true, true, bar.open),
                 Side::Short if bar.high >= stop => (true, false, stop),
                 _ => (false, false, bar.close),
             };
@@ -168,15 +202,41 @@ pub fn run(bars: &[Candle], strategy: &mut dyn Strategy, cost: f64, level: Level
                     weight,
                     stopped: hit,
                     gapped: hit && gapped,
+                    at_end: false,
                 });
                 open = None;
             }
         }
         equity.push(account);
-        // The strategy sees bars 0..=i and nothing later; it may ask for the next open.
-        if open.is_none() && i + 1 < bars.len() {
+        // The strategy sees bars 0..=i and nothing later; it may place an order (a waiting stop
+        // order stays until filled or cancelled).
+        if open.is_none() && pending.is_none() && i + 1 < bars.len() {
             pending = strategy.decide(&bars[..=i]);
         }
+    }
+    // A position still open when the bars run out is closed at the last close, and marked.
+    if let (Some((side, entry_bar, entry, _, _, weight)), Some(last)) = (open, bars.last()) {
+        let raw = match side {
+            Side::Long => last.close / entry - 1.0,
+            Side::Short => entry / last.close - 1.0,
+        };
+        let ret = raw - cost;
+        account *= 1.0 + weight * ret;
+        if let Some(e) = equity.last_mut() {
+            *e = account;
+        }
+        trades.push(Trade {
+            side,
+            entry_bar,
+            exit_bar: bars.len() - 1,
+            entry,
+            exit: last.close,
+            ret,
+            weight,
+            stopped: false,
+            gapped: false,
+            at_end: true,
+        });
     }
     Replay { trades, equity }
 }
@@ -212,6 +272,7 @@ mod tests {
         Once {
             order: Some(Order {
                 side: Side::Long,
+                entry: Entry::NextOpen,
                 stop,
                 exit_by,
             }),
@@ -293,6 +354,36 @@ mod tests {
         assert_eq!(r.trades[0].weight, 5.0);
     }
 
+    /// A buy-stop fills when a bar trades through its level (at the level, or the open if it
+    /// gapped past), waits until then, and is cancelled at its time.
+    #[test]
+    fn a_stop_order_fills_when_the_level_trades() {
+        let order = |level: f64, until: i64| Once {
+            order: Some(Order {
+                side: Side::Long,
+                entry: Entry::Stop { level, until },
+                stop: 99.0,
+                exit_by: 10_000,
+            }),
+            seen: Vec::new(),
+        };
+        let bars = [
+            bar(0, 100.0, 100.5, 99.5, 100.0),
+            bar(60, 100.0, 100.8, 99.6, 100.5),
+            bar(120, 100.5, 101.5, 100.2, 101.2),
+            bar(180, 101.5, 102.0, 101.0, 101.8),
+        ];
+        // Waits through bar 1 (high 100.8), fills on bar 2 at the level 101.
+        let r = run(&bars, &mut order(101.0, 10_000), 0.0, SAFE);
+        assert_eq!((r.trades[0].entry_bar, r.trades[0].entry), (2, 101.0));
+        // Bar 3 opens at 101.5, past a 101.2 level: filled at the open.
+        let r = run(&bars, &mut order(101.6, 10_000), 0.0, SAFE);
+        assert_eq!((r.trades[0].entry_bar, r.trades[0].entry), (3, 101.6));
+        // Cancelled before it trades: no trade.
+        let r = run(&bars, &mut order(101.0, 120), 0.0, SAFE);
+        assert!(r.trades.is_empty());
+    }
+
     /// After the day's loss limit, no new entries that day.
     #[test]
     fn the_day_loss_limit_stops_new_entries() {
@@ -302,6 +393,7 @@ mod tests {
                 let c = seen.last()?.close;
                 Some(Order {
                     side: Side::Long,
+                    entry: Entry::NextOpen,
                     stop: c * 0.99,
                     exit_by: i64::MAX,
                 })
