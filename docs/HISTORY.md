@@ -728,3 +728,24 @@ Plan: `docs/plans/phase-0.34.md`.
 - **Stale `blocked` labels** on #82, #84, #92, #93 and #176 were cleared; their blockers had
   closed.
 
+## 21 Dec: the plan changes course (0.37–0.41)
+Plan: `docs/plans/phase-0.37.md`.
+- **The owner moved the focus** to intraday and swing, with the browser as the product, and asked
+  for:
+  - the clutter and long-term content removed;
+  - an intraday buy-with-stop planner, plus a tracker;
+  - Safe, Medium and Aggressive levels in numbers;
+  - a self-learning model that is validated before it's built;
+  - every formula from first principles;
+  - recent research;
+  - failures learned from.
+- **Checked before planning:**
+  - Upstox's data API serves Indian markets and 10 global index levels, not US shares;
+  - the inventory found duplicated maths, and formulas that no independent library checks;
+  - recent replications of the best-known intraday strategy disagree.
+- **Done the same day:**
+  - `docs/FAILURES.md`, with a guard for each failure;
+  - releases v0.30.0–v0.35.0;
+  - milestones cleaned;
+  - issues #374–#385 opened.
+

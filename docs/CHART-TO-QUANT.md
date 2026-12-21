@@ -508,7 +508,7 @@ with numbers.
 3. **The maths.**
    - Prices are chained from NSE's previous close, with corporate actions removed
      (`quality::real_move`).
-   - Delisted shares end at their last trade; 0.25% costs on each side.
+   - Delisted shares end at their last trade; 0.25% costs a round trip (buying and selling together, `ROUND_TRIP_COST`; the text said "on each side" until 21 Dec 2026, but the code charged it once, which is right).
    - The gap is the rule's average share minus the fund, as a yearly rate, averaged by start
      year.
    - t over those years (3-year holds overlap, so a year is the unit), plus both halves.

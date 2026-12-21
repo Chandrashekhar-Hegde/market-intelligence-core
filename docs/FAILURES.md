@@ -1,0 +1,227 @@
+# What failed, why, and what now stops it happening again
+
+The owner, 21 Dec 2026: "We learn from our mistakes and we improve."
+- Every failure that reached a pull request, production or the owner gets an entry:
+  - what happened;
+  - the root cause: why, not what;
+  - how it was found;
+  - the fix;
+  - **the guard:** the test, check or rule that now catches it.
+- A guard is named in backticks: a test function, a script, or a file that must exist. The test
+  `every_failure_names_a_guard_that_exists` (`crates/gm-api/src/failures_register.rs`) fails if a
+  named guard is missing.
+- Trading ideas that failed their tests are not listed here. They are in
+  [CHART-TO-QUANT.md](CHART-TO-QUANT.md) (§1–§25, each with its result), and later studies must
+  check that list first.
+
+Add an entry in the same PR as the fix.
+
+---
+
+## 1. Checks that passed when they shouldn't have
+
+### 1a. A PR merged with a check cancelled (17 Dec 2026, #366)
+- **What happened:** #366 merged with the macOS `desktop` check CANCELLED.
+- **Root cause:**
+  - Branch protection requires only `quality`.
+  - The merge script stopped only on FAILURE, so CANCELLED and missing checks passed.
+- **Found by:** the owner ("PRs are getting merged without a CI pass").
+- **Fix:** the merge script now needs every check to be SUCCESS, SKIPPED or NEUTRAL. A
+  runner-capacity cancellation is rerun up to twice. It lives in the repo, not in a scratch
+  folder, where it was once lost.
+- **Guard:** `scripts/merge_chain.sh`, whose self-test runs in the gate (`merge_chain.sh --self-test`).
+
+### 1b. The merge script stopped on checks that had passed (21 Dec 2026, #368)
+- **What happened:** the script stopped #368 although every check had passed.
+- **Root cause:** check names were split on spaces ("The app's NSE records, re-run on fresh
+  files"), so the words read as failed checks.
+- **Found by:** the script stopping #368 while all its checks showed green.
+- **Fix:** read the conclusions with jq, one per check.
+- **Guard:** `scripts/merge_chain.sh` self-test case "a check name with spaces".
+
+### 1c. A PR fell behind main just before merging (18 Dec 2026, #369)
+- **What happened:** #369 fell behind `main` just before its merge.
+- **Root cause:** strict protection needs each PR up to date, and the script looked only before
+  the checks ran.
+- **Found by:** GitHub's "Update your branch" on the PR.
+- **Fix:** check again for "behind" just before merging; update and wait.
+- **Guard:** `scripts/merge_chain.sh` (the recheck just before merging).
+
+## 2. The screen looked right but wasn't
+
+### 2a. Explore's sort changed the label, not the rows (17 Dec 2026, #371)
+- **What happened:** "Buy now first" showed over rows that said Wait.
+- **Root cause:** the label changed on the click, but the rows waited for the server (1–2 s).
+- **Found by:** the owner.
+- **Fix:** every sort orders the visible rows at once.
+- **Guard:** `a_sort_click_reorders_the_rows_at_once`.
+
+### 2b. The momentum words contradicted the year column (16 Dec 2026, #365)
+- **What happened:** the momentum light's words contradicted the Past year column.
+- **Root cause:** it measures a year ago to a month ago, but the words said "the past year".
+- **Found by:** the owner, reading a sorted list.
+- **Fix:** say what it measures.
+- **Guard:** `momentum_says_what_it_measures`.
+
+### 2c. The company card said ₹ for dollar figures (18 Dec 2026, #372)
+- **What happened:** Infosys's and US companies' figures showed in ₹.
+- **Root cause:** three rows and the lead hard-coded ₹.
+- **Found by:** checking Infosys against its annual report.
+- **Fix:** the company's own currency, named when it isn't rupees.
+- **Guard:** `the_company_card_reads_in_crores_and_plain_words`.
+
+### 2d. A browser check passed on the old app (17 Dec 2026)
+- **What happened:** after a rebuild, a browser check ran the *old* app.
+- **Root cause:** a same-address hash navigation doesn't reload the page.
+- **Found by:** a "Reverse" button missing from the new build's screenshot.
+- **Fix:** reload with the cache bypassed, and confirm the served build contains a new string.
+- **Guard:** `docs/TESTING.md` ("Checking the browser app by hand").
+
+## 3. A model's words weren't checked against the facts
+
+### 3a. Gemini put figures against the wrong market (14 Dec 2026, #361 and #367)
+- **What happened:** "NIFTY 50 down 0.27%" when 0.27% was the rupee's move.
+- **Root cause:** the model typed numbers itself.
+- **Found by:** the owner's live check.
+- **Fix:** the model writes tokens (`{M1}`) and the app fills them; each figure must sit next to
+  the name it belongs to.
+- **Guard:** `the_lead_s_figures_come_from_tokens_the_app_fills`.
+
+### 3b. A passed lead dropped after two minutes (18 Dec 2026)
+- **What happened:** a lead that had passed dropped after two minutes, and it read "up today up
+  0.27%".
+- **Root cause:**
+  - its market left the facts when that market's headline lean went flat;
+  - the model wrote a direction word next to a token that already says "up".
+- **Found by:** watching production.
+- **Fix:** 0.37's Brief-lead change (#378).
+- **Guard:** `a_passed_lead_is_refilled_by_market_not_position`. For the share of model leads
+  passing, see the alarm in `crates/gm-api/src/lib.rs` (the Brief row warns below half).
+
+## 4. Two numbers for the same thing
+
+### 4a. Same names, different constants (18 Dec 2026, #373)
+- **What happened:** `MIN_DAYS` (500 here, 1,000 there), `TOP` (30, 100 and 300) and `YEARS` all
+  passed the register.
+- **Root cause:** the register matched names, not files.
+- **Found by:** building the gm-api register.
+- **Fix:** a row must name both the constant and its file.
+- **Guard:** `every_numeric_constant_is_registered_with_its_file`.
+
+### 4b. Duplicated and inconsistent formulas (21 Dec 2026)
+- **What happened:**
+  - four EWMA seeds;
+  - σ divided by n in places, n−1 in others;
+  - a normal 1.645 beside Student-t;
+  - 252 against 250 trading days;
+  - two ATRs; three RSIs;
+  - typed costs.
+- **Root cause:** each study and screen wrote its own maths.
+- **Found by:** the 0.37 inventory.
+- **Fix:** one implementation each (#375).
+- **Guard:** the literal ban added by #375. Until then, `docs/plans/phase-0.37.md` §4 lists each
+  place.
+
+## 5. Data that wasn't what it seemed
+
+### 5a. Yahoo's "max" range returned monthly bars (16 Dec 2026)
+- **What happened:** a study asked for the longest history and got one bar a month.
+- **Root cause:** Yahoo's `range=max` silently switches to monthly bars.
+- **Found by:** a study's bar count.
+- **Fix:** ask with `period1` and `interval=1d`.
+- **Guard:** `crates/gm-api/src/bin/us_reversal.rs` (the fetch).
+
+### 5b. Yahoo answers some symbols under an alias (13 Dec 2026)
+- **What happened:** USDINR=X came back as INR=X.
+- **Root cause:** Yahoo reports its own name for the symbol, and the app's seed and name used it.
+- **Found by:** `audit_live`.
+- **Fix:** key everything on the symbol asked for.
+- **Guard:** `crates/gm-api/src/bin/audit_live.rs`.
+
+### 5c. Upstox rejects US shares (21 Dec 2026)
+- **What happened:** Upstox's data API rejects `US_EQ|AAPL`.
+- **Root cause:** the US instrument file exists, but its data API serves Indian markets only.
+- **Found by:** a read-only test before planning.
+- **Fix:** US intraday uses Upstox's S&P 500 and Nasdaq 100 index minutes, acted on in SPY/QQQ.
+- **Guard:** `docs/plans/phase-0.37.md` (§2, data).
+
+### 5d. A float difference between Linux and Mac (17 Dec 2026)
+- **What happened:** BTC-USD differed at the 8th digit in `audit_live`.
+- **Root cause:** Linux and macOS maths libraries round differently.
+- **Found by:** `audit_live`.
+- **Fix:** none needed. It is noise, and the tolerance was not loosened.
+- **Guard:** `crates/gm-api/src/bin/audit_live.rs` (its tolerance and note).
+
+## 6. Plans built on wrong assumptions
+
+### 6a. Plans built on unchecked assumptions (18–21 Dec 2026)
+- **What happened:**
+  - #87 was planned as new work, though it had shipped in 0.17;
+  - #71 was sized without measuring it;
+  - Upstox was assumed to cover US shares;
+  - issue bodies still described React and Postgres.
+- **Root cause:** planning from issue text instead of the code and live endpoints.
+- **Found by:** reading the code while planning.
+- **Fix:** "Verify before planning" in AGENTS: grep the code, call the endpoint, read the issue's
+  last comment.
+- **Guard:** `AGENTS.md` ("Verify before planning").
+
+### 6b. ROADMAP and the issue labels disagreed (18 Dec 2026)
+- **What happened:** five issues said `blocked` while ROADMAP said `agent-ready`.
+- **Root cause:** their blockers had closed and nobody updated the labels.
+- **Found by:** the 18 Dec status check.
+- **Fix:** labels cleared.
+- **Guard:** `.github/workflows/validate.yml` (the weekly "ROADMAP and the issues agree" step).
+
+## 7. Ideas retried, or luck taken for an edge
+
+### 7a. Many ideas tried; the bar didn't rise (11–16 Dec 2026)
+- **What happened:** 72+ intraday variants failed, and the multiple-testing bars were set by hand
+  for each study.
+- **Root cause:** nothing counted the total number of tries.
+- **Found by:** the 0.37 plan.
+- **Fix:** a tries ledger that every study appends to and every bar reads (#380).
+- **Guard:** `docs/CHART-TO-QUANT.md` (every new entry checks the earlier results first).
+
+## 8. The workstation broke
+
+### 8a. The disk filled (10 Dec 2026)
+- **What happened:** "No space left on device".
+- **Root cause:** debug builds reached 175 GB.
+- **Found by:** a failed build.
+- **Fix:** clean the dev profile only.
+- **Guard:** `scripts/check.sh` warns when `target/debug` passes 60 GB.
+
+### 8b. Every PR conflicted on STATUS.md (17–18 Dec 2026)
+- **What happened:** every PR conflicted on STATUS.md.
+- **Root cause:** every PR inserts its row at the same line.
+- **Found by:** five conflicts in two days.
+- **Fix:** git's union merge keeps both sides for these files.
+- **Guard:** `.gitattributes`.
+
+### 8c. A UI test read real cached data (16 Dec 2026)
+- **What happened:** a UI test read real data from the disk cache.
+- **Root cause:** a click reloads from the on-disk copy.
+- **Found by:** a test that passed on one machine only.
+- **Fix:** tests put their own data back after each click.
+- **Guard:** `pages_of_fifty_sort_by_a_column_and_ask_live_prices_for_the_page`.
+
+## 9. Flaky checks
+
+### 9a. GitHub had no macOS runner (17–18 Dec 2026)
+- **What happened:** the macOS `desktop` job was cancelled after 15 minutes with no steps (3
+  times).
+- **Root cause:** GitHub's arm64 capacity.
+- **Found by:** the job's annotation.
+- **Fix:**
+  - the job runs only for app paths (#370);
+  - the merge script reruns it;
+  - the browser is the product (owner, 21 Dec).
+- **Guard:** `scripts/merge_chain.sh` (the rerun of cancelled checks).
+
+### 9b. WebKit's wheel check failed once (18 Dec 2026, #373)
+- **What happened:** "a plain wheel did not scroll the page" on a PR with no app changes.
+- **Root cause:** one screenshot 800 ms after the wheel, on a slow runner.
+- **Found by:** CI.
+- **Fix:** wait, then retry the wheel once before failing.
+- **Guard:** `tests/browser/smoke.mjs` (the retried wheel).

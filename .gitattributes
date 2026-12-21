@@ -1,0 +1,3 @@
+# docs/FAILURES.md 8b: every PR adds a row to these at the same place; keep both sides on a merge.
+docs/STATUS.md merge=union
+docs/HISTORY.md merge=union

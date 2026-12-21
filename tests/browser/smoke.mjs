@@ -54,7 +54,14 @@ for (const [name, engine, args] of engines) {
   const before = await page.screenshot()
   await page.mouse.wheel(0, 600)
   await page.waitForTimeout(800)
-  const scrolled = !before.equals(await page.screenshot())
+  let scrolled = !before.equals(await page.screenshot())
+  // docs/FAILURES.md 9b: a slow runner can miss the first frame; wait, then try the wheel once more.
+  if (!scrolled) {
+    await page.waitForTimeout(1500)
+    await page.mouse.wheel(0, 600)
+    await page.waitForTimeout(1500)
+    scrolled = !before.equals(await page.screenshot())
+  }
   // A pinch arrives as Ctrl + wheel: the app zooms its chart, the browser must not zoom the page.
   await page.mouse.move(700, 500)
   await page.keyboard.down('Control')

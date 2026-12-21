@@ -62,6 +62,8 @@ mod day_trade;
 mod daytrading;
 mod exchange;
 mod explain;
+#[cfg(test)]
+mod failures_register;
 mod funds;
 mod intraday;
 mod lean;
@@ -3209,6 +3211,11 @@ async fn health() -> Json<HealthResponse> {
 }
 
 /// Is it working? When each source last delivered, in plain words, for the app's Settings.
+/// The Brief's lead alarm (0.37): warn when, after this many model leads today, fewer than this
+/// share passed the figure checks.
+const LEAD_ALARM_AFTER: u64 = 10;
+const LEAD_ALARM_SHARE: f64 = 0.5;
+
 async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value> {
     let when = |t: std::time::SystemTime| chrono::DateTime::<chrono::Utc>::from(t);
     let mut rows = Vec::new();
@@ -3263,8 +3270,15 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
                 let t = &b["lead_tally"];
                 let today = match (t["asked"].as_u64(), t["passed"].as_u64()) {
                     (Some(a), Some(p)) if a > 0 => format!(
-                        " Today {p} of the model's {a} leads passed the figure checks; the last {} that failed are kept with their reasons.",
-                        b["rejected"].as_array().map_or(0, Vec::len)
+                        " Today {p} of the model's {a} leads passed the figure checks; the last {} that failed are kept with their reasons.{}",
+                        b["rejected"].as_array().map_or(0, Vec::len),
+                        // docs/FAILURES.md 3b: a falling pass rate is the first sign the prompt or
+                        // the checks broke. Said once there are enough leads to judge.
+                        if a >= LEAD_ALARM_AFTER && (p as f64) < LEAD_ALARM_SHARE * a as f64 {
+                            " Warning: under half passed; read the rejected reasons."
+                        } else {
+                            ""
+                        }
                     ),
                     _ => String::new(),
                 };

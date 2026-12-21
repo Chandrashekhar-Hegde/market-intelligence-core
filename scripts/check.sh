@@ -20,6 +20,17 @@ done
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
+# docs/FAILURES.md 8a: debug builds once filled the disk (175 GB). Warn well before that.
+if [ -d target/debug ]; then
+  kb=$(du -sk target/debug 2>/dev/null | cut -f1)
+  if [ "${kb:-0}" -gt $((60 * 1024 * 1024)) ]; then
+    echo "warning: target/debug is $((kb / 1024 / 1024)) GB; run 'cargo clean --profile dev' (keep target/ itself: it holds the study caches)"
+  fi
+fi
+
+step "Merge script self-test (docs/FAILURES.md 1a-1c)"
+scripts/merge_chain.sh --self-test
+
 step "Rust format"
 cargo fmt --all -- --check
 step "Rust clippy (warnings are errors)"
