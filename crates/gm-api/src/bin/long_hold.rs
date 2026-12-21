@@ -104,7 +104,7 @@ fn main() -> anyhow::Result<()> {
             .collect();
         for &s in &starts {
             let Some(&i) = pos.get(&s) else { continue };
-            if i < 252 {
+            if i < gm_domain::analysis::lean::MOMENTUM_DAYS {
                 continue;
             }
             let mut v: Vec<f64> = rows[i - LIQUID_DAYS..i].iter().map(|r| r.value).collect();
@@ -125,8 +125,10 @@ fn main() -> anyhow::Result<()> {
                     .map_or(levels[i], |r| r.level);
                 fwd[h] = end / levels[i] - 1.0 - ROUND_TRIP_COST;
             }
-            let mom = levels[i - 21] / levels[i - 252] - 1.0;
-            let r: Vec<f64> = levels[i - 252..=i]
+            let mom = levels[i - gm_domain::analysis::lean::SKIP_DAYS]
+                / levels[i - gm_domain::analysis::lean::MOMENTUM_DAYS]
+                - 1.0;
+            let r: Vec<f64> = levels[i - gm_domain::analysis::lean::MOMENTUM_DAYS..=i]
                 .windows(2)
                 .map(|w| (w[1] / w[0]).ln())
                 .collect();
@@ -198,7 +200,7 @@ fn main() -> anyhow::Result<()> {
                 e.0 += p.1;
                 e.2 += 1;
             }
-            let years_held = *hold as f64 / 252.0;
+            let years_held = *hold as f64 / gm_domain::asset::NSE_SESSIONS_A_YEAR;
             let mut by_year: BTreeMap<i32, Vec<f64>> = BTreeMap::new();
             for (s, (sum, fund, n)) in &by_start {
                 let avg = sum / *n as f64;

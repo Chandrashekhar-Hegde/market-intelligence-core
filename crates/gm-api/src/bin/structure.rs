@@ -199,14 +199,14 @@ fn main() -> anyhow::Result<()> {
         offset: 19_800,
         open: 9 * 3600 + 15 * 60,
         cost_intraday: gm_domain::asset::EQUITY_INTRADAY.rate,
-        cost_swing: 0.0025,
+        cost_swing: gm_domain::analysis::signals::ROUND_TRIP_COST,
     };
     let us = Market {
         name: "US",
         offset: -18_000,
         open: 9 * 3600 + 30 * 60,
-        cost_intraday: 0.0002,
-        cost_swing: 0.0002,
+        cost_intraday: gm_domain::asset::US_EQUITY_INTRADAY.rate,
+        cost_swing: gm_domain::asset::US_EQUITY_INTRADAY.rate,
     };
     let fx = Market {
         name: "FX",

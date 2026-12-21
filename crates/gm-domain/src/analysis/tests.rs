@@ -684,3 +684,85 @@ fn entropies_match_ordpy_and_scipy_on_real_returns() {
         );
     }
 }
+
+/// 0.37 (#376): formulas that had no independent check, against values computed separately in
+/// Python (scipy, numpy, pandas; `scripts/gen_reference.py --checks`).
+mod independent_checks {
+    use super::reference;
+    use crate::analysis::{setup, sizing, structure::Candle, timeframe};
+
+    #[test]
+    fn the_deflated_sharpe_matches_an_independent_implementation() {
+        let r = reference();
+        for c in r["checks"]["deflated_sharpe"].as_array().unwrap() {
+            let f = |k: &str| c[k].as_f64().unwrap();
+            let got = setup::deflated_sharpe(
+                f("sr"),
+                f("n") as usize,
+                f("skew"),
+                f("kurt"),
+                f("trials") as usize,
+                f("var"),
+            );
+            assert!((got - f("dsr")).abs() < 1e-9, "{c}: {got}");
+        }
+    }
+
+    /// The closed form matches Python's to rounding, and Python's own simulation agrees with it
+    /// within 1.5 points: a simulation that checks the barrier every 1/100 day misses some
+    /// touches, the discrete-monitoring bias of FORMULAS §1.6.
+    #[test]
+    fn target_before_stop_matches_the_scale_function_and_a_simulation() {
+        let r = reference();
+        for c in r["checks"]["target_first"].as_array().unwrap() {
+            let f = |k: &str| c[k].as_f64().unwrap();
+            let got = sizing::target_first(f("entry"), f("stop"), f("target"), f("mu"), f("sigma"));
+            assert!((got - f("closed")).abs() < 1e-9, "{c}: {got}");
+            assert!((got - f("simulated")).abs() < 0.015, "{c}: {got}");
+        }
+    }
+
+    /// The app's ChaCha8 simulation (10,000 paths) against numpy's (200,000 paths): within 2
+    /// points, about three times the app's simulation error at these odds.
+    #[test]
+    fn the_chance_of_a_ten_percent_fall_matches_an_independent_simulation() {
+        let r = reference();
+        for c in r["checks"]["chance_of_fall"].as_array().unwrap() {
+            let f = |k: &str| c[k].as_f64().unwrap();
+            let got = sizing::chance_of_fall(f("p"), f("r"), f("risk"), f("n") as usize, 7);
+            assert!((got - f("chance")).abs() < 0.02, "{c}: {got}");
+        }
+    }
+
+    #[test]
+    fn wilder_atr_matches_an_independent_implementation() {
+        let r = reference();
+        let a = &r["checks"]["atr_wilder"];
+        let col = |k: &str| -> Vec<f64> {
+            a[k].as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap_or(f64::NAN))
+                .collect()
+        };
+        let (h, l, c, want) = (col("high"), col("low"), col("close"), col("atr"));
+        let candles: Vec<Candle> = (0..c.len())
+            .map(|i| Candle {
+                t: i as i64,
+                end: i as i64 + 1,
+                open: c[i],
+                high: h[i],
+                low: l[i],
+                close: c[i],
+            })
+            .collect();
+        let got = timeframe::atr_wilder(&candles, a["period"].as_u64().unwrap() as usize);
+        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+            if w.is_nan() {
+                assert!(g.is_nan(), "{i}: {g}");
+            } else {
+                assert!((g - w).abs() < 1e-9, "{i}: {g} against {w}");
+            }
+        }
+    }
+}

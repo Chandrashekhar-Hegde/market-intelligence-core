@@ -46,7 +46,8 @@ impl Track {
         ((day - self.dates[i]).num_days() <= 7).then_some(i)
     }
 
-    fn quote(&self, i: usize) -> Option<Quote> {
+    /// `year`: the market's sessions a year, to give the swing as a yearly figure.
+    fn quote(&self, i: usize, year: f64) -> Option<Quote> {
         if i < 250 {
             return None;
         }
@@ -65,7 +66,7 @@ impl Track {
         Some(Quote {
             price: self.close[i],
             traded: v[10],
-            swing: sd * 252f64.sqrt(),
+            swing: sd * year.sqrt(),
             from_high: self.level[i] / high - 1.0,
         })
     }
@@ -227,7 +228,14 @@ async fn main() -> anyhow::Result<()> {
             let mut at: Vec<(NaiveDate, usize, Quote)> = Vec::new();
             for d in starts.iter().copied().chain([today]) {
                 if let Some(i) = t.at(d)
-                    && let Some(q) = t.quote(i)
+                    && let Some(q) = t.quote(
+                        i,
+                        if market == Market::Nse {
+                            gm_domain::asset::NSE_SESSIONS_A_YEAR
+                        } else {
+                            gm_domain::asset::US_SESSIONS_A_YEAR
+                        },
+                    )
                     && is_penny(&q, market)
                 {
                     at.push((d, i, q));

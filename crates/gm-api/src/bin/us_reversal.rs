@@ -17,7 +17,7 @@ use gm_integrations::yahoo::{ChartData, parse_chart};
 use serde_json::json;
 
 const HOLD: usize = 21;
-const COST: f64 = 0.001;
+const COST: f64 = gm_domain::asset::US_EQUITY_SWING.rate;
 const UNDER: f64 = 0.10;
 const T_PASS: f64 = 3.0;
 

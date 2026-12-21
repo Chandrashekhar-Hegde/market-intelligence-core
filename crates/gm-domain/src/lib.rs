@@ -64,6 +64,88 @@ mod register {
         assert!(missing.is_empty(), "add to docs/CONSTANTS.md: {missing:#?}");
     }
 
+    /// 0.37 (#375, docs/FAILURES.md 4b): the numbers that were typed in many places, each a
+    /// little different, may appear only in a named constant. z values come from the distribution
+    /// or a constant; sessions a year from `asset::sessions_a_year`; a year ago from
+    /// `lean::MOMENTUM_DAYS`. Comments, strings and tests are not scanned.
+    #[test]
+    fn typed_statistics_and_calendar_numbers_live_only_in_constants() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let banned = [
+            "1.645", "1.96", "1.959", "2.326", "2.576", "252", "252.0", "252f64", "250.0", "250f64",
+        ];
+        let mut found = Vec::new();
+        let mut stack = vec![root.join("gm-domain/src"), root.join("gm-api/src")];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|e| e != "rs") || path.ends_with("tests.rs") {
+                    continue;
+                }
+                for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                    let t = line.trim();
+                    if t.starts_with("#[cfg(test)]") {
+                        break;
+                    }
+                    let code = t.split("//").next().unwrap_or("");
+                    // Drop string literals ("..."), so wording and fixtures don't count.
+                    let code: String = code.split('"').step_by(2).collect::<Vec<_>>().join(" ");
+                    let bare = code
+                        .trim_start_matches("pub(crate) ")
+                        .trim_start_matches("pub ");
+                    if bare.starts_with("const ") {
+                        continue;
+                    }
+                    let tokens =
+                        code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'));
+                    if tokens
+                        .into_iter()
+                        .any(|tok| banned.contains(&leading_number(tok)))
+                    {
+                        found.push(format!("{}:{}: {t}", path.display(), n + 1));
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "name these in a constant: {found:#?}");
+    }
+
+    /// The number a token starts with, as written: "252f64.sqrt" → "252f64", "1.645" → "1.645",
+    /// "x252" → "" (not a number). Digits, then a decimal part, then an `f64` suffix.
+    fn leading_number(tok: &str) -> &str {
+        let b = tok.as_bytes();
+        let mut i = 0;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == 0 {
+            return "";
+        }
+        if i + 1 < b.len() && b[i] == b'.' && b[i + 1].is_ascii_digit() {
+            i += 1;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+        }
+        if tok[i..].starts_with("f64") {
+            i += 3;
+        }
+        &tok[..i]
+    }
+
+    #[test]
+    fn a_number_is_read_from_the_start_of_a_token() {
+        assert_eq!(leading_number("252f64.sqrt"), "252f64");
+        assert_eq!(leading_number("1.645"), "1.645");
+        assert_eq!(leading_number("252.0"), "252.0");
+        assert_eq!(leading_number("2520"), "2520");
+        assert_eq!(leading_number("x252"), "");
+    }
+
     /// Names declared as `const NAME:` (no regex dependency).
     fn const_names(src: &str) -> Vec<String> {
         src.lines()

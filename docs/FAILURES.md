@@ -77,6 +77,17 @@ Add an entry in the same PR as the fix.
 - **Fix:** reload with the cache bypassed, and confirm the served build contains a new string.
 - **Guard:** `docs/TESTING.md` ("Checking the browser app by hand").
 
+### 2e. "A bad day costs about −3%" (22 Dec 2026, #387)
+- **What happened:** after #387 the screen quoted recent listings' "bad day" as −3% (PRISMOYO)
+  or 2% at 423% swings a year (ATOMBERG).
+- **Root cause:** the new empirical 5th percentile was taken from a few days of history. A share
+  mostly up since listing has a *positive* 5th-percentile day. The tests used long histories
+  only.
+- **Found by:** reading the live screen right after the deploy.
+- **Fix:** quote a bad day only from 100 or more returns, and only when it's a loss; otherwise
+  say there are too few days.
+- **Guard:** `illiquid_new_or_wild_listings_are_avoided_with_their_reason` (now with a recent-listing case).
+
 ## 3. A model's words weren't checked against the facts
 
 ### 3a. Gemini put figures against the wrong market (14 Dec 2026, #361 and #367)
@@ -94,9 +105,16 @@ Add an entry in the same PR as the fix.
   - its market left the facts when that market's headline lean went flat;
   - the model wrote a direction word next to a token that already says "up".
 - **Found by:** watching production.
-- **Fix:** 0.37's Brief-lead change (#378).
-- **Guard:** `a_passed_lead_is_refilled_by_market_not_position`. For the share of model leads
-  passing, see the alarm in `crates/gm-api/src/lib.rs` (the Brief row warns below half).
+- **Fix (#378):**
+  - the markets a standing lead names stay in today's moves; their symbols are stored with the
+    lead;
+  - a direction word next to a token gives the size only, and a contradicting one rejects the
+    lead;
+  - the note says when a market has gone.
+- **Guard:** `a_lead_remembers_the_symbols_of_the_markets_it_names`,
+  `a_direction_word_next_to_a_token_is_not_doubled` and
+  `a_passed_lead_is_refilled_by_market_not_position`. For the share of model leads passing, see
+  the alarm in `crates/gm-api/src/lib.rs` (the Brief row warns below half).
 
 ## 4. Two numbers for the same thing
 
@@ -119,8 +137,10 @@ Add an entry in the same PR as the fix.
 - **Root cause:** each study and screen wrote its own maths.
 - **Found by:** the 0.37 inventory.
 - **Fix:** one implementation each (#375).
-- **Guard:** the literal ban added by #375. Until then, `docs/plans/phase-0.37.md` §4 lists each
-  place.
+- **Guard:** `typed_statistics_and_calendar_numbers_live_only_in_constants`: a typed z value, 252
+  or 250 outside a named constant fails the build's tests. It was proven by planting a 252, which
+  it caught. One EWMA step (`volatility::ewma_step`), one σ (`numeric::variance`), one RSI, costs
+  only from `asset.rs`.
 
 ## 5. Data that wasn't what it seemed
 
@@ -205,6 +225,18 @@ Add an entry in the same PR as the fix.
 - **Found by:** a test that passed on one machine only.
 - **Fix:** tests put their own data back after each click.
 - **Guard:** `pages_of_fifty_sort_by_a_column_and_ask_live_prices_for_the_page`.
+
+### 8d. Edits made in the checkout while its gate was running (22 Dec 2026, #387)
+- **What happened:** #376's test edits were made in the same checkout as #375's running
+  pre-push gate. The gate compiled them in (`reference.json` is included at build time), so it
+  tested more than was being pushed.
+- **Root cause:** the gate tests the working tree, not the commit, and the checkout was treated
+  as free while the gate ran.
+- **Found by:** `git status` before moving on: uncommitted files on #375's branch.
+- **Fix:** the edits moved to their own branch. The run was valid this time only because the
+  extra tests passed.
+- **Guard:** `AGENTS.md` ("While the gate runs, the checkout is the gate's": parallel work goes in
+  a `git worktree`).
 
 ## 9. Flaky checks
 

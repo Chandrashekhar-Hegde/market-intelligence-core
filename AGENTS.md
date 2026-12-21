@@ -199,7 +199,9 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
    - `docs/API.md` and the `/openapi.json` handler for any route;
    - `docs/CHART-TO-QUANT.md` and `docs/REFERENCES.md` for any trading idea (principle 9);
    - `docs/CONSTANTS.md` for any constant.
-4. `git push` runs the full gate through the pre-push hook. Don't bypass it with `--no-verify`.
+4. `git push` runs the full gate through the pre-push hook. **While the gate runs, the checkout is
+   the gate's:** it tests the working tree, so work on anything else in a `git worktree`
+   ([docs/FAILURES.md](docs/FAILURES.md) 8d). Don't bypass it with `--no-verify`.
 5. Open a PR with "Closes #N". CI (`.github/workflows/ci.yml`) must be green.
 6. Merge with a merge commit. **Railway deploys `main` automatically.** Wait for that deployment
    to reach SUCCESS (`railway deployment list --service gm-api --json`), then run the production

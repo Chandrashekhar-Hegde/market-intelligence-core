@@ -126,8 +126,11 @@ pub async fn setup(
         .windows(2)
         .map(|w| (w[1].close / w[0].close).ln())
         .collect();
-    let m = r.iter().sum::<f64>() / r.len().max(1) as f64;
-    let sd = (r.iter().map(|x| (x - m).powi(2)).sum::<f64>() / r.len().max(2) as f64).sqrt();
+    let sd = if r.len() > 1 {
+        gm_domain::analysis::numeric::variance(&r).sqrt()
+    } else {
+        0.0
+    };
     let mut v: Vec<f64> = year.iter().map(|b| b.close * b.volume).collect();
     v.sort_by(f64::total_cmp);
     let impact = position

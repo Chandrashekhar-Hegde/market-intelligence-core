@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 
 const MIN_VALUE: f64 = 1e7;
 const HORIZON: usize = lean::HORIZON;
-const COST: f64 = 0.0025;
+const COST: f64 = gm_domain::analysis::signals::ROUND_TRIP_COST;
 /// The recent window reported beside the halves: the last three years of month starts.
 const RECENT_MONTHS: usize = 36;
 /// A spread of monthly gaps under this is rounding, not data (a real group's is about 0.03).
@@ -244,8 +244,14 @@ fn main() -> anyhow::Result<()> {
                     own.push((s, p, fwd - COST, agrees));
                 }
             }
-            if i >= 252 {
-                mom.push((s, level[i - 21] / level[i - 252] - 1.0, fwd - COST));
+            if i >= gm_domain::analysis::lean::MOMENTUM_DAYS {
+                mom.push((
+                    s,
+                    level[i - gm_domain::analysis::lean::SKIP_DAYS]
+                        / level[i - gm_domain::analysis::lean::MOMENTUM_DAYS]
+                        - 1.0,
+                    fwd - COST,
+                ));
             }
         }
     }

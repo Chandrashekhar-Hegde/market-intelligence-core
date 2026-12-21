@@ -58,9 +58,15 @@ pub fn estimate(returns: &[f64], periods_per_year: f64) -> Volatility {
 /// Next-day EWMA variance on demeaned returns, seeded with the sample variance.
 pub fn ewma(returns: &[f64]) -> f64 {
     let m = numeric::mean(returns);
-    returns.iter().fold(numeric::variance(returns), |var, r| {
-        EWMA_LAMBDA * var + (1.0 - EWMA_LAMBDA) * (r - m).powi(2)
-    })
+    returns
+        .iter()
+        .fold(numeric::variance(returns), |var, r| ewma_step(var, r - m))
+}
+
+/// One step of the RiskMetrics recursion: σ²ₜ₊₁ = λσ²ₜ + (1 − λ)xₜ² (0.37, #375: the one copy
+/// every EWMA in the crate uses; `x` is the day's return, or its deviation from the mean).
+pub fn ewma_step(var: f64, x: f64) -> f64 {
+    EWMA_LAMBDA * var + (1.0 - EWMA_LAMBDA) * x * x
 }
 
 struct Params {
