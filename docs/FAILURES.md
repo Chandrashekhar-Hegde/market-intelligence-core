@@ -77,6 +77,17 @@ Add an entry in the same PR as the fix.
 - **Fix:** reload with the cache bypassed, and confirm the served build contains a new string.
 - **Guard:** `docs/TESTING.md` ("Checking the browser app by hand").
 
+### 2e. "A bad day costs about −3%" (22 Dec 2026, #387)
+- **What happened:** after #387 the screen quoted recent listings' "bad day" as −3% (PRISMOYO)
+  or 2% at 423% swings a year (ATOMBERG).
+- **Root cause:** the new empirical 5th percentile was taken from a few days of history. A share
+  mostly up since listing has a *positive* 5th-percentile day. The tests used long histories
+  only.
+- **Found by:** reading the live screen right after the deploy.
+- **Fix:** quote a bad day only from 100 or more returns, and only when it's a loss; otherwise
+  say there are too few days.
+- **Guard:** `illiquid_new_or_wild_listings_are_avoided_with_their_reason` (now with a recent-listing case).
+
 ## 3. A model's words weren't checked against the facts
 
 ### 3a. Gemini put figures against the wrong market (14 Dec 2026, #361 and #367)
