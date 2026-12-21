@@ -64,7 +64,6 @@ mod exchange;
 mod explain;
 #[cfg(test)]
 mod failures_register;
-pub mod tries;
 mod funds;
 mod intraday;
 mod lean;
@@ -78,6 +77,7 @@ mod setup;
 mod structure;
 mod suggest;
 mod today;
+pub mod tries;
 mod why;
 
 #[derive(Clone)]

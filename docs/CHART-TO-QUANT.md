@@ -1121,8 +1121,25 @@ with numbers.
      Paz finds out-of-sample decay, Dead Signals Lab 2026 finds it negative on US index ETFs.
    - Corsi 2009 (A); Kaminski & Lo 2014, Lo & Remorov 2017 and Dai et al. 2021 (G).
 5. **References.** docs/REFERENCES.md R100–R124 (#377), and the papers named above.
-6. **Result.** Not run yet. Each test's result is added here as it runs, with every number,
-   including the ones that fail.
+6. **Result.** Added test by test as each runs, with every number, including the ones that fail.
+   - **A (22 Dec 2026, `bin/s26 a`; 100 shares, about 110,600 share-days): fails the touch test.**
+     - **Stops are touched less often than the formula says.** With HAR's σ from 1-minute
+       returns, watched by lows and highs:
+       - q 10%: 6.3–8.1% of days;
+       - q 20%: 12.3–15.5%;
+       - q 30%: 18.6–23.8%.
+       - Only 10% lies within ±5 points every year. The same shortfall shows on both sides and in
+         every year; closes-only watching with the BGK shift is about 2 points lower again.
+     - **HAR beats a constant σ** on Brier in every year (0.181–0.199 against 0.198–0.208). Its
+       90% range for the 15:15 close held 92.1–93.4% of days, inside 85–95% every year. The
+       constant σ's reached 95.3% in 2023.
+     - **Why, probably:** 1-minute returns carry bid-ask bounce, which inflates realised variance
+       (microstructure noise), so σ and the stops come out too wide. Stops are safer than stated,
+       but sized too small.
+   - **A2, added after A's result (22 Dec 2026), as a new try (the ledger counts it):** the same
+     test and bar, with realised variance from 5-minute returns. That is the standard remedy for
+     microstructure noise (Liu, Patton & Sheppard 2015, "Does anything beat 5-minute RV?"),
+     tuned on nothing.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be

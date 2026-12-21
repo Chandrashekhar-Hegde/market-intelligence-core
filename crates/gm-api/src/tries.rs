@@ -40,7 +40,10 @@ mod tests {
             .filter_map(|l| l.strip_prefix("## ")?.split_once(". ")?.0.parse().ok())
             .filter(|n| !covered.contains(n))
             .collect();
-        assert!(missing.is_empty(), "add to docs/tries.json: sections {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "add to docs/tries.json: sections {missing:?}"
+        );
         // 698 through §25 (22 Dec 2026); the ledger only grows.
         assert!(total() >= 698, "{}", total());
         assert!(bar() >= 3.96, "{}", bar());

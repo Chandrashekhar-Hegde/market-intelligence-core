@@ -119,6 +119,13 @@
       "variants": 21,
       "date": "2026-12-22",
       "count": "stated in §26 before the run: A 2, B 2, C 2, D 2, E 3, F 2, G 8"
+    },
+    {
+      "section": "26",
+      "name": "A2: the stop's noise chance with 5-minute realised variance",
+      "variants": 1,
+      "date": "2026-12-22",
+      "count": "one forecaster, added after A failed, before A2 ran"
     }
   ]
 }
