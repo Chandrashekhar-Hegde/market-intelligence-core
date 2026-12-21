@@ -105,9 +105,16 @@ Add an entry in the same PR as the fix.
   - its market left the facts when that market's headline lean went flat;
   - the model wrote a direction word next to a token that already says "up".
 - **Found by:** watching production.
-- **Fix:** 0.37's Brief-lead change (#378).
-- **Guard:** `a_passed_lead_is_refilled_by_market_not_position`. For the share of model leads
-  passing, see the alarm in `crates/gm-api/src/lib.rs` (the Brief row warns below half).
+- **Fix (#378):**
+  - the markets a standing lead names stay in today's moves; their symbols are stored with the
+    lead;
+  - a direction word next to a token gives the size only, and a contradicting one rejects the
+    lead;
+  - the note says when a market has gone.
+- **Guard:** `a_lead_remembers_the_symbols_of_the_markets_it_names`,
+  `a_direction_word_next_to_a_token_is_not_doubled` and
+  `a_passed_lead_is_refilled_by_market_not_position`. For the share of model leads passing, see
+  the alarm in `crates/gm-api/src/lib.rs` (the Brief row warns below half).
 
 ## 4. Two numbers for the same thing
 
