@@ -72,6 +72,21 @@ CI checks the code; this workflow checks the data and services the code depends 
 - **NSE throttles fast clients with 403.** The records job waits for the live checks, so the two
   never fetch from NSE at once, and the live NSE test backs off for about 3 minutes before failing.
 
+## Checking the browser app by hand (docs/FAILURES.md 2d)
+
+A browser check is worth something only if it runs the new build:
+1. Build it (`scripts/build_web.sh <dir>`) and serve it (`WEB_ASSETS_DIR=<dir> cargo run -p gm-api`).
+2. **Reload with the cache bypassed** (Shift-reload; in a driven browser, `Page.reload` with
+   `ignoreCache`). A navigation to the same `#/…` address does *not* reload the page: on 17 Dec
+   2026 it kept the old app running.
+3. Confirm the served build is the new one: a string added in the change is in the served
+   `gm_desktop_bg.wasm`, or a new button shows.
+4. For a change that waits on the server, add delay (Chromium: `Network.emulateNetworkConditions`,
+   latency 2000 ms). Production answers in 1–2 s, a local server at once, and the Explore sort
+   bug showed only with the delay.
+5. Use a clean profile (clear `localStorage`) when a cached answer could stand in for the
+   behaviour under test.
+
 ## API Smoke Test
 
 Start the API:

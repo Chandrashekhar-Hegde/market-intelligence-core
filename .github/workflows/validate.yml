@@ -49,6 +49,37 @@ jobs:
           live_chart_and_search live_bhavcopy_reads_a_real_day
           live_amfi_lists_schemes_and_past_navs live_openfigi_finds_reliance_on_nse
 
+  # docs/FAILURES.md 6b: ROADMAP said agent-ready while issues still said blocked. Reported in the
+  # run summary every week; it never fails the run.
+  roadmap:
+    name: ROADMAP and the issues agree
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare each ROADMAP row's state with its issue
+        continue-on-error: true
+        run: |
+          {
+            echo "### ROADMAP rows whose issue disagrees"
+            n=0
+            grep -E '^\| [0-9]+[a-z]? \| \[#[0-9]+\]' docs/ROADMAP.md | while IFS= read -r row; do
+              issue=$(echo "$row" | grep -oE '#[0-9]+' | head -1 | tr -d '#')
+              state=$(echo "$row" | awk -F'|' '{print $5}')
+              info=$(gh issue view "$issue" --json state,labels --jq '.state + " " + ([.labels[].name] | join(","))' 2>/dev/null) || continue
+              case "$state" in
+                *done*) case "$info" in OPEN*) echo "- #$issue: ROADMAP says done, the issue is open";; esac ;;
+                *agent-ready*) case "$info" in *blocked*) echo "- #$issue: ROADMAP says agent-ready, the issue is labelled blocked";; CLOSED*) echo "- #$issue: ROADMAP says agent-ready, the issue is closed";; esac ;;
+                *blocked*) case "$info" in *agent-ready*) echo "- #$issue: ROADMAP says blocked, the issue is labelled agent-ready";; esac ;;
+              esac
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
   production:
     name: Production answers and does the maths
     runs-on: ubuntu-latest

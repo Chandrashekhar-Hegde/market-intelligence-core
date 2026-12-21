@@ -106,7 +106,7 @@ crates/
     src/exchange.rs     NSE daily-file store, the screen, the momentum lean and the 5-Star watch
     src/bin/            physics (markets as a physical system, on NSE), five_star (the setup study), audit_live (recompute production),
                         wording_review (Gemini reads the UI's sentences), backfill_news, replay_plan
-apps/desktop/         THE app, desktop and web (Rust, GPUI via gpui-kit 0.11, Longbridge's
+apps/desktop/         THE app; the browser is the product (owner, 21 Dec 2026). Rust, GPUI via gpui-kit 0.11, Longbridge's
                       gpui-component): one library for the desktop (src/main.rs) and the browser
                       (wasm, `run` in src/lib.rs, web/index.html, fonts/); its own workspace and
                       toolchain (Rust 1.100.1; the web build needs nightly-2026-10-31, as GPUI's
@@ -176,7 +176,7 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 | Does the app's wording make sense? (Gemini review, suggestions only) | `GM_LLM_BASE_URL=… GM_LLM_MODEL=… GM_LLM_API_KEY=… cargo run --release -p gm-api --bin wording_review -- out.md`, then apply by hand per `docs/WRITING.md` |
 | Test the partner's 5-Star Setup on every NSE listing (writes `target/five_star/results.md`; copy `results.json` to `crates/gm-api/src/five_star.json` to update the app) | `cargo run --release -p gm-api --bin five_star` (about 30 min the first time, then seconds) |
 | Is production really doing the maths? | `GM_ACCESS_TOKEN=… cargo run --release -p gm-api --bin audit_live` (recomputes 5 instruments from production's own bars; every number must match) |
-| Run the Mac app against production | `make app` (token from `GM_ACCESS_TOKEN` or Railway; never printed) |
+| Run the Mac app against production (optional: the browser is the product) | `make app` (token from `GM_ACCESS_TOKEN` or Railway; never printed) |
 | Run the Mac app against a local API | `make app-local` (starts the API, no token) |
 | Build the Mac app once, start it instantly later | `make app-bundle`, then `apps/desktop/target/release/gm-desktop` |
 | Build the app for the browser | `scripts/build_web.sh <dir>` and `WEB_ASSETS_DIR=<dir> cargo run -p gm-api`; open `http://127.0.0.1:8000/` |
@@ -185,6 +185,9 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
 
 ## Workflow (how work lands)
 
+0. **Verify before planning** ([docs/FAILURES.md](docs/FAILURES.md) 6a). Don't plan from an
+   issue's text: grep the code (it may already exist), call the endpoint or data source (it may
+   not serve what you assume), measure the size of a change, and read the issue's last comment.
 1. Pick the first `agent-ready` row in [docs/ROADMAP.md](docs/ROADMAP.md) whose blockers are
    closed. **ROADMAP order wins**: `gh issue list` sorts by date, not priority. Claim it with a
    comment. Maintainers also move it to In Progress on their private board.
@@ -252,7 +255,40 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
   - Its Status field is `PVTSSF_lAHOAydiks4Bs_d6zhrK-6w`, with options Backlog `3537a9a7`,
     Todo `5e35da4d`, In Progress `d963a666`, In Review `daf0f9f5`, Done `1cf45f5c`.
 
+## Do and don't (owner, 21 Dec 2026; the plan is docs/plans/phase-0.37.md)
+
+- **When building:**
+  - **Do:**
+    - write the hypothesis and its bar in CHART-TO-QUANT first, and check the earlier results
+      there;
+    - make leaks impossible, so a strategy can only read data stamped before its decision;
+    - include costs and next-bar fills; test in segments, against random entries, with the
+      multiple-testing bar;
+    - reuse the shared maths, and check every formula against an independent library;
+    - check the browser app with a cache-bypassing reload (TESTING);
+    - for every failure, add an entry with its guard to [docs/FAILURES.md](docs/FAILURES.md).
+  - **Don't:**
+    - chase a daily % target;
+    - judge from one session;
+    - tune on the data you report;
+    - let a model see the future;
+    - let an untested signal become a call;
+    - place orders; print tokens;
+    - merge without every check passing (`scripts/merge_chain.sh`).
+- **When trading (the planner says the same):**
+  - **Do:**
+    - choose a risk level first; size from the stop;
+    - put the stop beyond normal noise;
+    - stop for the day at the level's loss limit;
+    - follow "sell"; keep the record;
+    - start on paper under ₹1 lakh.
+  - **Don't:** move a stop down; add to a loser; raise leverage after losses; treat "not proven"
+    as proven; hold past square-off.
+
 ## Gotchas we already paid for
+
+Every failure, with its root cause and the guard that now catches it, is in
+[docs/FAILURES.md](docs/FAILURES.md). The ones below are the data and platform quirks.
 
 - **rustls provider.** When two rustls backends are linked (sqlx brought ring until 0.28),
   `yahoo_stream::install_crypto_provider()` must run before any `wss://` connect, or the stream

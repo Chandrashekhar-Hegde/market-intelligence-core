@@ -65,6 +65,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
 | `RETEST_SESSIONS` (gm-api `bin/holder_band.rs`, 0.34) | 120 NSE sessions | Judgement | The holder band's retest decides only after about six months of days it never saw |
+| `LEAD_ALARM_AFTER`, `LEAD_ALARM_SHARE` (gm-api `lib.rs`, 0.37) | 10 leads, 50% | Judgement | "Is it working?" warns when, after 10 model leads in a day, under half passed the figure checks (docs/FAILURES.md 3b) |
 | `LIVE_MIN_SESSIONS` (gm-api `intraday.rs`, 0.34) | 10 sessions | Judgement | A live intraday record is judged "lost reliably" (t ≤ −2 over sessions) only after this many sessions; trades on one day move together (Petersen 2009) |
 | `HOLD_BAND` | 30 points of exposure | Estimated | The holder rule's no-trade band: `bin/holder_band` on 1,361 NSE shares 2016–26, chosen by a rule written beforehand (`docs/plans/phase-0.33.md`) |
 | `KEEP_ABOVE` | 70% | Derived | 1 − `HOLD_BAND`: a smaller cut is inside the band, so "keep" |

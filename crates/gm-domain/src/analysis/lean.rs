@@ -722,6 +722,32 @@ mod tests {
         assert!(!bad.news_driven);
     }
 
+    /// 0.33 (#365), a guard in docs/FAILURES.md: momentum is measured from a year ago to a month
+    /// ago, so it says so. Bharti Airtel on 17 Dec 2026 was up on that measure while down on the
+    /// year to today; the words must not say "the past year".
+    #[test]
+    fn momentum_says_what_it_measures() {
+        let n = 400;
+        let closes: Vec<f64> = (0..n)
+            .map(|i| {
+                let wiggle = if i % 2 == 0 { 1.0005 } else { 0.9995 };
+                let level = if i < n - 252 {
+                    100.0
+                } else if i < n - 21 {
+                    100.0 + 4.0 * (i - (n - 252)) as f64 / 231.0
+                } else {
+                    104.0 - 7.0 * (i - (n - 21)) as f64 / 20.0
+                };
+                level * wiggle
+            })
+            .collect();
+        assert!(closes[n - 1] < closes[n - 253], "down on the year to today");
+        let l = lean(&closes, None, None).unwrap();
+        let m = l.votes.iter().find(|v| v.name == "Momentum").unwrap();
+        assert_eq!(m.words, "up from a year ago to a month ago", "{m:?}");
+        assert!(!m.words.contains("past year"));
+    }
+
     #[test]
     fn the_record_counts_days_like_today_by_hand() {
         use State::*;
