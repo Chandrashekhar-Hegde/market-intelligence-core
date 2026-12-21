@@ -1031,9 +1031,15 @@ with numbers.
    - **A. Can we say where noise reaches?** This is the planner's core, so it is a calibration
      test, not a trading rule.
      - **When:** at 10:15 each day, for every share.
-     - **The stop distance:** d = σ_T·Φ⁻¹(1 − q/2), plus the Broadie–Glasserman–Kou shift of
-       0.5826·σ_1m (one-minute bars). q is 10%, 20% or 30% (the three levels' noise limits);
-       T is the minutes left to 15:15.
+     - **The stop distance:** d = σ_T·Φ⁻¹(1 − q/2). q is 10%, 20% or 30% (the three levels'
+       noise limits); T is the minutes left to 15:15.
+     - **Watched two ways:**
+       - by each minute's low or high, which sees a touch inside the minute, so the plain
+         formula applies;
+       - by closes only, with the stop moved out by the Broadie–Glasserman–Kou shift
+         0.5826·σ_1m.
+       - *Corrected on 22 Dec 2026, before anything ran:* the first version put the shift on
+         the lows too, which would widen a stop that is already watched continuously.
      - **σ_T from two forecasters,** fitted only on days before:
        - HAR (Corsi 2009): OLS of the next day's realised variance on the last day's, the last
          week's and the last month's; RV is the sum of squared 1-minute log returns over 09:15
@@ -1041,11 +1047,13 @@ with numbers.
        - a constant σ: the share's average over all earlier days.
        - Both are scaled to the window 10:15–15:15 by the share's time-of-day profile: the
          window's share of a day's variance over the past 60 days.
-     - **Scored:** whether the low (for a long) or the high (for a short) reached the stop
-       before 15:15.
-       - **Pass:** the share touched lies within ±5 points of q for every q, both sides, in
-         every year;
-       - HAR's Brier score beats the constant σ's.
+     - **Scored:** whether the stop was reached before 15:15, for a long (below) and a short
+       (above).
+       - **Pass:** the share touched lies within ±5 points of q for every q, both sides, both
+         ways of watching, in every year;
+       - HAR's Brier score beats the constant σ's. The Brier score is the forecast chance of
+         touching fixed stops (0.5%, 1% and 2% from the price, both sides) against what
+         happened, so neither forecaster sets its own target.
      - **Also:** the 15:15 close against a 90% range from σ_T; pass if coverage is 85% to 95%
        in every year.
      - Gradient boosting is not tried: it needs a new dependency, and HAR is the Fed's 2025
