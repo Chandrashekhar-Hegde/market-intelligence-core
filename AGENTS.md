@@ -124,7 +124,7 @@ scripts/
   smoke_api.sh        end-to-end API checks; works against Railway with a token
   gen_reference.py    regenerates analysis reference values with scipy/statsmodels/arch
 .githooks/pre-push    runs scripts/check.sh
-docs/                 STATUS, METHODOLOGY, CONSTANTS (every number and its source), API, TESTING, HISTORY, ...
+docs/                 STATUS, METHODOLOGY, FORMULAS (every formula from first principles), FAILURES (with guards), CONSTANTS (every number and its source), API, TESTING, HISTORY, ...
 ```
 
 ## Setup from a clean clone

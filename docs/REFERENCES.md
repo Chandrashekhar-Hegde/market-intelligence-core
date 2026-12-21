@@ -105,6 +105,31 @@ Classic sources come first, then work from 2020 onwards. How each one is used is
 | R97 | De Bondt, W. F. M. & Thaler, R. (1985). Does the stock market overreact? *Journal of Finance* 40(3), 793–805. | AFA Papers and Proceedings, Jul 1985 |
 | R98 | Moskowitz, T. J. & Grinblatt, M. (1999). Do industries explain momentum? *Journal of Finance* 54(4), 1249–1290. | doi:10.1111/0022-1082.00146 |
 | R99 | Bali, T. G., Cakici, N. & Whitelaw, R. F. (2011). Maxing out: Stocks as lotteries and the cross-section of expected returns. *Journal of Financial Economics* 99(2), 427–446. | RePEc eee:jfinec:v:99:y:2011:i:2:p:427-446 |
+| R100 | Broadie, M., Glasserman, P. & Kou, S. (1997). A continuity correction for discrete barrier options. *Mathematical Finance* 7(4), 325–349. (read from the abstract and summaries) | doi:10.1111/1467-9965.00035 |
+| R101 | Corsi, F. (2009). A simple approximate long-memory model of realized volatility. *Journal of Financial Econometrics* 7(2), 174–196. | doi:10.1093/jjfinec/nbp001 |
+| R102 | Merton, R. C. (1976). Option pricing when underlying stock returns are discontinuous. *Journal of Financial Economics* 3(1–2), 125–144. | doi:10.1016/0304-405X(76)90022-2 |
+| R103 | Karlin, S. & Taylor, H. M. (1981). *A Second Course in Stochastic Processes*. Academic Press (ch. 15, the scale function). | ISBN 978-0-12-398650-4 |
+| R104 | Magdon-Ismail, M., Atiya, A. F., Pratap, A. & Abu-Mostafa, Y. S. (2004). On the maximum drawdown of a Brownian motion. *Journal of Applied Probability* 41(1), 147–161. (read from the abstract and summaries) | doi:10.1239/jap/1077134674 |
+| R105 | MacLean, L. C., Thorp, E. O. & Ziemba, W. T. (2010). Long-term capital growth: the good and bad properties of the Kelly and fractional Kelly capital growth criteria. *Quantitative Finance* 10(7), 681–687. (read from the abstract and summaries) | doi:10.1080/14697688.2010.506108 |
+| R106 | Barone-Adesi, G. & Whaley, R. E. (1987). Efficient analytic approximation of American option values. *Journal of Finance* 42(2), 301–320. (read from the abstract and summaries) | RePEc bla:jfinan:v:42:y:1987:i:2:p:301-20 |
+| R107 | Harvey, C. R., Hoyle, E., Korgaonkar, R., Rattray, S., Sargaison, M. & Van Hemert, O. (2018). The impact of volatility targeting. *Journal of Portfolio Management* 45(1), 14–33. (read from the abstract and summaries) | doi:10.3905/jpm.2018.45.1.014 |
+| R108 | Bailey, D. H., Borwein, J. M., López de Prado, M. & Zhu, Q. J. (2017). The probability of backtest overfitting. *Journal of Computational Finance* 20(4), 39–69. | doi:10.21314/JCF.2016.322 |
+| R109 | Hou, K., Xue, C. & Zhang, L. (2020). Replicating anomalies. *Review of Financial Studies* 33(5), 2019–2133. (read from the abstract and summaries) | doi:10.1093/rfs/hhy131 |
+| R110 | Frazzini, A., Israel, R. & Moskowitz, T. J. (2018). Trading costs. Working paper, AQR. (read from the abstract and summaries) | SSRN 3229719 |
+| R111 | Lo, A. W. & Remorov, A. (2017). Stop-loss strategies with serial correlation, regime switching, and transaction costs. *Journal of Financial Markets* 34, 1–15. (read from the abstract and summaries) | doi:10.1016/j.finmar.2017.02.003 |
+| R112 | Dai, B., Marshall, B. R., Nguyen, N. H. & Visaltanachoti, N. (2021). Risk reduction using trailing stop-loss rules. *International Review of Finance* 21(4), 1334–1352. (read from the abstract and summaries) | doi:10.1111/irfi.12328 |
+| R113 | Shefrin, H. & Statman, M. (1985). The disposition to sell winners too early and ride losers too long. *Journal of Finance* 40(3), 777–790. (read from the abstract and summaries) | doi:10.1111/j.1540-6261.1985.tb05002.x |
+| R114 | Odean, T. (1998). Are investors reluctant to realize their losses? *Journal of Finance* 53(5), 1775–1798. (read from the abstract and summaries) | doi:10.1111/0022-1082.00072 |
+| R115 | Gao, L., Han, Y., Li, S. Z. & Zhou, G. (2018). Market intraday momentum. *Journal of Financial Economics* 129(2), 394–414. | doi:10.1016/j.jfineco.2018.05.009 |
+| R116 | Heston, S. L., Korajczyk, R. A. & Sadka, R. (2010). Intraday patterns in the cross-section of stock returns. *Journal of Finance* 65(4), 1369–1407. | doi:10.1111/j.1540-6261.2010.01573.x |
+| R117 | Nagel, S. (2012). Evaporating liquidity. *Review of Financial Studies* 25(7), 2005–2039. | doi:10.1093/rfs/hhs066 |
+| R118 | Zarattini, C., Aziz, A. & Barbon, A. (2024). Beat the market: an effective intraday momentum strategy for S&P500 ETF (SPY). Swiss Finance Institute Research Paper 24-97. (read from the abstract and summaries) | SSRN 4824172 |
+| R119 | Delgado, J. E. (2026). "Beat the Market" revisited: an independent replication and statistical audit of an intraday momentum strategy. Working paper. (read from the abstract and summaries) | SSRN 7323419 |
+| R120 | Paz, S. Out-of-sample evaluation of an intraday momentum strategy for the S&P 500 ETF (SPY). Working paper. (read from the abstract and summaries) | SSRN 7290621 |
+| R121 | Board of Governors of the Federal Reserve System (2025). Finance and Economics Discussion Series 2025-061: realized-volatility forecasts, HAR against nonlinear and machine-learning models, 2006–2025. (read from the abstract and summaries) | https://www.federalreserve.gov/econres/feds/files/2025061r1pap.pdf |
+| R122 | What survives honest evaluation? Leakage-safe, search-aware assessment of LLM-driven trading strategy discovery (2026). (read from the abstract and summaries) | arXiv 2608.27734 |
+| R123 | LLM trading agents earn beta, not alpha: a look-ahead-free benchmark (2026). (read from the abstract and summaries) | arXiv 2611.19530 |
+| R124 | J.P. Morgan/Reuters (1996). *RiskMetrics: Technical Document*, 4th edition (EWMA, λ = 0.94). | J.P. Morgan, New York, 1996 |
 
 Classics used since 0.2 (cited in METHODOLOGY by name):
 - Politis & Romano (1994), the stationary bootstrap;
