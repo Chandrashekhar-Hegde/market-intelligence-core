@@ -1063,8 +1063,10 @@ with numbers.
      - **Trade:** buy at 14:45 (sell short if the signal is negative), out at 15:15.
      - 2 variants: both sides, and long only.
    - **C. Time-of-day patterns** (Heston, Korajczyk & Sadka 2010).
-     - **Slots:** the session's half-hour slots from 09:15; trade each slot in the direction of
-       that slot's return on earlier days.
+     - **Slots:** the session's half-hour slots from 09:45 to 15:15 (11 slots); trade each slot in
+       the direction of that slot's return on earlier days.
+       - *Corrected before C ran:* the 09:15 slot has no bar in its own session to decide on.
+         Entering it would mean the pre-open auction price, the trap in FAILURES (the gap fade).
      - 2 variants: yesterday's same slot; the mean of the last 5 days' same slot.
    - **D. Extreme-30-minute reversal** (Nagel 2012).
      - **Every half hour from 09:45:** rank the 100 shares by their last 30 minutes' return.
@@ -1090,6 +1092,9 @@ with numbers.
        below the lower.
      - **The stop:** the bound or VWAP, whichever is nearer the price, trailed each half hour.
        Out at 15:15.
+       - *Noted before F ran:* the engine watches the stop on every minute's low or high, where
+         the paper checks it only on the half hours. Ours is the stricter, and the result says
+         so.
      - **Where:** each of the 100 shares, and the US indices if fetched.
      - 2 variants: NSE and US.
    - **G. The swing stop,** on the lean's Buy now days (NSE daily files, 2016 on, hold 21
@@ -1150,6 +1155,20 @@ with numbers.
      5-minute σ_T, d = σ_T·k(q). k(q) is the multiple that 2022–23's share-days (both sides,
      lows and highs) reached with frequency q, fitted on 2022–23 only. It is judged on 2024–26
      with the same ±5-point bar, and reported beside Φ⁻¹(1 − q/2).
+   - **A3 (22 Dec 2026, `bin/s26 a3`): passes.** Fitted on 2022–23 and touched in 2024, 2025
+     and 2026:
+
+     | q | k(q) | Brownian | 2024 | 2025 | 2026 |
+     |---|---|---|---|---|---|
+     | 10% | 1.525 | 1.645 | 11.1% | 9.6% | 10.9% |
+     | 20% | 1.103 | 1.282 | 21.4% | 20.0% | 21.9% |
+     | 30% | 0.857 | 1.036 | 31.2% | 30.1% | 32.3% |
+
+     - **So the planner's stop is** HAR's 5-minute σ to the square-off times k(q). The Brownian
+       multiple would put it 7–17% too far: fewer stop-outs than stated, and positions sized
+       too small.
+     - **Where it holds:** NSE's 100 most traded shares, entering at 10:15 and out by 15:15.
+       Another market or entry time needs its own check.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be

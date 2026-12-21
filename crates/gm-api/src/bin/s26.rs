@@ -103,6 +103,8 @@ fn a(dir: &Path, step: u32, name: &str) -> anyhow::Result<()> {
     let mut touch: BTreeMap<(i32, &str, usize, &str, &str), Tally> = BTreeMap::new();
     let mut range: BTreeMap<(i32, &str), Tally> = BTreeMap::new();
     let mut brier: BTreeMap<(i32, &str), (f64, usize)> = BTreeMap::new();
+    // A3: each share-day's largest move against a long and a short, in units of HAR's σ_T.
+    let mut excursions: Vec<(i32, f64, f64)> = Vec::new();
     let mut shares: Vec<PathBuf> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.is_dir())
@@ -152,6 +154,15 @@ fn a(dir: &Path, step: u32, name: &str) -> anyhow::Result<()> {
                 }
                 let sigma = (v * profile).sqrt();
                 let sigma_1m = sigma / minutes.sqrt();
+                if model == "HAR" {
+                    let low = window.iter().map(|b| b.low).fold(f64::MAX, f64::min);
+                    let high = window.iter().map(|b| b.high).fold(f64::MIN, f64::max);
+                    excursions.push((
+                        *year,
+                        (entry / low).ln().max(0.0) / sigma,
+                        (high / entry).ln().max(0.0) / sigma,
+                    ));
+                }
                 for (qi, q) in qs.iter().enumerate() {
                     let dist = sigma * z.inverse_cdf(1.0 - q / 2.0);
                     let shifted = dist + BGK * sigma_1m;
@@ -252,6 +263,43 @@ fn a(dir: &Path, step: u32, name: &str) -> anyhow::Result<()> {
             other.push(json!({"year": y, "model": model, "days": r.n, "inside_90": inside, "brier": score}));
         }
     }
+    if name == "a3" {
+        // k(q): the multiple 2022–23's share-days reached with frequency q (both sides pooled).
+        let mut fit: Vec<f64> = excursions
+            .iter()
+            .filter(|e| e.0 <= 2023)
+            .flat_map(|e| [e.1, e.2])
+            .collect();
+        fit.sort_by(f64::total_cmp);
+        md += "\n## A3. The multiple fitted on 2022–23, judged on 2024–26 (lows and highs, both sides)\n\n| q | k(q) fitted | Brownian Φ⁻¹(1 − q/2) |";
+        let test_years: Vec<i32> = years.iter().copied().filter(|y| *y >= 2024).collect();
+        for y in &test_years {
+            md += &format!(" {y} |");
+        }
+        md += " Within ±5 points every year |\n|---|---|---|";
+        md += &"---|".repeat(test_years.len() + 1);
+        md += "\n";
+        for q in qs {
+            let k = numeric::quantile_sorted(&fit, 1.0 - q);
+            md += &format!(
+                "| {:.0}% | {k:.3} | {:.3} |",
+                q * 100.0,
+                z.inverse_cdf(1.0 - q / 2.0)
+            );
+            let mut ok = true;
+            for y in &test_years {
+                let days: Vec<&(i32, f64, f64)> = excursions.iter().filter(|e| e.0 == *y).collect();
+                let hits = days
+                    .iter()
+                    .map(|e| usize::from(e.1 >= k) + usize::from(e.2 >= k))
+                    .sum::<usize>();
+                let rate = hits as f64 / (2 * days.len()).max(1) as f64;
+                ok &= (rate - q).abs() <= 0.05;
+                md += &format!(" {:.1}% |", rate * 100.0);
+            }
+            md += if ok { " yes |\n" } else { " no |\n" };
+        }
+    }
     std::fs::create_dir_all("target/s26")?;
     std::fs::write(format!("target/s26/{name}.md"), &md)?;
     std::fs::write(
@@ -268,6 +316,7 @@ fn main() -> anyhow::Result<()> {
     match args.get(1).map(String::as_str) {
         Some("a") => a(&dir, 1, "a"),
         Some("a2") => a(&dir, 5, "a2"),
+        Some("a3") => a(&dir, 5, "a3"),
         _ => anyhow::bail!("usage: s26 a|a2 [minutes dir]"),
     }
 }
