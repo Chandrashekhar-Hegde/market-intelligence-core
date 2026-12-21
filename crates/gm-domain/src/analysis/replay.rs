@@ -40,6 +40,11 @@ pub enum Entry {
     /// A stop order: a long fills when a bar's high reaches `level` (at the level, or at the
     /// open if it opened past it); a short mirrors that with lows. Cancelled at `until`.
     Stop { level: f64, until: i64 },
+    /// Two stop orders, one cancelling the other (the opening-range breakout): long when a bar
+    /// trades above `high`, stopped at `low`; short below `low`, stopped at `high`. A bar that
+    /// trades through both cancels it: the order inside a bar is unknown. The order's own
+    /// `side` and `stop` are ignored.
+    Breakout { high: f64, low: f64, until: i64 },
 }
 
 /// What a strategy asks for at a bar's close.
@@ -144,27 +149,36 @@ pub fn run(bars: &[Candle], strategy: &mut dyn Strategy, cost: f64, level: Level
             && open.is_none()
         {
             let fill = match o.entry {
-                Entry::NextOpen => Some(bar.open),
-                Entry::Stop { until, .. } if bar.t >= until => None,
+                Entry::NextOpen => Some((o.side, bar.open, o.stop)),
+                Entry::Stop { until, .. } | Entry::Breakout { until, .. } if bar.t >= until => None,
                 Entry::Stop { level, .. } => match o.side {
-                    Side::Long if bar.high >= level => Some(level.max(bar.open)),
-                    Side::Short if bar.low <= level => Some(level.min(bar.open)),
+                    Side::Long if bar.high >= level => Some((o.side, level.max(bar.open), o.stop)),
+                    Side::Short if bar.low <= level => Some((o.side, level.min(bar.open), o.stop)),
                     _ => {
                         pending = Some(o);
                         None
                     }
                 },
+                Entry::Breakout { high, low, .. } => match (bar.high > high, bar.low < low) {
+                    (true, true) => None,
+                    (true, false) => Some((Side::Long, high.max(bar.open), low)),
+                    (false, true) => Some((Side::Short, low.min(bar.open), high)),
+                    (false, false) => {
+                        pending = Some(o);
+                        None
+                    }
+                },
             };
-            if let Some(entry) = fill {
+            if let Some((side, entry, stop)) = fill {
                 entered_here = true;
-                let risk_per_unit = match o.side {
-                    Side::Long => entry - o.stop,
-                    Side::Short => o.stop - entry,
+                let risk_per_unit = match side {
+                    Side::Long => entry - stop,
+                    Side::Short => stop - entry,
                 } + entry * cost;
                 let blocked = account <= day_start * (1.0 - level.day_loss);
                 if risk_per_unit > 0.0 && entry > 0.0 && !blocked {
                     let weight = (level.risk_share / (risk_per_unit / entry)).min(level.leverage);
-                    open = Some((o.side, i, entry, o.stop, o.exit_by, weight));
+                    open = Some((side, i, entry, stop, o.exit_by, weight));
                 }
             }
         }
@@ -188,7 +202,7 @@ pub fn run(bars: &[Candle], strategy: &mut dyn Strategy, cost: f64, level: Level
                 let exit = if hit { at } else { bar.close };
                 let raw = match side {
                     Side::Long => exit / entry - 1.0,
-                    Side::Short => entry / exit - 1.0,
+                    Side::Short => 1.0 - exit / entry,
                 };
                 let ret = raw - cost;
                 account *= 1.0 + weight * ret;
@@ -218,7 +232,7 @@ pub fn run(bars: &[Candle], strategy: &mut dyn Strategy, cost: f64, level: Level
     if let (Some((side, entry_bar, entry, _, _, weight)), Some(last)) = (open, bars.last()) {
         let raw = match side {
             Side::Long => last.close / entry - 1.0,
-            Side::Short => entry / last.close - 1.0,
+            Side::Short => 1.0 - last.close / entry,
         };
         let ret = raw - cost;
         account *= 1.0 + weight * ret;
@@ -382,6 +396,101 @@ mod tests {
         // Cancelled before it trades: no trade.
         let r = run(&bars, &mut order(101.0, 120), 0.0, SAFE);
         assert!(r.trades.is_empty());
+    }
+
+    /// The opening-range breakout through the engine gives the same trades as the study's own
+    /// code (`intraday::opening_range`, CHART-TO-QUANT §20) on 2,000 seeded random days: the
+    /// engine reproduces §20 before §20 moves onto it (#379).
+    #[test]
+    fn the_opening_range_through_the_engine_matches_the_study() {
+        use super::super::intraday::{self, Bar};
+        use rand::{RngExt as _, SeedableRng};
+        use rand_chacha::ChaCha8Rng;
+
+        struct Orb {
+            range: i64,
+            end: i64,
+            placed: bool,
+        }
+        impl Strategy for Orb {
+            fn decide(&mut self, seen: &[Candle]) -> Option<Order> {
+                let start = seen[0].t;
+                // Place the order once, when the last bar seen closes the opening range.
+                if self.placed || seen.last()?.end - start != self.range * 60 {
+                    return None;
+                }
+                self.placed = true;
+                let high = seen.iter().map(|c| c.high).fold(f64::MIN, f64::max);
+                let low = seen.iter().map(|c| c.low).fold(f64::MAX, f64::min);
+                Some(Order {
+                    side: Side::Long,
+                    entry: Entry::Breakout {
+                        high,
+                        low,
+                        until: start + (self.end + 1) * 60,
+                    },
+                    stop: 0.0,
+                    exit_by: start + self.end * 60,
+                })
+            }
+        }
+
+        let mut rng = ChaCha8Rng::seed_from_u64(379);
+        let cost = 0.00126;
+        let mut compared = 0;
+        for _ in 0..2000 {
+            // A 75-bar session of 5-minute bars: a random walk with gaps between bars.
+            let mut p = 100.0;
+            let mut day = Vec::new();
+            for k in 0..75u32 {
+                let open: f64 = p * (1.0 + rng.random_range(-0.002..0.002));
+                let close: f64 = open * (1.0 + rng.random_range(-0.006..0.006));
+                let high = open.max(close) * (1.0 + rng.random_range(0.0..0.003));
+                let low = open.min(close) * (1.0 - rng.random_range(0.0..0.003));
+                day.push(Bar {
+                    minute: k * 5,
+                    open,
+                    high,
+                    low,
+                    close,
+                    volume: 1.0,
+                });
+                p = close;
+            }
+            let candles: Vec<Candle> = day
+                .iter()
+                .map(|b| Candle {
+                    t: i64::from(b.minute) * 60,
+                    end: i64::from(b.minute) * 60 + 300,
+                    open: b.open,
+                    high: b.high,
+                    low: b.low,
+                    close: b.close,
+                })
+                .collect();
+            for range in [15, 30] {
+                let study = intraday::opening_range(&day, range, 360);
+                let mut s = Orb {
+                    range: i64::from(range),
+                    end: 360,
+                    placed: false,
+                };
+                let r = run(&candles, &mut s, cost, MEDIUM);
+                match (study, r.trades.first()) {
+                    (None, None) => {}
+                    (Some(t), Some(e)) => {
+                        compared += 1;
+                        assert_eq!(t.side == intraday::Side::Long, e.side == Side::Long);
+                        assert!((t.entry - e.entry).abs() < 1e-12, "{t:?} {e:?}");
+                        assert!((t.exit - e.exit).abs() < 1e-12, "{t:?} {e:?}");
+                        assert!((t.net(cost) - e.ret).abs() < 1e-12, "{t:?} {e:?}");
+                        assert_eq!(t.stopped, e.stopped, "{t:?} {e:?}");
+                    }
+                    (t, e) => panic!("the study and the engine disagree: {t:?} {e:?}"),
+                }
+            }
+        }
+        assert!(compared > 2000, "too few trades to compare: {compared}");
     }
 
     /// After the day's loss limit, no new entries that day.
