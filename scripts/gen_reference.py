@@ -369,5 +369,73 @@ def main():
     print(json.dumps(ref["aapl"]["garch"]), json.dumps(ref["ols_small"]))
 
 
+def checks_reference():
+    """Independent values for formulas that had no library check (0.37, #376): the deflated
+    Sharpe (Bailey & Lopez de Prado 2014), the chance of a target before a stop (scale function of
+    a Brownian motion with drift, confirmed by simulation here), the chance of a 10% fall of an
+    account over a run of trades (simulated here with numpy, a different generator from the app's
+    ChaCha8), and Wilder's ATR (seeded with the simple average of the first n true ranges)."""
+    from numpy.random import default_rng
+    euler = 0.5772156649015329
+    dsr = []
+    for sr, n, skew, kurt, trials, var in [(0.10, 1250, -0.3, 5.0, 50, 0.002), (0.05, 600, 0.0, 3.0, 10, 0.001),
+                                           (0.20, 2500, -1.0, 8.0, 300, 0.004), (0.08, 900, 0.2, 4.0, 1, 0.0)]:
+        sr0 = 0.0 if trials <= 1 else math.sqrt(var) * ((1 - euler) * stats.norm.ppf(1 - 1 / trials)
+                                                       + euler * stats.norm.ppf(1 - 1 / (trials * math.e)))
+        den = math.sqrt(1 - skew * sr + (kurt - 1) / 4 * sr * sr)
+        dsr.append({"sr": sr, "n": n, "skew": skew, "kurt": kurt, "trials": trials, "var": var,
+                    "dsr": float(stats.norm.cdf((sr - sr0) * math.sqrt(n - 1) / den))})
+    rng = default_rng(20261222)
+    tf = []
+    for entry, stop, target, mu, sigma in [(100, 97, 109, 0.0, 0.02), (100, 96, 104, 0.001, 0.015),
+                                           (250, 240, 280, -0.0005, 0.025), (50, 49, 53, 0.002, 0.01)]:
+        a, b = math.log(target / entry), math.log(entry / stop)
+        k = 2 * mu / sigma ** 2
+        closed = b / (a + b) if abs(k * max(a, b)) < 1e-9 else (1 - math.exp(k * b)) / (math.exp(-k * a) - math.exp(k * b))
+        # Euler steps of 1/100 day, 20,000 paths: the closed form must sit within the simulation error.
+        dt, paths = 0.01, 20000
+        x = np.zeros(paths); alive = np.ones(paths, bool); won = np.zeros(paths, bool)
+        for _ in range(200000):
+            if not alive.any():
+                break
+            x[alive] += mu * dt + sigma * math.sqrt(dt) * rng.standard_normal(alive.sum())
+            hit_t, hit_s = alive & (x >= a), alive & (x <= -b)
+            won |= hit_t; alive &= ~(hit_t | hit_s)
+        tf.append({"entry": entry, "stop": stop, "target": target, "mu": mu, "sigma": sigma,
+                   "closed": closed, "simulated": float(won.mean())})
+    fall = []
+    for p, r, risk, n in [(0.40, 2.0, 0.01, 50), (0.36, 3.0, 0.006, 100), (0.50, 1.0, 0.02, 60)]:
+        paths = 200000
+        u = rng.random((paths, n))
+        steps = np.where(u < p, 1 + r * risk, 1 - risk)
+        eq = np.cumprod(steps, axis=1)
+        high = np.maximum.accumulate(np.concatenate([np.ones((paths, 1)), eq], axis=1), axis=1)[:, 1:]
+        fell = (eq <= high * 0.9).any(axis=1)
+        fall.append({"p": p, "r": r, "risk": risk, "n": n, "chance": float(fell.mean())})
+    n, period = 80, 14
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.015, n)))
+    high = close * (1 + np.abs(rng.normal(0, 0.008, n)))
+    low = close * (1 - np.abs(rng.normal(0, 0.008, n)))
+    prev = pd.Series(close).shift(1)
+    tr = pd.concat([pd.Series(high - low), (pd.Series(high) - prev).abs(), (pd.Series(low) - prev).abs()], axis=1).max(axis=1)
+    tr.iloc[0] = high[0] - low[0]
+    atr = [float("nan")] * n
+    atr[period - 1] = tr.iloc[:period].mean()
+    for i in range(period, n):
+        atr[i] = (atr[i - 1] * (period - 1) + tr.iloc[i]) / period
+    return {"deflated_sharpe": dsr, "target_first": tf, "chance_of_fall": fall,
+            "atr_wilder": {"period": period, "high": high.tolist(), "low": low.tolist(), "close": close.tolist(),
+                           "atr": [None if math.isnan(v) else v for v in atr]}}
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if "--checks" in sys.argv:
+        # Only the new section: the existing reference values are left exactly as they are.
+        path = FIXTURES / "reference.json"
+        ref = json.loads(path.read_text())
+        ref["checks"] = checks_reference()
+        path.write_text(json.dumps(ref, indent=1, default=float) + "\n")
+        print(json.dumps({k: (v if k != "atr_wilder" else "...") for k, v in ref["checks"].items()}, default=float)[:1500])
+    else:
+        main()
