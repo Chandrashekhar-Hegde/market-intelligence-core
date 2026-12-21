@@ -1140,6 +1140,16 @@ with numbers.
      test and bar, with realised variance from 5-minute returns. That is the standard remedy for
      microstructure noise (Liu, Patton & Sheppard 2015, "Does anything beat 5-minute RV?"),
      tuned on nothing.
+   - **A2 (22 Dec 2026, `bin/s26 a2`): closer, still fails.**
+     - HAR, watched by lows and highs: q 10% 7.0–9.5%; q 20% 14.0–16.8%; q 30% 21.2–25.2%.
+     - HAR still beats a constant σ on Brier in every year, and its 90% close range held
+       90.9–92.3%.
+     - So noise explains only part of the gap. The rest fits fat tails: for the same variance, a
+       jumpy price crosses a moderate stop less often than a Brownian one does.
+   - **A3, added after A2's result (22 Dec 2026), as a new try:** the stop as a multiple of HAR's
+     5-minute σ_T, d = σ_T·k(q). k(q) is the multiple that 2022–23's share-days (both sides,
+     lows and highs) reached with frequency q, fitted on 2022–23 only. It is judged on 2024–26
+     with the same ±5-point bar, and reported beside Φ⁻¹(1 − q/2).
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be

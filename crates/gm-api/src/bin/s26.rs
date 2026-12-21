@@ -72,10 +72,12 @@ fn sessions(dir: &Path) -> anyhow::Result<Vec<(i32, Vec<Min>)>> {
     Ok(days.into_values().filter(|(_, m)| m.len() > 300).collect())
 }
 
-/// Realised variance of the whole day and of the window 10:15–15:15 (1-minute log returns).
-fn variances(m: &[Min]) -> (f64, f64) {
+/// Realised variance of the whole day and of the window 10:15–15:15, from log returns over
+/// `step` minutes (1 for A; 5 for A2, against microstructure noise).
+fn variances(m: &[Min], step: u32) -> (f64, f64) {
+    let on_grid: Vec<&Min> = m.iter().filter(|b| (b.minute - 554) % step == 0).collect();
     let (mut all, mut window) = (0.0, 0.0);
-    for w in m.windows(2) {
+    for w in on_grid.windows(2) {
         let r2 = (w[1].close / w[0].close).ln().powi(2);
         all += r2;
         if w[1].minute > FROM && w[1].minute < TO {
@@ -92,7 +94,7 @@ struct Tally {
     hit: usize,
 }
 
-fn a(dir: &Path) -> anyhow::Result<()> {
+fn a(dir: &Path, step: u32, name: &str) -> anyhow::Result<()> {
     let z = Normal::new(0.0, 1.0)?;
     let qs = [0.10, 0.20, 0.30];
     let fixed: [f64; 3] = [0.005, 0.01, 0.02];
@@ -108,7 +110,7 @@ fn a(dir: &Path) -> anyhow::Result<()> {
     shares.sort();
     for (k, share) in shares.iter().enumerate() {
         let days = sessions(share)?;
-        let var: Vec<(f64, f64)> = days.iter().map(|(_, m)| variances(m)).collect();
+        let var: Vec<(f64, f64)> = days.iter().map(|(_, m)| variances(m, step)).collect();
         let rv: Vec<f64> = var.iter().map(|v| v.0).collect();
         for d in (22 + MIN_FIT)..days.len() {
             // HAR on days before d only: rv_t on rv_{t−1}, the last 5 and the last 22.
@@ -251,9 +253,9 @@ fn a(dir: &Path) -> anyhow::Result<()> {
         }
     }
     std::fs::create_dir_all("target/s26")?;
-    std::fs::write("target/s26/a.md", &md)?;
+    std::fs::write(format!("target/s26/{name}.md"), &md)?;
     std::fs::write(
-        "target/s26/a.json",
+        format!("target/s26/{name}.json"),
         serde_json::to_string_pretty(&json!({"touch": cells, "range_brier": other}))?,
     )?;
     println!("{md}");
@@ -264,7 +266,8 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let dir = PathBuf::from(args.get(2).map_or("target/upstox/1m", String::as_str));
     match args.get(1).map(String::as_str) {
-        Some("a") => a(&dir),
-        _ => anyhow::bail!("usage: s26 a [minutes dir]"),
+        Some("a") => a(&dir, 1, "a"),
+        Some("a2") => a(&dir, 5, "a2"),
+        _ => anyhow::bail!("usage: s26 a|a2 [minutes dir]"),
     }
 }

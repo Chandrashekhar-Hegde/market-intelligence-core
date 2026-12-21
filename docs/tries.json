@@ -126,6 +126,13 @@
       "variants": 1,
       "date": "2026-12-22",
       "count": "one forecaster, added after A failed, before A2 ran"
+    },
+    {
+      "section": "26",
+      "name": "A3: the stop's noise multiple calibrated on 2022–23, judged on 2024–26",
+      "variants": 1,
+      "date": "2026-12-22",
+      "count": "one calibration, added after A2, before A3 ran"
     }
   ]
 }
