@@ -1,0 +1,117 @@
+{
+  "about": "Every idea tested (docs/CHART-TO-QUANT.md), with how many variants were tried. The bar a new result must pass is Bonferroni over the total: evaluate::bonferroni_t(total). A study adds its row when it runs, before its result is read (0.38, #380).",
+  "tries": [
+    {
+      "section": "1–10",
+      "name": "The partner's 5-Star Setup and its parts",
+      "variants": 27,
+      "date": "2026-12-03",
+      "count": "stated in §10"
+    },
+    {
+      "section": "11",
+      "name": "The lean: Buy now / Wait / Avoid",
+      "variants": 12,
+      "date": "2026-12-04",
+      "count": "the 12 lean groups, as counted in §24's bar"
+    },
+    {
+      "section": "12",
+      "name": "News and commodity moves change the action",
+      "variants": 3,
+      "date": "2026-12-05",
+      "count": "counted: three parts (own headlines, ties, next-day assets)"
+    },
+    {
+      "section": "13",
+      "name": "Buy at the open, sell by the close (planner replay)",
+      "variants": 1,
+      "date": "2026-12-06",
+      "count": "counted"
+    },
+    {
+      "section": "14",
+      "name": "The opening gap: rules known at 09:15",
+      "variants": 13,
+      "date": "2026-12-08",
+      "count": "stated in §14"
+    },
+    {
+      "section": "15",
+      "name": "Penny shares that multiply",
+      "variants": 9,
+      "date": "2026-12-08",
+      "count": "counted: nine features known at the start"
+    },
+    {
+      "section": "16",
+      "name": "Chart signals against the maths",
+      "variants": 90,
+      "date": "2026-12-08",
+      "count": "stated in §16 (Bonferroni over 90 tests)"
+    },
+    {
+      "section": "17",
+      "name": "The index fund instead",
+      "variants": 4,
+      "date": "2026-12-10",
+      "count": "stated in §17 (four rules fixed in advance)"
+    },
+    {
+      "section": "18",
+      "name": "Company research",
+      "variants": 0,
+      "date": "2026-12-10",
+      "count": "not tested yet"
+    },
+    {
+      "section": "19",
+      "name": "Forex and metals",
+      "variants": 8,
+      "date": "2026-12-10",
+      "count": "stated in §19 (Bonferroni over 8 tests)"
+    },
+    {
+      "section": "20",
+      "name": "Classic intraday rules",
+      "variants": 18,
+      "date": "2026-12-11",
+      "count": "stated in §20 (18 tries)"
+    },
+    {
+      "section": "21",
+      "name": "Higher timeframe trend, lower timeframe entry",
+      "variants": 72,
+      "date": "2026-12-12",
+      "count": "stated in §21"
+    },
+    {
+      "section": "22",
+      "name": "Day trading on every timeframe",
+      "variants": 354,
+      "date": "2026-12-13",
+      "count": "stated in §22 (354 variants in all)"
+    },
+    {
+      "section": "23",
+      "name": "10% a day, stop once made",
+      "variants": 84,
+      "date": "2026-12-14",
+      "count": "stated in §23"
+    },
+    {
+      "section": "24",
+      "name": "S&P 500: buy what fell 10% under its monthly high",
+      "variants": 1,
+      "date": "2026-12-16",
+      "count": "counted: one rule (the 12 lean groups are §11's)"
+    },
+    {
+      "section": "25",
+      "name": "Stagnant shares and industries",
+      "variants": 2,
+      "date": "2026-12-17",
+      "count": "counted: excluded both, and the share alone"
+    }
+  ]
+}

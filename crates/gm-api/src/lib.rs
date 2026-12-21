@@ -64,6 +64,7 @@ mod exchange;
 mod explain;
 #[cfg(test)]
 mod failures_register;
+pub mod tries;
 mod funds;
 mod intraday;
 mod lean;

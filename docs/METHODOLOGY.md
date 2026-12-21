@@ -2392,3 +2392,35 @@ dropped.
     Avoid −1.00% (t −5.6), unchanged. The record holds.
 - **Guard:** `typed_statistics_and_calendar_numbers_live_only_in_constants` (docs/FAILURES.md 4b).
 
+
+## The replay engine and the evaluation kit (0.38, `replay.rs`, `evaluate.rs`, #379, #380)
+- **Replay:** a strategy sees only the bars up to now, and has no other path to the data.
+  - Fills at the next open, gaps included; stop orders fill at their level, or the open when it
+    gapped past.
+  - A protective stop sells at the stop on a touch, or at the open on a gap; on the entry bar a
+    touch counts as stopped (the order inside a bar is unknown).
+  - Costs are taken once a round trip.
+  - Size: the level's risk ÷ (entry − stop + costs), capped by its leverage.
+  - The day's loss limit stops new entries; a day can overshoot it by at most one trade's risk.
+  - A short earns (entry − exit) ÷ entry.
+- **The bar rises with tries:** |t| ≥ Φ⁻¹(1 − 0.05 / (2m)), with m the total in
+  `docs/tries.json`: 698 through §25, so 3.97. Holm's step-down is used where several results
+  are judged together.
+  - Results set before the ledger keep the bars they were judged at, each named in its
+    CHART-TO-QUANT section. The NSE lean's t 2.9 is under 3.97; it stays as the owner froze it
+    (AGENTS principle 1), shown outlined as "Not a proven edge".
+- **Clustered t** (Petersen 2009): var = G/(G−1)·Σ_g(Σ_{i∈g} e_i)²/N², as statsmodels gives it.
+- **Segments:** the mean in each of k consecutive periods, and how many were positive.
+- **CPCV** (López de Prado 2018): every choice of test groups. Training observations within the
+  gap of a test group are dropped, both before (purge) and after (embargo).
+- **PBO** (Bailey et al. 2017): over every half of s groups, the in-sample best variant's
+  out-of-sample rank ω = rank/(N+1); PBO = share of ln(ω/(1−ω)) ≤ 0.
+- **Placebo:** p = (1 + draws of n random entries with a mean at least as high) ÷ (1 + draws),
+  seeded.
+- **Capacity:** the daily amount at which the square-root impact costs half the edge,
+  Q = V·(edge / (2Yσ))².
+- **Checked:**
+  - Bonferroni against scipy;
+  - Holm and the clustered t against statsmodels;
+  - PBO against a numpy CSCV written from the paper (`reference.json` → `checks.evaluate`);
+  - the opening-range rule through the engine against §20's own code, on 2,000 seeded days.

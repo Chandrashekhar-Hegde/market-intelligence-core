@@ -444,6 +444,11 @@ study reports how much each choice matters.
 |---|---|---|---|
 | `A`, `B`, `C`, `D` (`stochastic.rs`) | coefficients | Literature | Acklam's rational approximation to the normal quantile |
 
+## The evaluation kit (`evaluate.rs`, 0.38, #380)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `FAMILY_ALPHA` | 0.05 | Convention | The false-finding rate allowed across every try in the ledger; Bonferroni and Holm divide it among them (Holm 1979; Harvey, Liu & Zhu 2016) |
+
 ## The replay engine and the risk levels (`replay.rs`, 0.38, #379)
 | Constant | Value | Kind | Basis |
 |---|---|---|---|

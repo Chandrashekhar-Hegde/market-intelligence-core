@@ -10,6 +10,7 @@ pub mod company_view;
 pub mod day_trade;
 pub mod diffusion;
 pub mod distribution;
+pub mod evaluate;
 pub mod exposure;
 pub mod filtered;
 pub mod goal;
