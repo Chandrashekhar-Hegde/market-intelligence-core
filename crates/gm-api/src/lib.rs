@@ -56,6 +56,8 @@ mod boards;
 mod brief;
 mod chart_signals;
 mod company;
+#[cfg(test)]
+mod constants_register;
 mod day_trade;
 mod daytrading;
 mod exchange;

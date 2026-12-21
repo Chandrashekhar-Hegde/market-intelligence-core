@@ -12,7 +12,8 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | **Product** | What the app shows, not a claim about markets |
 | **Engineering** | Speed, limits and caching, with no effect on the numbers |
 
-`gm-domain`'s test `every_constant_is_registered` fails if a `const` there is missing below.
+`gm-domain`'s test `every_constant_is_registered` fails if a `const` there is missing below, and
+`gm-api`'s `every_numeric_constant_is_registered_with_its_file` does the same for the server and its studies (#173).
 
 ## Data quality (`quality.rs`)
 | Constant | Value | Kind | Basis |
@@ -467,7 +468,147 @@ study reports how much each choice matters.
 | Model reader pacing | 5 s, batches of 25 | Engineering | Free-tier limits |
 | `CLOSE_PROFILE` (`close_range.rs`, ported from the web app) | share of variance left and 90% band per half hour | Fitted | 50 NIFTY 50 stocks × 60 days of 5-minute bars (31 Aug–27 Nov 2026); held 88.8% out of sample. Refit when the kept 1-minute bars cover a year |
 | `SESSION_MINUTES`, `OC_DAYS`, `MIN_OC_DAYS` (`close_range.rs`) | 375 minutes; 250 and 60 sessions | Market fact; convention | NSE's 09:15–15:30 session; a year of open-to-close moves, and no range from under about three months |
-| Cache times, timeouts, parallelism | various | Engineering | `gm-api`, `gm-integrations` |
+| Cache times, timeouts, parallelism | various | Engineering | `gm-integrations` (gm-api's are each listed below, #173) |
+
+## The API server and its studies (`gm-api`, #173)
+Every numeric constant in `gm-api`, the studies under `bin/` included. The test
+`constants_register::every_numeric_constant_is_registered_with_its_file` fails when one is missing.
+A row counts only when it names both the constant and its file: several files reuse a name with
+another value. Rows elsewhere in this register that name the file count too.
+
+| Constant | Value (as written in the code) | Kind | Basis |
+|---|---|---|---|
+| `SEED` (gm-api `bin/audit_live`) | 42 | Convention | The same seed as production, so a recomputed Monte Carlo is byte-identical (principle 5) |
+| `TOLERANCE` (gm-api `bin/audit_live`) | 1e-9 | Judgement | Same code, same inputs: numbers must agree to rounding (JSON keeps every f64 exactly, so any real difference is far bigger than this) |
+| `PACE` (gm-api `bin/backfill_news`) | (3) | Engineering | A polite pause between archive searches |
+| `BACKOFF` (gm-api `bin/backfill_news`) | (60) | Engineering | Wait after a refusal before asking again |
+| `READ_BATCH` (gm-api `bin/backfill_news`) | 15 | Engineering | Smaller batches than live reading (`BATCH` 25): a long reply is more often cut short |
+| `HOLDS` (gm-api `bin/chart_vs_maths`) | [1, 5, 21] | Convention | A day, a week and a month of trading days |
+| `LIQUID_DAYS` (gm-api `bin/chart_vs_maths`) | 20 | Convention | Liquidity judged on the last 20 sessions, as the screen does |
+| `SPLIT` (gm-api `bin/chart_vs_maths`) | (2021, 1, 1) | Judgement | The second half of the decade starts here |
+| `UP` (gm-api `bin/daily_target`) | 0.10 | Product | The owner's +10% a day, tested as stated (CHART-TO-QUANT §23) |
+| `DOWNS` (gm-api `bin/daily_target`) | [0.05, 0.10] | Product | The stops tried with it: stop the day at −5% or −10% (§23) |
+| `LEVERAGE` (gm-api `bin/daily_target`) | [1.0, 2.0, 5.0] | Market fact | None, 2× and 5×: the most Indian brokers allow intraday (§23) |
+| `START` (gm-api `bin/daily_target`) | 100_000.0 | Product | ₹1 lakh, the amount the results are told in |
+| `YEAR` (gm-api `bin/daily_target`) | 250 | Convention | Trading days in a year |
+| `DRAWS` (gm-api `bin/daily_target`) | 2_000 | Engineering | Bootstrap years drawn; the halving share is stable to about 1 point at this count |
+| `IST` (gm-api `bin/daily_target`) | 19_800 | Convention | India's offset from UTC, 5 h 30 min, in seconds |
+| `OPEN` (gm-api `bin/daily_target`) | 9 * 3600 + 15 * 60 | Market fact | NSE opens at 09:15 IST |
+| `MIN_VALUE` (gm-api `bin/day_trade`) | 1e8 | Judgement | ₹10 crore traded a day: a day trade must get in and out at the price seen |
+| `MIN_PRICE` (gm-api `bin/day_trade`) | 50.0 | Judgement | Above ₹50, where one tick is a small part of the price |
+| `COST` (gm-api `bin/day_trade`) | 0.00126 | Market fact | `EQUITY_INTRADAY`: 0.126% a round trip on NSE intraday, no DP charge (CHART-TO-QUANT §19) |
+| `STOPS` (gm-api `bin/day_trade`) | [None, Some(0.01), Some(0.02)] | Convention | No stop, 1% and 2% from the entry |
+| `TOP` (gm-api `bin/day_trade`) | 300 | Engineering | The most traded shares fetched for the 5-minute check: Yahoo serves 60 sessions each |
+| `FIRST_DAY` (gm-api `bin/five_star`) | (2015, 1, 1) | Market fact | Enough history before 2016 for the 200-day trend and a 170-session base |
+| `MIN_VALUE` (gm-api `bin/five_star`) | 1e7 | Judgement | Liquid enough to trade at the open: ₹1 crore traded a day over the last 20 sessions |
+| `RANDOM_PER_TRADE` (gm-api `bin/five_star`) | 20 | Convention | Random entries per real trade for the placebo: enough to fix its mean to a few basis points |
+| `BANDS` (gm-api `bin/holder_band`) | [0.0, 0.05, 0.10, 0.20, 0.30] | Judgement | The bands compared, chosen before the run (`docs/plans/phase-0.33.md`) |
+| `CASH` (gm-api `bin/holder_band`) | 0.07 | Market fact | `DEPOSIT_RATE`: what money out of the market earns (a big-bank FD, Nov 2026) |
+| `MIN_VALUE` (gm-api `bin/holder_band`) | 1e7 | Judgement | The screen's liquidity bar: ₹1 crore traded on a typical day |
+| `MIN_DAYS` (gm-api `bin/holder_band`) | 500 | Convention | About two years before a share is replayed |
+| `T_PASS` (gm-api `bin/indicators`) | 3.0 | Convention | t ≥ 3 for a rule chosen among many (Harvey, Liu & Zhu 2016) |
+| `YAHOO_VARIANTS` (gm-api `bin/indicators`) | 270 | Judgement | Variants the Yahoo run tried (13 Dec 2026), counted again when the Upstox run is deflated |
+| `TOP` (gm-api `bin/indicators`) | 100 | Convention | NSE's 100 most traded shares, as the Upstox minute history covers |
+| `FIRST` (gm-api `bin/indicators`) | (2022, 1) | Data | The Upstox minute history starts in January 2022 |
+| `MIN_VALUE` (gm-api `bin/lean_study`) | 1e7 | Judgement | The screen's liquidity bar: ₹1 crore traded on a typical day |
+| `HORIZON` (gm-api `bin/lean_study`) | lean::HORIZON | Convention | The lean's own month (`lean::HORIZON`, 21 trading days) |
+| `COST` (gm-api `bin/lean_study`) | 0.0025 | Market fact | 0.25% a round trip on NSE delivery (`EQUITY_DELIVERY`) |
+| `BAR_T` (gm-api `bin/long_hold`) | 2.5 | Convention | t ≥ 2.5 for a few holding rules tested together |
+| `LIQUID_DAYS` (gm-api `bin/long_hold`) | 20 | Convention | Liquidity judged on the last 20 sessions, as the screen does |
+| `MIN_VALUE` (gm-api `bin/multibagger`) | 1e6 | Judgement | Tradeable: ₹10 lakh on a typical day of the last 20 |
+| `YEAR` (gm-api `bin/multibagger`) | 250 | Convention | Trading days in a year |
+| `HORIZON` (gm-api `bin/multibagger`) | 3 * YEAR | Convention | Three years: how long a multibagger is given to multiply |
+| `PENNY` (gm-api `bin/multibagger`) | 20.0 | Judgement | "Penny": under ₹20 at the start (and a looser ₹50 band reported beside it) |
+| `TRAIN_LAST_YEAR` (gm-api `bin/multibagger`) | 2019 | Judgement | Starts up to 2019 fit the model; later ones test it out of sample |
+| `STARTS` (gm-api `bin/penny`) | [(2024, 7, 1), (2025, 1, 1)] | Data | The first starts with two published years in Yahoo's four years of statements (§15 step 8) |
+| `MIN_VALUE` (gm-api `bin/physics`) | 1e7 | Judgement | Liquid: a median of at least ₹1 crore traded a day over the last year (the screen's own rule, `screen::MIN_TRADED_VALUE`), and at least four years of days |
+| `MIN_DAYS` (gm-api `bin/physics`) | 1_000 | Convention | Four years of days, for the long-memory and tail fits |
+| `POOLED_TAIL` (gm-api `bin/physics`) | 20_000 | Judgement | The pooled losses' x_min is searched among this many largest |
+| `RMT_N` (gm-api `bin/physics`) | 200 | Judgement | Shares in the random-matrix study: the most liquid with a return on every day of the window |
+| `RMT_SPECTRUM_DAYS` (gm-api `bin/physics`) | 750 | Judgement | The spectrum's window: three years of days |
+| `RMT_FIT_DAYS` (gm-api `bin/physics`) | 250 | Judgement | Out of sample: a year to estimate, the next quarter to hold |
+| `RMT_HOLD_DAYS` (gm-api `bin/physics`) | 63 | Convention | The next quarter, held out of sample |
+| `MONTH` (gm-api `bin/physics`) | 21 | Judgement | Months ahead and behind in the temperature test, and the history before the first forecast |
+| `WARMUP` (gm-api `bin/physics`) | 500 | Convention | About two years before the first out-of-sample forecast |
+| `START` (gm-api `bin/potential`) | (2024, 7, 1) | Data | 1 Jul 2024: the first start with two published years in Yahoo's statements |
+| `PERIODS` (gm-api `bin/replay_plan`) | [3, 5, 21, 63, 250] | Product | The planner's periods: 3 and 5 days, a month, a quarter, a year |
+| `AMOUNTS` (gm-api `bin/replay_plan`) | [10_000.0, 100_000.0] | Product | ₹10,000 and ₹1 lakh, the amounts people tried |
+| `LIMITS` (gm-api `bin/replay_plan`) | [0.02, 0.05, 0.15] | Product | Loss limits replayed: 2%, 5% and 15% of the amount |
+| `FUND` (gm-api `bin/replay_plan`) | 118577 | Data | AMFI scheme 118577, Franklin India Liquid Fund (Direct, growth): the cash a plan parks in |
+| `FIRST_YEAR` (gm-api `bin/replay_plan`) | 2019 | Data | Replays start in 2019, when the fund's and NSE's histories both cover the look-back |
+| `YEARS` (gm-api `bin/stagnant`) | 5 | Judgement | "Gone nowhere for 5 years": the owner's choice (CHART-TO-QUANT §25) |
+| `MIN_PEERS` (gm-api `bin/stagnant`) | 5 | Judgement | An industry's median needs 5 or more shares, fixed before the run (§25) |
+| `T_PASS` (gm-api `bin/structure`) | 3.0 | Convention | t ≥ 3 for a rule chosen among many (Harvey, Liu & Zhu 2016) |
+| `TARGETS` (gm-api `bin/structure`) | [2.0, 3.0, 4.0] | Convention | Targets of 2, 3 and 4 times the risk, as the traders' method states (§21) |
+| `SPLIT_YEAR` (gm-api `bin/trend_study`) | 2021 | Convention | The decade split in two halves at 2021 |
+| `HOLD` (gm-api `bin/us_reversal`) | 21 | Convention | A month of trading days |
+| `COST` (gm-api `bin/us_reversal`) | 0.001 | Market fact | 0.1% a round trip for a US share at a discount broker (spread and fees) |
+| `UNDER` (gm-api `bin/us_reversal`) | 0.10 | Judgement | "Fallen": 10% or more under its high, fixed before the run (§24) |
+| `T_PASS` (gm-api `bin/us_reversal`) | 3.0 | Convention | t ≥ 3 for a rule chosen among many (Harvey, Liu & Zhu 2016) |
+| `BATCH` (gm-api `bin/wording_review`) | 30 | Engineering | Strings per review request |
+| `MIN_LEN` (gm-api `bin/wording_review`) | 40 | Judgement | Shorter strings are labels, ids and format fragments, not sentences |
+| `PACE` (gm-api `boards.rs`) | (1) | Engineering | A pause between symbols, to be a polite client |
+| `STALE` (gm-api `boards.rs`) | hours(20) | Engineering | A market's board is rebuilt once it is this old |
+| `EVERY` (gm-api `brief.rs`) | (120) | Engineering | The brief is rebuilt this often around the clock (the lists are cheap: cached scans) |
+| `LEAD_EVERY` (gm-api `brief.rs`) | (15 * 60) | Engineering | The model rewrites the lead at most this often: about 96 calls a day of the keys' 1,500 |
+| `BAD_DAY_SDS` (gm-api `brief.rs`) | 2.0 | Judgement | A day's fall is "going bad" beyond 2 of its usual daily swings |
+| `JUMPY` (gm-api `brief.rs`) | 1.3 | Judgement | "Jumpy": today's volatility 1.3 times its usual level, the trim rule's own measure |
+| `MAX_LINES` (gm-api `brief.rs`) | 6 | Product | Lines per section, so the brief stays a brief |
+| `EVENTS` (gm-api `brief.rs`) | 5 | Market fact | Market-moving stories listed |
+| `REJECTED_KEPT` (gm-api `brief.rs`) | 20 | Product | The model's leads that failed a check, newest last, so the reasons can be read (0.34) |
+| `RECENT` (gm-api `chart_signals.rs`) | 5 | Market fact | Signals this many sessions old or newer are shown |
+| `EVERY` (gm-api `company.rs`) | (120) | Engineering | NSE announcements read every 2 minutes |
+| `KEEP` (gm-api `company.rs`) | 50_000 | Engineering | The most announcements kept in memory (newest kept) |
+| `SWEEP_PACE` (gm-api `company.rs`) | (4) | Engineering | The sweep reads one company this often, and rereads one after a week |
+| `STALE_SECS` (gm-api `company.rs`) | 7 * 24 * 3600 | Engineering | A company's profile is reread after a week |
+| `CHECK_EVERY` (gm-api `day_trade.rs`) | (60) | Engineering | The 09:15 auction check runs each minute while it can trade |
+| `MAX_FACTS` (gm-api `explain.rs`) | 8_000 | Engineering | Facts larger than this aren't a screen section: refuse rather than spend a large request |
+| `MAX_REPLY` (gm-api `explain.rs`) | 900 | Engineering | Longer replies aren't "2 to 4 short sentences" |
+| `PER_HOUR` (gm-api `explain.rs`) | 60 | Engineering | At most this many model requests an hour for explanations, so the news reader (which shares the daily quota of 500 a key) is never starved |
+| `EVERY` (gm-api `intraday.rs`) | (5 * 60) | Engineering | Signals read every 5 minutes, the bar size |
+| `TOP` (gm-api `intraday.rs`) | 30 | Market fact | Shares watched per market: the most traded, so a stop or exit can be filled |
+| `EXIT_BEFORE` (gm-api `intraday.rs`) | 15 | Market fact | Out this many minutes before the session ends (NSE squares off intraday trades at 15:15–15:20) |
+| `CAPITAL` (gm-api `lean.rs`) | 1_000_000.0 | Product | What the "what to do" numbers are sized for: ₹10 lakh, as on the 5-Star card |
+| `SPARK_DAYS` (gm-api `lean.rs`) | 30 | Product | Days in a sparkline: about six weeks of closes |
+| `MIN_VALUE` (gm-api `lean_record.rs`) | 1e7 | Judgement | The study's bar for a liquid share: ₹1 crore traded on a typical day |
+| `QUICK_MATCHES` (gm-api `lib.rs`) | 12 | Product | How many listings a quick (typing) search returns |
+| `ANALYZE_KEEP` (gm-api `lib.rs`) | (60) | Engineering | Full single-instrument analysis for any symbol Yahoo knows: distribution, predictability, volatility (EWMA, GARCH-t), Monte Carlo fan charts, VaR/ES, drawdown, and benchmark exposure when a benchmark |
+| `LIVE_WITHIN_SECS` (gm-api `lib.rs`) | 60 | Market fact | A price is "live" when its last trade is at most this old while the market is open: NSE and crypto ticks arrive every 1-3 s (measured 25 Nov 2026), so a minute without one means a delayed feed or a sh |
+| `NEWS_WAIT` (gm-api `lib.rs`) | (6) | Engineering | Stories naming the company from every news source, newest first and de-duplicated, with each source's outcome |
+| `DESK_HOURS` (gm-api `lib.rs`) | 36.0 | Product | Stories older than this leave the desk |
+| `DESK_MAX` (gm-api `lib.rs`) | 150 | Product | Stories on the news desk at once |
+| `RECORD_EVERY` (gm-api `lib.rs`) | (30 * 60) | Engineering | The market news desk: every publisher feed and a few topic searches, newest first, each headline read for what it means for gold, the rupee, banks, IT, oil marketers and US shares, and the resulting l |
+| `LIVE_EVERY` (gm-api `lib.rs`) | (60) | Engineering | How often the desk sources are read while NSE trades |
+| `DESK_EVERY` (gm-api `lib.rs`) | (60) | Engineering | The desk is rebuilt this often around the clock (0.22): feeds are cached for about a minute, so a faster loop finds nothing new |
+| `DESK_FRESH` (gm-api `lib.rs`) | (3 * 60) | Engineering | A request fetches the feeds itself only when the last build is older than this (tests, or a stalled loop) |
+| `LAG_KEEP` (gm-api `lib.rs`) | 50 | Engineering | Lags kept per source for its median (about the last hour or two of new stories) |
+| `LAG_MAX_MINUTES` (gm-api `lib.rs`) | 360.0 | Product | A story first seen more than this after its publisher's time is an old one resurfacing, not a measure of how fast the feed is |
+| `FACTOR_TTL` (gm-api `news_move.rs`) | (15 * 60) | Engineering | How long fetched asset prices and the desk reading are reused |
+| `CONTEXT_TTL` (gm-api `news_move.rs`) | (60) | Engineering | The headline context is reused for a minute |
+| `PUBLISHED_DAYS` (gm-api `penny.rs`) | 90 | Convention | A period's results count 90 days after it ends, once published (CHART-TO-QUANT §15 step 8) |
+| `EVERY` (gm-api `penny.rs`) | (12 * 3600) | Engineering | Rebuilt this often |
+| `RETRY` (gm-api `penny.rs`) | (15 * 60) | Engineering | A run that couldn't check enough is tried again this soon |
+| `PACE` (gm-api `penny.rs`) | ms(500) | Engineering | A pause between statement requests, to be a polite client |
+| `STALE_HOURS` (gm-api `penny.rs`) | 24 | Product | A list older than this is out of date: rebuilt at once after a restart, and flagged |
+| `SMALL_INR` (gm-api `penny.rs`) | 5.0e10 | Cited | Small: worth under ₹5,000 crore (Yartseva 2025, `bin/potential`) |
+| `SMALL_USD` (gm-api `penny.rs`) | 2.0e9 | Cited | Small: worth under $2 billion, the US small-cap line (Yartseva 2025, `bin/potential`) |
+| `FCF_YIELD` (gm-api `penny.rs`) | 0.05 | Cited | Yartseva (2025): free-cash-flow yield of 5% or more |
+| `MAX_PB` (gm-api `penny.rs`) | 3.0 | Cited | Yartseva (2025): cheap on book value |
+| `GROWTH` (gm-api `penny.rs`) | 0.15 | Convention | Sales and profit each up 15% or more on the year before |
+| `MAX_DE` (gm-api `penny.rs`) | 0.5 | Convention | Debt at most half of equity |
+| `TRADED_WITHIN` (gm-api `plan.rs`) | 5 | Market fact | A pick must have traded in the last this many sessions of the store (the screen's own rule) |
+| `NEXT_TRADES` (gm-api `setup.rs`) | 50 | Product | Trades whose chance of a 10% fall of the account is worked out |
+| `DEFAULT_TARGET` (gm-api `setup.rs`) | 3.0 | Product | The book's default target: 1:3 |
+| `EVERY` (gm-api `structure.rs`) | (5 * 60) | Engineering | The structure is read every 5 minutes |
+| `SHOW` (gm-api `suggest.rs`) | 10 | Product | Shares offered under "Buy today", and how many candidates are read to find them |
+| `READ` (gm-api `suggest.rs`) | 16 | Engineering | Candidates read to find `SHOW` shares to offer |
+| `EVERY` (gm-api `suggest.rs`) | (120) | Engineering | "Buy today" rebuilt every 2 minutes |
+| `TTL` (gm-api `today.rs`) | (30 * 60) | Engineering | An analysis is redone after 30 minutes |
+| `PARALLEL` (gm-api `today.rs`) | 4 | Engineering | Instruments computed at once: the maths is CPU-bound and Yahoo dislikes bursts |
+| `MAX_EXTRA` (gm-api `today.rs`) | 20 | Engineering | Symbols a request may add to the Today list |
+| `PATHS` (gm-api `today.rs`) | 1_000 | Engineering | Monte Carlo paths per Today item: enough for a stable 5–95% range, cheap enough for 72 items |
+| `STALE_OK` (gm-api `today.rs`) | (24 * 3600) | Engineering | A request is answered from an entry up to this old |
+| `PRIORS_TTL` (gm-api `today.rs`) | (12 * 3600) | Engineering | Panel priors are rebuilt this often: the daily bars change once a day |
 
 ## The app's look (`apps/desktop/src/tokens.rs`)
 Every size and colour on screen is named in one file; a test (`screens_use_no_bare_sizes_or_colours`) fails if a screen writes `px(…)` or a colour directly.
