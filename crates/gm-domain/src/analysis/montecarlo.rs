@@ -25,7 +25,7 @@ pub const GOOD_Q: f64 = 0.9;
 /// A highlighted future must end within this many percentiles of its quantile.
 pub const END_BAND: f64 = 0.025;
 /// Two-sided 95% normal quantile, for the simulation's margin of error.
-pub const Z95: f64 = 1.959_964;
+pub const Z95: f64 = super::numeric::Z_975;
 
 /// The seed for a forecast, from the data it is made of: the same symbol, last close and price
 /// give the same numbers (reproducible, no flicker on reload); a new price or a new day gives
@@ -211,7 +211,7 @@ pub fn standardised(r: &[f64], g: &Garch) -> (f64, Vec<f64>) {
     let long_run = if g.alpha + g.beta < 1.0 {
         g.omega / (1.0 - g.alpha - g.beta)
     } else {
-        r.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / r.len().max(1) as f64
+        numeric::variance(r)
     };
     let mut var = long_run;
     let z = r

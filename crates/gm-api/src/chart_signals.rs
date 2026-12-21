@@ -130,7 +130,12 @@ pub async fn route(
         .filter(|r| r["side"] == 1 && r["id"] != "momentum_top10")
         .filter_map(|r| Some((r["words"].as_str()?.to_string(), edge21(r)?)))
         .max_by(|a, b| a.1.total_cmp(&b.1));
-    let rise = (n > 252).then(|| close[n - 22] / close[n - 253] - 1.0);
+    // A year ago to a month ago, as the lean measures momentum.
+    let (year, month) = (
+        gm_domain::analysis::lean::MOMENTUM_DAYS,
+        gm_domain::analysis::lean::SKIP_DAYS,
+    );
+    let rise = (n > year).then(|| close[n - 1 - month] / close[n - 1 - year] - 1.0);
     // Read from the study, so the sentence follows whatever it found.
     let passes = |r: &serde_json::Value| {
         r["holds"]

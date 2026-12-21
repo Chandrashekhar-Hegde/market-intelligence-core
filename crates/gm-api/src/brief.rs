@@ -157,7 +157,8 @@ pub fn facts(
             let why = gm_domain::analysis::lean::sell_now(
                 price,
                 i["change_pct"].as_f64().unwrap_or(0.0) / 100.0,
-                i["vol_annual"].as_f64().unwrap_or(0.0) / 252f64.sqrt(),
+                i["vol_annual"].as_f64().unwrap_or(0.0)
+                    / gm_domain::asset::sessions_a_year(i["symbol"].as_str().unwrap_or("")).sqrt(),
                 i["lean"]["flip_level"].as_f64().unwrap_or(0.0),
                 recent,
             )?;
@@ -248,7 +249,9 @@ pub fn facts(
             continue;
         }
         let change = i["change_pct"].as_f64().map(|c| c / 100.0);
-        let daily = i["vol_annual"].as_f64().map(|v| v / 252f64.sqrt());
+        let daily = i["vol_annual"].as_f64().map(|v| {
+            v / gm_domain::asset::sessions_a_year(i["symbol"].as_str().unwrap_or("")).sqrt()
+        });
         let sds = change.zip(daily).map(|(c, d)| c / d.max(1e-9));
         if lean(i) == "wait" && i["lean"]["news_driven"] == true {
             watch.push((-100.0, entry(i, lean_line(i))));
@@ -1162,7 +1165,8 @@ mod tests {
         assert_eq!(f["sell_now"].as_array().unwrap().len(), 1, "{f}");
         assert!(
             s(&f["sell_now"][0], "line").starts_with(
-                "Urgent: down 4.0% today, 4.0 times a usual day, and under its 200-day average"
+                // 16% a year is 1.016% a day over NSE's 248 sessions (0.37, #375), so 4% is 3.9.
+                "Urgent: down 4.0% today, 3.9 times a usual day, and under its 200-day average"
             ),
             "{f}"
         );

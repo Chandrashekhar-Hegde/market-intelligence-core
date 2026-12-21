@@ -69,38 +69,18 @@ pub fn momentum(prices: &[f64], window: usize) -> Option<f64> {
     Some(prices[prices.len() - 1] / prices[prices.len() - window - 1] - 1.0)
 }
 
+/// The latest Wilder RSI (the last value of `rsi_series`, the one implementation; 0.37, #375).
 pub fn rsi(prices: &[f64], period: usize) -> Option<f64> {
-    if period == 0 || prices.len() < period + 1 {
-        return None;
-    }
-
-    let deltas = prices.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>();
-    let mut gains = Vec::with_capacity(deltas.len());
-    let mut losses = Vec::with_capacity(deltas.len());
-    for delta in deltas {
-        gains.push(delta.max(0.0));
-        losses.push((-delta).max(0.0));
-    }
-
-    let mut avg_gain = gains[..period].iter().sum::<f64>() / period as f64;
-    let mut avg_loss = losses[..period].iter().sum::<f64>() / period as f64;
-    for i in period..gains.len() {
-        avg_gain = (avg_gain * (period as f64 - 1.0) + gains[i]) / period as f64;
-        avg_loss = (avg_loss * (period as f64 - 1.0) + losses[i]) / period as f64;
-    }
-
-    if avg_loss == 0.0 {
-        return Some(100.0);
-    }
-    if avg_gain == 0.0 {
-        return Some(0.0);
-    }
-
-    let rs = avg_gain / avg_loss;
-    Some(100.0 - 100.0 / (1.0 + rs))
+    rsi_series(prices, period)
+        .last()
+        .copied()
+        .filter(|x| x.is_finite())
 }
 
-pub fn atr(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Option<f64> {
+/// The **simple mean** of the last `period` true ranges, not Wilder's smoothed ATR
+/// (`timeframe::atr_wilder`): the chart signals (CHART-TO-QUANT §16) were tested with this one,
+/// so it keeps its definition under a name that says what it is (0.37, #375).
+pub fn mean_true_range(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Option<f64> {
     let n = closes.len();
     if period == 0 || n < period || highs.len() != n || lows.len() != n {
         return None;
@@ -337,7 +317,7 @@ pub fn consolidations(high: &[f64], low: &[f64], close: &[f64]) -> Vec<Consolida
     let mut i = ATR_PERIOD + 1;
     while i < n {
         let before = i - ATR_PERIOD - 1..i;
-        let Some(atr) = atr(
+        let Some(atr) = mean_true_range(
             &high[before.clone()],
             &low[before.clone()],
             &close[before],

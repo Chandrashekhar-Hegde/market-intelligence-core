@@ -54,8 +54,9 @@ pub struct BenchmarkExposure {
 }
 
 const LEVELS: [f64; 2] = [0.95, 0.99];
-/// Above this many degrees of freedom the Student t is treated as normal.
-const NORMAL_NU: f64 = 200.0;
+/// Above this many degrees of freedom the Student t is treated as normal (the one copy; statrs'
+/// t quantile doesn't return for huge ν, AGENTS "Gotchas").
+pub const NORMAL_NU: f64 = 200.0;
 
 pub fn measure(
     returns: &[f64],

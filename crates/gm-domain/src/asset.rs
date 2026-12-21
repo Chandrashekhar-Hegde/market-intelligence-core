@@ -89,6 +89,30 @@ impl Costs {
     }
 }
 
+/// NSE's sessions a year, measured from its daily files (0.37, #375): 247.8 on average over
+/// 2016–2025 (weekend and Muhurat sessions included, holidays excluded).
+pub const NSE_SESSIONS_A_YEAR: f64 = 248.0;
+/// NYSE's and NASDAQ's sessions a year (their 252-day calendar).
+pub const US_SESSIONS_A_YEAR: f64 = 252.0;
+/// Currency pairs: Yahoo has a bar every weekday (52 × 5).
+pub const FX_SESSIONS_A_YEAR: f64 = 260.0;
+
+/// Sessions a year for a symbol's market, to turn a daily figure into a yearly one: India's
+/// exchanges (`.NS`, `.BO`, `^NSE…`, `^BSE…`, `^CNX…`) 248, currency pairs (`=X`) 260, the rest 252.
+pub fn sessions_a_year(symbol: &str) -> f64 {
+    let s = symbol.to_ascii_uppercase();
+    if s.ends_with(".NS")
+        || s.ends_with(".BO")
+        || ["^NSE", "^BSE", "^CNX"].iter().any(|p| s.starts_with(p))
+    {
+        NSE_SESSIONS_A_YEAR
+    } else if s.ends_with("=X") {
+        FX_SESSIONS_A_YEAR
+    } else {
+        US_SESSIONS_A_YEAR
+    }
+}
+
 /// NSE delivery (shares and ETFs): STT, stamp, exchange and SEBI fees, GST, spread, plus DP.
 pub const EQUITY_DELIVERY: Costs = Costs {
     rate: ROUND_TRIP_COST,
@@ -102,6 +126,19 @@ pub const EQUITY_DELIVERY: Costs = Costs {
 /// 0.003 + 18% × 0.06614 + 0.02 = 0.126%.
 pub const EQUITY_INTRADAY: Costs = Costs {
     rate: 0.00126,
+    fixed: 0.0,
+};
+/// A liquid US share or ETF (SPY, QQQ, the most traded), a round trip: a commission-free broker,
+/// SEC and FINRA fees, and a cent's spread on a large-cap price, about 0.02% (0.37, #375: it was
+/// typed as 0.0002 in five places).
+pub const US_EQUITY_INTRADAY: Costs = Costs {
+    rate: 0.0002,
+    fixed: 0.0,
+};
+/// A US share held for weeks, a round trip with a wider spread allowance for smaller names, as
+/// the S&P 500 reversal study used (0.1%).
+pub const US_EQUITY_SWING: Costs = Costs {
+    rate: 0.001,
     fixed: 0.0,
 };
 /// NSE currency futures, a round trip: brokerage 0.03% a side (capped at ₹20 an order, so large

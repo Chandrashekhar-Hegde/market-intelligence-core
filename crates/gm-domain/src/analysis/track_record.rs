@@ -19,7 +19,7 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-use super::{signals::ROUND_TRIP_COST, volatility::EWMA_LAMBDA};
+use super::{signals::ROUND_TRIP_COST, volatility};
 
 /// Sessions between rebalances.
 const REBALANCE: usize = 5;
@@ -63,7 +63,7 @@ pub struct TrackRecord {
 fn perf(r: &[f64], cash_daily: f64, periods_per_year: f64) -> Perf {
     let n = r.len() as f64;
     let mean = r.iter().sum::<f64>() / n;
-    let sd = (r.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+    let sd = super::numeric::variance(r).sqrt();
     let (mut cum, mut peak, mut worst) = (0.0f64, 0.0f64, 0.0f64);
     for x in r {
         cum += x;
@@ -195,7 +195,7 @@ pub fn track_record_band_since(
             hold.push(*r);
             exposure.push(w);
         }
-        ewma = EWMA_LAMBDA * ewma + (1.0 - EWMA_LAMBDA) * r * r;
+        ewma = volatility::ewma_step(ewma, *r);
         sum_sq += r * r;
     }
     // Scored from `since` on: the days before only warmed the rule up.

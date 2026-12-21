@@ -91,7 +91,7 @@ fn main() -> anyhow::Result<()> {
             }))
             .collect();
         let p = predictability::test(&returns, &log_prices);
-        let d = distribution::describe(&returns, 250.0);
+        let d = distribution::describe(&returns, gm_domain::asset::NSE_SESSIONS_A_YEAR);
         stats.push((symbol.clone(), diffusion::diffusion(&returns, &p, &d)));
         liquid.push(symbol.clone());
         // Fat tails (#264): each share's tail, and its returns in units of its own swing for
@@ -408,7 +408,7 @@ fn rmt_study(series: &HashMap<String, Vec<(NaiveDate, Row)>>) -> serde_json::Val
             let port: Vec<f64> = (0..RMT_HOLD_DAYS)
                 .map(|t| wts.iter().zip(&hold).map(|(w, r)| w * r[t]).sum())
                 .collect();
-            Some(sd(&port) * 250f64.sqrt())
+            Some(sd(&port) * gm_domain::asset::NSE_SESSIONS_A_YEAR.sqrt())
         };
         let (Some(a), Some(b), Some(c)) = (
             realised(&rmt::covariance(&corr, &sds)),

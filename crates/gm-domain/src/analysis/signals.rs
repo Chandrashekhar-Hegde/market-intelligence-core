@@ -416,34 +416,11 @@ fn reversal(close: &[f64]) -> Rule {
 
 /// Wilder's RSI, seeded with simple averages of the first `period` changes.
 pub fn rsi_series(close: &[f64], period: usize) -> Vec<Option<f64>> {
-    let n = close.len();
-    let mut out = vec![None; n];
-    if n <= period {
-        return out;
-    }
-    let (mut gain, mut loss) = (0.0, 0.0);
-    for t in 1..=period {
-        let d = close[t] - close[t - 1];
-        gain += d.max(0.0);
-        loss += (-d).max(0.0);
-    }
-    gain /= period as f64;
-    loss /= period as f64;
-    let rsi = |g: f64, l: f64| {
-        if l == 0.0 {
-            100.0
-        } else {
-            100.0 - 100.0 / (1.0 + g / l)
-        }
-    };
-    out[period] = Some(rsi(gain, loss));
-    for t in period + 1..n {
-        let d = close[t] - close[t - 1];
-        gain = (gain * (period - 1) as f64 + d.max(0.0)) / period as f64;
-        loss = (loss * (period - 1) as f64 + (-d).max(0.0)) / period as f64;
-        out[t] = Some(rsi(gain, loss));
-    }
-    out
+    // One Wilder RSI (`indicators::rsi_series`, 0.37, #375); here undefined days are None.
+    crate::indicators::rsi_series(close, period)
+        .into_iter()
+        .map(|x| x.is_finite().then_some(x))
+        .collect()
 }
 
 fn rsi_rule(close: &[f64]) -> Rule {
@@ -563,7 +540,7 @@ fn slope(x: &[f64], y: &[f64]) -> Option<f64> {
 
 /// Wilson (1927) score interval at 95%.
 pub fn wilson(hits: usize, n: usize) -> (f64, f64) {
-    let z = 1.959_963_984_540_054;
+    let z = super::numeric::Z_975;
     let (n, p) = (n as f64, hits as f64 / n as f64);
     let centre = (p + z * z / (2.0 * n)) / (1.0 + z * z / n);
     let half = z / (1.0 + z * z / n) * (p * (1.0 - p) / n + z * z / (4.0 * n * n)).sqrt();
@@ -700,10 +677,7 @@ pub fn average_correlation(series: &[Vec<f64>]) -> f64 {
     if k < 2 || n < 30 {
         return 0.0;
     }
-    let var = |x: &[f64]| {
-        let m = x.iter().sum::<f64>() / x.len() as f64;
-        x.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (x.len() - 1) as f64
-    };
+    let var = super::numeric::variance;
     let mean_var = series.iter().map(|s| var(&s[..n])).sum::<f64>() / k as f64;
     let avg: Vec<f64> = (0..n)
         .map(|t| series.iter().map(|s| s[t]).sum::<f64>() / k as f64)

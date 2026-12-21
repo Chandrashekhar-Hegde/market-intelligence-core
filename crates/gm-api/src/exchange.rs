@@ -1351,9 +1351,11 @@ fn leans_of<'a>(
             }
             let year = &pts[pts.len().saturating_sub(250)..];
             let r: Vec<f64> = year.iter().map(|p| f64::from(p.2)).collect();
-            let m = r.iter().sum::<f64>() / r.len().max(1) as f64;
-            let sd =
-                (r.iter().map(|x| (x - m).powi(2)).sum::<f64>() / r.len().max(2) as f64).sqrt();
+            let sd = if r.len() > 1 {
+                gm_domain::analysis::numeric::variance(&r).sqrt()
+            } else {
+                0.0
+            };
             let mut v: Vec<f64> = year
                 .iter()
                 .map(|p| f64::from(p.3))

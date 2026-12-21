@@ -95,8 +95,13 @@ pub async fn analyze_route(
                 .iter()
                 .map(|b| (b.date, b.adjusted_close()))
                 .collect();
-            gm_domain::analysis::risk::exposure("^NSEI", &result.index, &n, 252.0)
-                .map(|x| gm_domain::analysis::portfolio::hedge(result.value, &x))
+            gm_domain::analysis::risk::exposure(
+                "^NSEI",
+                &result.index,
+                &n,
+                gm_domain::asset::NSE_SESSIONS_A_YEAR,
+            )
+            .map(|x| gm_domain::analysis::portfolio::hedge(result.value, &x))
         }
         Err(e) => {
             tracing::warn!(error = %e, "portfolio: no NIFTY history for the hedge");
