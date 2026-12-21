@@ -485,8 +485,9 @@ given. In 2 or 3 sentences say what is moving markets right now and what it mean
 buy and watch lists, naming the shares. Describe a market's move only from moved_today (what \
 actually happened); news_leans are what headlines point to, kept only where the market moved that \
 way. News never changes a lean; it is context. Each move in moved_today ends in a token such as \
-{M1}: write that token, braces and all, where the move's size goes, right after the market it \
-belongs to, and the app replaces it with words like \"down 0.24%\". Never write a digit yourself, \
+{M1}: write that token, braces and all, in place of the whole move, right after the market it \
+belongs to (\"the NIFTY 50 is {M1}\"), with no up or down word of your own: the app replaces it \
+with words like \"down 0.24%\". Never write a digit yourself, \
 and never a price target or a forecast. Never show a field name. Reply with the sentences only.";
 
 /// Fills the lead's tokens with their moves (0.34). The model writes `{M1}` and never a digit
@@ -505,7 +506,18 @@ pub fn fill_slots(text: &str, slots: &[(String, String)]) -> Result<String, &'st
             return Err("a token that isn't in the facts");
         };
         out.push_str(before);
-        out.push_str(fill);
+        // 0.37 (#378): "up {M1}" filled as "up up 0.27%" read badly. When one of the two words
+        // just before the token says the direction, the token gives the size only, and a word
+        // that contradicts the move rejects the lead.
+        let said = direction_before(&out);
+        let (dir, size) = fill.split_once(' ').unwrap_or(("", fill));
+        match said {
+            Some(up) if up != (dir == "up") => {
+                return Err("a direction word that contradicts the move");
+            }
+            Some(_) => out.push_str(size),
+            None => out.push_str(fill),
+        }
         rest = &after[close + 1..];
     }
     out.push_str(rest);
@@ -527,6 +539,56 @@ pub fn fill_slots(text: &str, slots: &[(String, String)]) -> Result<String, &'st
         return Err("a number typed by the model");
     }
     Ok(out)
+}
+
+/// The markets a standing lead names, with their symbols: (label, symbol), from the stored brief.
+fn named_markets(b: &Value) -> Vec<(String, String)> {
+    b["lead_symbols"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(label, sym)| Some((label.clone(), sym.as_str()?.to_string())))
+        .collect()
+}
+
+/// Each named market's symbol, for the labels a lead's tokens stand for (token → label).
+fn symbols_for(labels: &Value, symbol_of: &serde_json::Map<String, Value>) -> Value {
+    labels
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, label)| {
+            let label = label.as_str()?;
+            Some((label.to_string(), symbol_of.get(label)?.clone()))
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// Whether one of the last two words of `text` says a direction: Some(true) for up, Some(false)
+/// for down.
+fn direction_before(text: &str) -> Option<bool> {
+    const UP: [&str; 9] = [
+        "up", "rose", "gained", "higher", "rising", "climbed", "advanced", "rallied", "jumped",
+    ];
+    const DOWN: [&str; 10] = [
+        "down", "fell", "lost", "lower", "falling", "dropped", "slipped", "declined", "eased",
+        "slid",
+    ];
+    text.split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty())
+        .rev()
+        .take(2)
+        .find_map(|w| {
+            let w = w.to_lowercase();
+            if UP.contains(&w.as_str()) {
+                Some(true)
+            } else if DOWN.contains(&w.as_str()) {
+                Some(false)
+            } else {
+                None
+            }
+        })
 }
 
 /// One market's move today as the model sees it: its token, the market, and the words the token
@@ -783,6 +845,45 @@ pub async fn refresh(state: &AppState) {
             agree.push(format!("{label} {}", if dir > 0 { "up" } else { "down" }));
         }
     }
+    // 0.37 (#378): a standing model lead keeps every market it names in today's moves, even when
+    // that market's headline lean went flat; otherwise the lead died each time a lean flipped.
+    let standing = state
+        .brief
+        .lock()
+        .expect("brief lock")
+        .clone()
+        .map(|(_, b)| b)
+        .filter(|b| b["writer"] != "template");
+    if let Some(b) = &standing {
+        let named = named_markets(b);
+        for (label, sym) in named {
+            if moved.iter().any(|m| m.starts_with(&format!("{label}: "))) {
+                continue;
+            }
+            if let Some(pct) = state
+                .yahoo
+                .chart(&sym, "5d")
+                .await
+                .ok()
+                .and_then(|c| c.meta.change_pct)
+            {
+                moved.push(format!("{label}: {pct:+.2}% today"));
+            }
+        }
+    }
+    // Which symbol each market's label is, so a lead can keep it (0.37).
+    let mut symbol_of: serde_json::Map<String, Value> = serde_json::Map::new();
+    symbol_of.insert("Indian shares (NIFTY 50)".into(), Value::from("^NSEI"));
+    for l in desk["leans"].as_array().into_iter().flatten() {
+        if let (Some(label), Some(sym)) = (l["label"].as_str(), l["symbol"].as_str()) {
+            symbol_of.insert(label.to_string(), Value::from(sym));
+        }
+    }
+    if let Some(b) = &standing {
+        for (k, v) in b["lead_symbols"].as_object().into_iter().flatten() {
+            symbol_of.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
     f["moved_today"] = serde_json::json!(moved);
     f["news_leans"] = serde_json::json!(agree);
     // What the model sees: each move's size as a token it copies (0.34).
@@ -826,10 +927,11 @@ pub async fn refresh(state: &AppState) {
     {
         // Refilled from the same markets' moves now (0.36); a market no longer in the facts drops
         // it. A lead stored before 0.36 has no tokens and is checked as it stands (0.33).
-        let refilled = o["lead_tokens"]
+        let refill_try = o["lead_tokens"]
             .as_str()
-            .and_then(|t| refill(t, &o["lead_labels"], &marked).map(|r| (t, r)))
-            .filter(|(_, r)| numbers_named(r, &f));
+            .and_then(|t| refill(t, &o["lead_labels"], &marked).map(|r| (t, r)));
+        let gone = o["lead_tokens"].is_string() && refill_try.is_none();
+        let refilled = refill_try.filter(|(_, r)| numbers_named(r, &f));
         if let Some((t, r)) = refilled {
             lead = r;
             lead_tokens = Some((t.to_string(), o["lead_labels"].clone()));
@@ -845,6 +947,8 @@ pub async fn refresh(state: &AppState) {
                 .as_str()
                 .and_then(|t| t.parse().ok())
                 .unwrap_or(now);
+        } else if gone {
+            note = Some("a market the model's lead named is no longer among today's moves, so the lead is the app's own until it is asked again".to_string());
         } else {
             note = Some("the model's lead no longer matched the latest numbers, so the lead is the app's own until it is asked again".to_string());
         }
@@ -899,6 +1003,8 @@ pub async fn refresh(state: &AppState) {
         }
     }
     let (tokens, labels) = lead_tokens.unzip();
+    // The symbols of the markets the lead names, so the next refresh can keep them (0.37).
+    let symbols: Option<Value> = labels.as_ref().map(|l| symbols_for(l, &symbol_of));
     store(
         state,
         serde_json::json!({
@@ -916,6 +1022,7 @@ pub async fn refresh(state: &AppState) {
             "lead_tally": tally(old, now, asked, passed),
             "lead_tokens": tokens,
             "lead_labels": labels,
+            "lead_symbols": symbols,
         }),
     );
 }
@@ -1116,6 +1223,60 @@ mod tests {
         // The banks are no longer among today's moves: the lead is dropped.
         let gone = super::mark_moves(&["Indian shares (NIFTY 50): -0.10% today".into()]);
         assert_eq!(super::refill(tokens, &labels, &gone), None);
+    }
+
+    /// 0.37 (#378): a direction word before a token gives the size only, once; a contradicting
+    /// one rejects the lead; a token with no direction word keeps the full fill.
+    #[test]
+    fn a_direction_word_next_to_a_token_is_not_doubled() {
+        let slots = vec![
+            ("{M1}".to_string(), "up 0.27%".to_string()),
+            ("{M2}".to_string(), "down 1.83%".to_string()),
+        ];
+        assert_eq!(
+            super::fill_slots(
+                "Indian shares are up today {M1}, while developers are down {M2}.",
+                &slots
+            )
+            .as_deref(),
+            Ok("Indian shares are up today 0.27%, while developers are down 1.83%.")
+        );
+        assert_eq!(
+            super::fill_slots("The NIFTY 50 is {M1}.", &slots).as_deref(),
+            Ok("The NIFTY 50 is up 0.27%.")
+        );
+        assert_eq!(
+            super::fill_slots("Developers rose {M2}.", &slots),
+            Err("a direction word that contradicts the move")
+        );
+    }
+
+    /// 0.37 (#378): a lead keeps the symbols of the markets it names, so the next refresh fetches
+    /// their moves even when their headline lean went flat.
+    #[test]
+    fn a_lead_remembers_the_symbols_of_the_markets_it_names() {
+        let labels = serde_json::json!({"{M1}": "Indian shares (NIFTY 50)", "{M2}": "Indian property developers (Nifty Realty)"});
+        let mut symbol_of = serde_json::Map::new();
+        symbol_of.insert("Indian shares (NIFTY 50)".into(), Value::from("^NSEI"));
+        symbol_of.insert(
+            "Indian property developers (Nifty Realty)".into(),
+            Value::from("^CNXREALTY"),
+        );
+        symbol_of.insert("Oil".into(), Value::from("CL=F"));
+        let symbols = super::symbols_for(&labels, &symbol_of);
+        let stored = serde_json::json!({"writer": "gemini", "lead_symbols": symbols});
+        let mut named = super::named_markets(&stored);
+        named.sort();
+        assert_eq!(
+            named,
+            [
+                (
+                    "Indian property developers (Nifty Realty)".to_string(),
+                    "^CNXREALTY".to_string()
+                ),
+                ("Indian shares (NIFTY 50)".to_string(), "^NSEI".to_string()),
+            ]
+        );
     }
 
     use super::*;
