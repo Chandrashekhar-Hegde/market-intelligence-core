@@ -19,7 +19,9 @@ The detail of each study is in [METHODOLOGY.md](METHODOLOGY.md); the physics ide
 - Every formula in `gm-domain` is meant to be checked against an independent implementation
   (scipy, statsmodels, arch, numpy), whose values are in `crates/gm-domain/tests/fixtures/reference.json`
   (made by `scripts/gen_reference.py`).
-- Where that check is still missing, the entry says so, and #376 adds it.
+- Where that check is still missing, the entry says so: #376 added them for the deflated Sharpe,
+  the target-first chance, the chance of a fall and Wilder's ATR. The rest come with their code
+  (#379–#381).
 
 **Notation:**
 - **Returns** are log returns, r = ln(Pₜ/Pₜ₋₁).
@@ -102,7 +104,7 @@ The detail of each study is in [METHODOLOGY.md](METHODOLOGY.md); the physics ide
      Aggressive 30%).
    - Solving 2Φ(−d/(σ√T)) = q gives **d = σ√T·Φ⁻¹(1 − q/2)**, with σ forecast for the holding
      time T (§3).
-5. **Checked:** to be added: closed form against a seeded simulation (#376).
+5. **Checked:** to be added with its code (the stop distance, #381): closed form against a seeded simulation.
 6. **References:** Karatzas & Shreve (1991); any first-passage text.
 7. **Evidence:** §26 test A checks whether the stated noise stop-out chance comes true on NSE and
    US minutes.
@@ -125,8 +127,10 @@ The detail of each study is in [METHODOLOGY.md](METHODOLOGY.md); the physics ide
    - `sizing::target_first` for the 5-Star card and the planner's odds;
    - **the tracker's live odds:** h evaluated at today's price is a martingale, so the chance can
      be updated each bar (§2.1).
-5. **Checked:** against its own seeded simulation (`sizing` tests). A closed-form reference is
-   still to be added (#376).
+5. **Checked:** against the scale function computed independently in Python, and Python's own
+   simulation within 1.5 points (`target_before_stop_matches_the_scale_function_and_a_simulation`,
+   #376). The simulation sits slightly above in every case: checked every 1/100 day, it misses
+   touches (1.6).
 6. **References:** Karlin & Taylor (1981), *A Second Course in Stochastic Processes*, ch. 15.
 7. **Evidence:** CHART-TO-QUANT §7: 1:3 trades won 36% against the 25% no-edge rate, yet no
    target beat random entries.
@@ -143,7 +147,7 @@ The detail of each study is in [METHODOLOGY.md](METHODOLOGY.md); the physics ide
    the bridge matters only where just the open and close are known.
 4. **Used:** stop odds when only closes exist, and forecasts of touches inside the next bar. The
    replays read touches from each bar's low, which is exact.
-5. **Checked:** to be added: closed form against simulation (#376).
+5. **Checked:** to be added with its code (#381): closed form against simulation.
 6. **References:** Karatzas & Shreve (1991); Broadie, Glasserman & Kou (1997).
 7. **Evidence:** §26 test A.
 
@@ -159,7 +163,7 @@ The detail of each study is in [METHODOLOGY.md](METHODOLOGY.md); the physics ide
 3. **Assumes:** Brownian motion between checks.
 4. **Used:** the stop odds for 1-, 5- and 60-minute bars: the level is shifted before using 1.3
    or 1.4.
-5. **Checked:** to be added: simulation at fixed seeds (#376).
+5. **Checked:** to be added with its code (#381): simulation at fixed seeds.
 6. **References:** Broadie, Glasserman & Kou (1997), *Mathematical Finance* 7(4), 325–349,
    doi:10.1111/1467-9965.00035.
 7. **Evidence:** §26 test A compares the odds with and without it.
@@ -269,7 +273,7 @@ nothing later (§6.5).
 3. **Assumes:** a stable linear mix. It can lag a regime break.
 4. **Used:** the σ_T that sets the stop distance (§7 of the 0.37 plan). It is compared against a
    gradient-boosted model, and the better one out of sample is used.
-5. **Checked:** to be added: statsmodels OLS reference (#376).
+5. **Checked:** to be added with its code (#381): statsmodels OLS reference.
 6. **References:**
    - Corsi (2009), *J. Financial Econometrics* 7(2).
    - Fed FEDS 2025-061 (2006–2025): machine learning gave no systematic tail-risk gain over HAR.
@@ -331,7 +335,8 @@ nothing later (§6.5).
 - **Used:** the risk levels' "chance of a 10% fall of the account", by seeded Monte Carlo on the
   tested record (`sizing::chance_of_fall`).
 - **Reference:** Magdon-Ismail, Atiya, Pratap & Abu-Mostafa (2004), *J. Applied Probability* 41(1).
-- **Checked:** to be added (#376).
+- **Checked:** the app's ChaCha8 simulation against numpy's 200,000 paths, within 2 points
+  (`the_chance_of_a_ten_percent_fall_matches_an_independent_simulation`, #376).
 
 ---
 
@@ -362,8 +367,8 @@ nothing later (§6.5).
     kurtosis.
   - SR₀ = √V·((1 − γ)Φ⁻¹(1 − 1/N) + γΦ⁻¹(1 − 1/(Ne))), with γ the Euler–Mascheroni constant.
 - **Used:** the pass bar in §21, §22 and §24 (`setup::deflated_sharpe`).
-- **Checked:** only monotonicity so far. **The independent check is #376's first item**, because
-  this is the bar itself.
+- **Checked:** against an independent Python implementation to 1e-9
+  (`the_deflated_sharpe_matches_an_independent_implementation`, #376).
 - **References:** Bailey & López de Prado (2014), *J. Portfolio Management* 40(5); Bailey,
   Borwein, López de Prado & Zhu (2017) for the probability of backtest overfitting.
 
@@ -403,7 +408,7 @@ nothing later (§6.5).
      with c² of the variance. Half Kelly keeps 75% of the growth for 25% of the variance.
 4. **Used:** the levels cap size at ¼, ½ or full Kelly of the **tested** p and R. Sizing bounds
    that widen with the edge's standard error come in #92.
-5. **Checked:** by hand values. A reference is to be added (#376).
+5. **Checked:** by hand values. f\* is one line; its inputs p and R come from tested records.
 6. **References:** Kelly (1956); Thorp (2006); MacLean, Thorp & Ziemba (2010), *Quantitative
    Finance* 10(7).
 
