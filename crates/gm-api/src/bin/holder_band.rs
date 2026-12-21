@@ -94,7 +94,16 @@ fn main() -> anyhow::Result<()> {
     let replay = |dates: &[NaiveDate], r: &[f64]| -> Option<Vec<Banded>> {
         BANDS
             .iter()
-            .map(|b| track_record_band_since(dates, r, 252.0, CASH, *b, since))
+            .map(|b| {
+                track_record_band_since(
+                    dates,
+                    r,
+                    gm_domain::asset::NSE_SESSIONS_A_YEAR,
+                    CASH,
+                    *b,
+                    since,
+                )
+            })
             .collect()
     };
     let nifty_r: Vec<(NaiveDate, f64)> = nifty

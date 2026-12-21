@@ -442,7 +442,7 @@ pub(crate) async fn plan_route(
                     .map(|d| by_day.get(d).copied().unwrap_or(0.0).clamp(-0.69, 0.69))
                     .collect();
                 let mean = r.iter().sum::<f64>() / r.len().max(1) as f64;
-                let drift = EQUITY_GROWTH.ln_1p() / 250.0;
+                let drift = EQUITY_GROWTH.ln_1p() / gm_domain::asset::NSE_SESSIONS_A_YEAR;
                 r.iter().map(|x| x - mean + drift).collect()
             }
         })

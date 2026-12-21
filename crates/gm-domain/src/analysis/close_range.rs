@@ -51,9 +51,7 @@ pub fn open_to_close_vol(bars: &[(f64, f64)]) -> Option<f64> {
     if moves.len() < MIN_OC_DAYS {
         return None;
     }
-    let mean = moves.iter().sum::<f64>() / moves.len() as f64;
-    let var = moves.iter().map(|m| (m - mean).powi(2)).sum::<f64>() / (moves.len() - 1) as f64;
-    Some(var.sqrt())
+    Some(super::numeric::variance(&moves).sqrt())
 }
 
 /// Today's close range (9 in 10) from `price`, with `elapsed` the share of the session gone.

@@ -26,8 +26,8 @@ use super::{
 const PATHS: usize = 400;
 /// GARCH is refitted this often in the walk-forward (about a year).
 const REFIT_EVERY: usize = 250;
-/// z of a range that held too rarely: one-sided 1% (as `plain::TOO_NARROW_Z`).
-const TOO_NARROW_Z: f64 = 2.326;
+/// z of a range that held too rarely: one-sided 1%, the one constant in `plain` (0.37, #375).
+use super::plain::TOO_NARROW_Z;
 /// Fixed seed: the test is the same every time it runs on the same data.
 const SEED: u64 = 0x5EED_F175;
 

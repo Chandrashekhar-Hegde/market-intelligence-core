@@ -41,7 +41,7 @@ const NSE: Market = Market {
     open: 555,
     close: 930,
     exit: 360,
-    cost: 0.00126,
+    cost: gm_domain::asset::EQUITY_INTRADAY.rate,
 };
 const US: Market = Market {
     name: "US",
@@ -49,7 +49,7 @@ const US: Market = Market {
     open: 570,
     close: 960,
     exit: 385,
-    cost: 0.0002,
+    cost: gm_domain::asset::US_EQUITY_INTRADAY.rate,
 };
 const FX: Market = Market {
     name: "FX",
@@ -57,7 +57,7 @@ const FX: Market = Market {
     open: 540,
     close: 1020,
     exit: 465,
-    cost: 0.00072,
+    cost: gm_domain::asset::CURRENCY_FUTURES.rate,
 };
 const PAIRS: [&str; 7] = [
     "USDINR=X", "EURINR=X", "GBPINR=X", "JPYINR=X", "EURUSD=X", "GBPUSD=X", "JPY=X",

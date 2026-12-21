@@ -672,8 +672,17 @@ pub struct FittedWeights {
     pub last: Option<chrono::NaiveDate>,
 }
 
-/// A kind's weight must clear this t-statistic (two-sided 5%) on at least `MIN_FIT_EVENTS`.
-const FIT_T: f64 = 1.96;
+/// A kind's weight must clear the two-sided 5% Student-t bar at n − 1 degrees of freedom on at
+/// least `MIN_FIT_EVENTS` (0.37, #375: it was a normal 1.96 on a t-statistic; at n = 30 the bar is
+/// 2.045).
+fn fit_bar(n: usize) -> f64 {
+    use statrs::distribution::{ContinuousCDF, StudentsT};
+    let df = (n.max(2) - 1) as f64;
+    if df > super::risk::NORMAL_NU {
+        return statrs::distribution::Normal::standard().inverse_cdf(0.975);
+    }
+    StudentsT::new(0.0, 1.0, df).map_or(f64::INFINITY, |t| t.inverse_cdf(0.975))
+}
 pub const MIN_FIT_EVENTS: usize = 30;
 
 impl FittedWeights {
@@ -705,12 +714,12 @@ pub fn fit_weights(
         let n = x.len();
         let mean = x.iter().sum::<f64>() / n as f64;
         let se = if n > 1 {
-            (x.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64 / n as f64).sqrt()
+            super::numeric::std_err(&x)
         } else {
             f64::NAN
         };
         // Only news that moved prices the way it was read, reliably, gets a vote.
-        if n >= MIN_FIT_EVENTS && mean > 0.0 && mean / se >= FIT_T {
+        if n >= MIN_FIT_EVENTS && mean > 0.0 && mean / se >= fit_bar(n) {
             per_kind.insert(kind.to_string(), mean);
         }
         tested.push((kind.to_string(), n, mean, se));
@@ -822,6 +831,17 @@ pub fn news_vote(readings: &[(Reading, f64)]) -> NewsVote {
 
 #[cfg(test)]
 mod tests {
+    /// 0.37: the bar is Student t at n − 1, stricter than 1.96 for small samples.
+    #[test]
+    fn the_weight_bar_is_student_t_at_n_minus_one() {
+        assert!(
+            (super::fit_bar(30) - 2.045).abs() < 0.001,
+            "{}",
+            super::fit_bar(30)
+        );
+        assert!(super::fit_bar(1000) < 1.97);
+    }
+
     use super::*;
 
     #[test]

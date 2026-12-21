@@ -37,7 +37,7 @@ const RECORD: &str = "structure.jsonl";
 fn cost(market: &str) -> f64 {
     match market {
         "NSE" => gm_domain::asset::EQUITY_INTRADAY.rate,
-        "US" => 0.0002,
+        "US" => gm_domain::asset::US_EQUITY_INTRADAY.rate,
         _ => gm_domain::asset::CURRENCY_FUTURES.rate,
     }
 }

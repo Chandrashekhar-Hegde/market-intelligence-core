@@ -1747,11 +1747,12 @@ async fn live_projection(
         Some(fit) => fit,
         None => {
             let closes: Vec<f64> = chart.bars.iter().map(|b| b.adjusted_close()).collect();
+            let year = gm_domain::asset::sessions_a_year(&symbol);
             let fit = tokio::task::spawn_blocking(move || {
                 let returns: Vec<f64> = closes.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
-                let garch = gm_domain::analysis::volatility::fit_garch(&returns, 252.0);
+                let garch = gm_domain::analysis::volatility::fit_garch(&returns, year);
                 let regime = gm_domain::analysis::regime::assess(&returns);
-                let filtered = gm_domain::analysis::filtered::check(&returns, 252.0);
+                let filtered = gm_domain::analysis::filtered::check(&returns, year);
                 Arc::new(LiveFit {
                     last_date,
                     last_close,
@@ -1811,9 +1812,9 @@ async fn live_projection(
     let drift_from = index
         .as_ref()
         .map_or("own history".to_string(), |(_, n)| n.clone());
-    // The average daily move the futures use, as a yearly rate (252 sessions), for the
-    // "how this forecast is made" panel.
-    let drift_annual = 252.0
+    // The average daily move the futures use, as a yearly rate (the market's sessions a year), for
+    // the "how this forecast is made" panel.
+    let drift_annual = gm_domain::asset::sessions_a_year(&symbol)
         * index.as_ref().map_or_else(
             || fit.returns.iter().sum::<f64>() / fit.returns.len() as f64,
             |(m, _)| *m,
@@ -1858,7 +1859,7 @@ async fn live_projection(
                     gm_domain::analysis::regime::State::Downtrend => "downtrend",
                 }
             ),
-            252.0 * m,
+            gm_domain::asset::sessions_a_year(&symbol) * m,
         ),
         _ => (drift_from, drift_annual),
     };
@@ -3103,7 +3104,7 @@ async fn news(
         (Some(a), Some(b)) if b.0 > a.0 => {
             (daily.len() - 1) as f64 / ((b.0 - a.0).num_days() as f64 / 365.25)
         }
-        _ => 252.0,
+        _ => gm_domain::asset::sessions_a_year(&query.symbol),
     };
     let exposure = bench_symbol
         .as_deref()
@@ -6724,7 +6725,11 @@ mod tests {
             .collect();
         let mean = (closes[closes.len() - 1] / closes[0]).ln() / (closes.len() - 1) as f64;
         assert!(
-            (body["drift_annual"].as_f64().unwrap() - 252.0 * mean).abs() < 1e-9,
+            // The market's sessions a year (0.37, #375: measured per market, not 252 for all).
+            (body["drift_annual"].as_f64().unwrap()
+                - gm_domain::asset::sessions_a_year(body["symbol"].as_str().unwrap_or("")) * mean)
+                .abs()
+                < 1e-9,
             "{body}"
         );
         assert_eq!(body["first_date"], base["chart"]["bars"][0]["date"]);
