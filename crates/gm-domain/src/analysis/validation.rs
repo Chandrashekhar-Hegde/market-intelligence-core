@@ -16,7 +16,7 @@ pub const GARCH_REFIT_EVERY: usize = 63;
 pub const HISTORICAL_WINDOW: usize = 500;
 /// Quantiles scored with the pinball loss; 1% and 5% double as the VaR levels.
 pub const QUANTILES: [f64; 7] = [0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99];
-const NORMAL_NU: f64 = 200.0;
+use super::risk::NORMAL_NU;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Validation {
@@ -339,13 +339,13 @@ fn ewma_normal(r: &[f64]) -> Forecasts {
     let z = standard_quantiles(f64::INFINITY);
     let mut var = numeric::variance(&r[..WARMUP]);
     for x in &r[..WARMUP] {
-        var = volatility::EWMA_LAMBDA * var + (1.0 - volatility::EWMA_LAMBDA) * x * x;
+        var = volatility::ewma_step(var, *x);
     }
     let mut quantiles = Vec::with_capacity(r.len() - WARMUP);
     for x in &r[WARMUP..] {
         let s = var.sqrt();
         quantiles.push(z.map(|q| s * q));
-        var = volatility::EWMA_LAMBDA * var + (1.0 - volatility::EWMA_LAMBDA) * x * x;
+        var = volatility::ewma_step(var, *x);
     }
     Forecasts {
         model: "ewma_normal",
@@ -361,7 +361,8 @@ fn garch_t(r: &[f64]) -> Forecasts {
         let end = (t + GARCH_REFIT_EVERY).min(r.len());
         let history = &r[..t];
         let mu = numeric::mean(history);
-        match volatility::fit_garch(history, 252.0) {
+        // Only the daily variance and ν are used here; the yearly figure (from this) isn't read.
+        match volatility::fit_garch(history, crate::asset::US_SESSIONS_A_YEAR) {
             Some(g) => {
                 let z = standard_quantiles(g.nu);
                 let mut var = g.next_variance;

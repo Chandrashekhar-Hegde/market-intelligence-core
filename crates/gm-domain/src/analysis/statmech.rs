@@ -75,9 +75,7 @@ pub fn vasicek_entropy(x: &[f64]) -> Option<f64> {
 
 /// A bell curve's entropy at the series' variance, ½ ln(2πe σ²), minus the series' own.
 pub fn negentropy(x: &[f64]) -> Option<f64> {
-    let n = x.len() as f64;
-    let m = x.iter().sum::<f64>() / n;
-    let var = x.iter().map(|v| (v - m).powi(2)).sum::<f64>() / n;
+    let var = super::numeric::population_variance(x);
     let gauss = 0.5 * (2.0 * std::f64::consts::PI * std::f64::consts::E * var).ln();
     Some(gauss - vasicek_entropy(x)?)
 }

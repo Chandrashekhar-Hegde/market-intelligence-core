@@ -2358,3 +2358,37 @@ dropped.
   Saturday summary. Fixed on 17 Dec 2026: after 120 NSE sessions or more (around June 2027),
   switch to 20% only if it beats 30% on both median worst-fall saving and median Sharpe;
   otherwise keep 30%.
+
+## One maths library, and the numbers it moved (0.37, #375)
+- **Why:** each study and screen had written its own maths:
+  - four EWMA seeds;
+  - σ divided by n in places and by n−1 in others;
+  - a normal 1.645 beside Student-t;
+  - 252 against 250 trading days;
+  - two ATRs and three RSIs;
+  - costs typed in several files.
+  Two screens could therefore disagree about the same share.
+- **Now one implementation each:**
+  - `volatility::ewma_step`;
+  - `numeric::{variance, population_variance, std_err, t_stat, quantile_sorted, Z_975}`;
+  - `indicators::rsi_series` (with `signals::rsi_series` as a wrapper);
+  - `indicators::mean_true_range` (the simple-mean ATR the chart signals were tested with) and
+    `timeframe::atr_wilder`;
+  - costs in `asset.rs`.
+- **Sessions a year, measured:**
+  - NSE's daily files hold 247.8 sessions a year over 2016–2025, so NSE uses 248. The US
+    calendar is 252, and currency pairs 260 (a bar every weekday).
+  - `asset::sessions_a_year(symbol)` picks the right one. A yearly swing on an NSE share is
+    √(248/252) ≈ 0.99 of the old figure.
+- **The screen's bad day:**
+  - **Before:** σ × 1.645, the normal 95% point. NSE returns have fat tails, so that understates
+    falls.
+  - **Now:** the share's own 5th-percentile daily return over the past year. It assumes no
+    distribution.
+- **The news-weight bar:** mean ÷ standard error is now compared with Student t's 97.5% point
+  at n − 1 degrees of freedom (2.045 at the minimum n = 30), not the normal 1.96.
+- **The lean's swings vote:** it uses the sample σ (n − 1).
+  - **Re-run on NSE's files:** Buy now +0.83% a month (t 2.9) against the quoted +0.84%;
+    Avoid −1.00% (t −5.6), unchanged. The record holds.
+- **Guard:** `typed_statistics_and_calendar_numbers_live_only_in_constants` (docs/FAILURES.md 4b).
+

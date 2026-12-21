@@ -448,8 +448,11 @@ pub fn judge(
         let typical = {
             let days = day_returns(&closes[closes.len().saturating_sub(251)..]);
             let r: Vec<f64> = days.iter().map(|d| d.2).collect();
-            let m = r.iter().sum::<f64>() / r.len().max(1) as f64;
-            (r.iter().map(|x| (x - m).powi(2)).sum::<f64>() / r.len().max(2) as f64).sqrt()
+            if r.len() > 1 {
+                gm_domain::analysis::numeric::variance(&r).sqrt()
+            } else {
+                0.0
+            }
         };
         let pending: Vec<(f64, f64, &Tie)> = ties
             .iter()

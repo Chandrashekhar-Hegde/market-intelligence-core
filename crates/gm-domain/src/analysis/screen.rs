@@ -16,6 +16,10 @@ pub const MIN_DAYS: usize = 500;
 /// Above this yearly volatility a bad day (1 in 20) typically costs more than 6% of the
 /// holding: more than three times the NIFTY 50's.
 pub const MAX_VOL: f64 = 0.60;
+/// A "bad day" (the worst 5% of days) is quoted only from this many daily returns: five in the
+/// tail. Below it a recent listing's few days gave nonsense, even a negative cost (0.37 #375 fix,
+/// docs/FAILURES.md 2e).
+pub const BAD_DAY_MIN_RETURNS: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -127,7 +131,14 @@ fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close
     } else {
         v_year[v_year.len() / 2]
     };
-    let vol_annual = numeric::variance(year).sqrt() * 252f64.sqrt();
+    let vol_annual = numeric::variance(year).sqrt() * crate::asset::sessions_a_year(symbol).sqrt();
+    // A bad day, the worst 5% of days: the share's own 5th-percentile day over the year, not a
+    // normal 1.645σ (0.37, #375: fat tails make the normal figure too small).
+    // The share's own 5th-percentile day, a loss as a positive share; None when there are too
+    // few days to say, or when even the worst 5% of days weren't losses.
+    let bad_day = (year.len() >= BAD_DAY_MIN_RETURNS)
+        .then(|| -numeric::quantile_sorted(&numeric::sorted(year), 0.05).exp_m1())
+        .filter(|b| *b > 0.0);
     let return_1y = year.iter().sum::<f64>().exp_m1();
     let last = |k: usize| {
         returns[returns.len().saturating_sub(k)..]
@@ -155,11 +166,17 @@ fn screen_with(symbol: &str, returns: &[f64], values: Option<&[f64]>, last_close
         ));
     }
     if vol_annual > MAX_VOL {
-        reasons.push(format!(
-            "Very jumpy: {:.0}% a year, so a bad day (the worst 5% of days) typically costs about {:.0}% of what you hold.",
-            vol_annual * 100.0,
-            vol_annual / 252f64.sqrt() * 1.645 * 100.0
-        ));
+        reasons.push(match bad_day {
+            Some(b) => format!(
+                "Very jumpy: {:.0}% a year, so a bad day (the worst 5% of days) typically costs about {:.0}% of what you hold.",
+                vol_annual * 100.0,
+                b * 100.0
+            ),
+            None => format!(
+                "Very jumpy: {:.0}% a year, from too few days to say what a bad day costs.",
+                vol_annual * 100.0
+            ),
+        });
     }
     let verdict = if reasons.is_empty() {
         reasons.push(if liquidity {
@@ -277,6 +294,20 @@ mod tests {
         let wild: Vec<f64> = (0..600)
             .map(|i| if i % 2 == 0 { 0.06 } else { -0.058 })
             .collect();
+        // 0.37: a recent listing's few days, mostly up (PRISMOYO on production, 22 Dec 2026:
+        // "costs about -3%"), give no bad-day figure; a long history gives its own 5th-percentile day.
+        let new_listing: Vec<f64> = (0..12).map(|i| if i == 0 { 0.5 } else { 0.03 }).collect();
+        let n = screen("NEWCO", &new_listing, &[1e8; 13], 100.0);
+        let jumpy = n
+            .reasons
+            .iter()
+            .find(|r| r.starts_with("Very jumpy"))
+            .unwrap();
+        assert!(
+            jumpy.ends_with("from too few days to say what a bad day costs."),
+            "{jumpy}"
+        );
+        assert!(!jumpy.contains('-'), "{jumpy}");
         let w = screen("WILDCO", &wild, &liquid, 100.0);
         assert!(
             w.reasons.iter().any(|r| r.starts_with("Very jumpy")),

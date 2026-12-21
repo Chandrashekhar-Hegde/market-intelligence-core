@@ -68,7 +68,7 @@ pub const QUICK_DAYS: usize = 2;
 pub const MAX_HOLD: usize = 250;
 /// Delivery round trip on NSE (brokerage-free broker): STT 0.1% each way, stamp duty, exchange
 /// and SEBI fees, GST, DP charge and the spread, as in `plain.rs`'s costs, about 0.25%.
-pub const COST: f64 = 0.0025;
+pub const COST: f64 = super::signals::ROUND_TRIP_COST;
 
 /// The checklist at one day's close, each item with its number.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

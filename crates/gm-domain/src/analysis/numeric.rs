@@ -2,14 +2,39 @@
 //! ponytail: hand-written because each is ~30 lines and the problem sizes are tiny
 //! (≤ 30 regressors, 4 GARCH parameters). Reach for nalgebra/argmin if that changes.
 
+/// The standard normal's 97.5% point, the two-sided 95% z (Φ⁻¹(0.975)), to full precision: the
+/// one copy (0.37, #375; it was typed in two places with different digits).
+pub const Z_975: f64 = 1.959_963_984_540_054;
+
 pub fn mean(x: &[f64]) -> f64 {
     x.iter().sum::<f64>() / x.len() as f64
 }
 
-/// Sample variance (n − 1 denominator).
+/// Sample variance (n − 1 denominator). The one σ² for "how much does this swing" (0.37, #375).
 pub fn variance(x: &[f64]) -> f64 {
     let m = mean(x);
     x.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (x.len() as f64 - 1.0)
+}
+
+/// Population variance (n denominator), for formulas that are defined with it: moments,
+/// the Gaussian entropy, maximum-likelihood fits.
+pub fn population_variance(x: &[f64]) -> f64 {
+    let m = mean(x);
+    x.iter().map(|v| (v - m).powi(2)).sum::<f64>() / x.len() as f64
+}
+
+/// Standard error of the mean, √(s²/n); 0 under two values.
+pub fn std_err(x: &[f64]) -> f64 {
+    if x.len() < 2 {
+        return 0.0;
+    }
+    (variance(x) / x.len() as f64).sqrt()
+}
+
+/// The mean over its standard error; 0 under two values or with no spread.
+pub fn t_stat(x: &[f64]) -> f64 {
+    let se = std_err(x);
+    if se > 0.0 { mean(x) / se } else { 0.0 }
 }
 
 /// Quantile with linear interpolation between order statistics (numpy's default, "type 7").

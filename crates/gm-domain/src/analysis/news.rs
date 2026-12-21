@@ -119,8 +119,7 @@ pub fn event_study(events: &[EventOutcome]) -> Vec<EventGroup> {
             let n = x.len();
             let mean = x.iter().sum::<f64>() / n as f64;
             let se = if n > 1 {
-                (x.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64 / n as f64)
-                    .sqrt()
+                super::numeric::std_err(&x)
             } else {
                 f64::NAN
             };

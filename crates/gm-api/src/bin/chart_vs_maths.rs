@@ -119,8 +119,10 @@ fn main() -> anyhow::Result<()> {
                     fwd[h] = s.close[i + hold] / s.close[i] - 1.0;
                 }
             }
-            let mom = if i >= 252 {
-                s.close[i - 21] / s.close[i - 252] - 1.0
+            let mom = if i >= gm_domain::analysis::lean::MOMENTUM_DAYS {
+                s.close[i - gm_domain::analysis::lean::SKIP_DAYS]
+                    / s.close[i - gm_domain::analysis::lean::MOMENTUM_DAYS]
+                    - 1.0
             } else {
                 f64::NAN
             };

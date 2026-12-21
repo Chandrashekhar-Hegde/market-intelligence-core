@@ -260,8 +260,7 @@ pub fn most_likely(net: &[f64]) -> Option<f64> {
     }
     let pts = &net[1..=99];
     let n = pts.len() as f64;
-    let mean = pts.iter().sum::<f64>() / n;
-    let sd = (pts.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+    let sd = super::numeric::variance(pts).sqrt();
     let iqr = net[75] - net[25];
     let h = 0.9 * sd.min(iqr / 1.34) * n.powf(-0.2);
     if h.is_nan() || h <= 0.0 {
@@ -750,7 +749,7 @@ pub const NEWS_EVIDENCE: &str = "On 2,360 past headlines read by Gemini, the nex
 /// Stochastic models scored against past stretches (scripts/research/stochastic_check.py).
 pub const STOCHASTIC_EVIDENCE: &str = "On the NIFTY 50, over 20,000+ forecasts a period, each made without looking ahead: ranges from a smooth random walk, from today's swings and from a storms-and-calm model were all worse than past stretches from 1 day to 3 months. A model that allows sudden jumps (Merton's jump-diffusion) matched them at 3 months and held 89% of the time against 85%, so it gives the 3-month range.";
 /// One-sided 5% binomial test, Bonferroni-corrected for the five periods (z of 1% one-sided).
-const TOO_NARROW_Z: f64 = 2.326;
+pub const TOO_NARROW_Z: f64 = 2.326;
 
 /// z of how far a "9 in 10" range's hit rate is from 0.90, given how often it was tested
 /// (normal approximation to the binomial): with 31 tests, 84 in 100 is within chance; with

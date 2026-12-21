@@ -15,7 +15,7 @@
 //! - **News** and the **5-Star check**, when the caller has them (today only, no history).
 use serde::{Deserialize, Serialize};
 
-use super::{aftershock, impact, setup, signals, sizing, volatility::EWMA_LAMBDA};
+use super::{aftershock, impact, setup, signals, sizing, volatility};
 
 /// Days in the trend's average (as `signals::trend_200d`).
 pub const TREND_DAYS: usize = 200;
@@ -322,8 +322,11 @@ pub fn todo(
     let stop = stop_for(entry, flip_level);
     let year = &closes[closes.len().saturating_sub(MOMENTUM_DAYS + 1)..];
     let r: Vec<f64> = year.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
-    let mu = r.iter().sum::<f64>() / r.len().max(1) as f64;
-    let sigma = (r.iter().map(|x| (x - mu).powi(2)).sum::<f64>() / r.len().max(2) as f64).sqrt();
+    let sigma = if r.len() > 1 {
+        super::numeric::variance(&r).sqrt()
+    } else {
+        0.0
+    };
     let p = sizing::position(
         capital,
         sizing::RISK_NORMAL,
@@ -367,7 +370,7 @@ pub fn patterns(closes: &[f64]) -> Vec<Option<Pattern>> {
         // EWMA of the return into day t (index t − 1 in r).
         if t >= 1 {
             let x = r[t - 1];
-            var = Some(var.map_or(x * x, |v| EWMA_LAMBDA * v + (1.0 - EWMA_LAMBDA) * x * x));
+            var = Some(var.map_or(x * x, |v| volatility::ewma_step(v, x)));
         }
         if t < MOMENTUM_DAYS.max(TREND_DAYS) {
             continue;
@@ -381,8 +384,7 @@ pub fn patterns(closes: &[f64]) -> Vec<Option<Pattern>> {
         let m = closes[t - SKIP_DAYS] / closes[t - MOMENTUM_DAYS] - 1.0;
         let momentum = if m > 0.0 { State::For } else { State::Against };
         let past = &r[t.saturating_sub(USUAL_DAYS)..t];
-        let mean = past.iter().sum::<f64>() / past.len() as f64;
-        let usual = past.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / past.len() as f64;
+        let usual = super::numeric::variance(past);
         let storm = var.unwrap_or(0.0).sqrt() * STORM_ABOVE > usual.sqrt();
         let swings = if storm { State::Against } else { State::For };
         let mut sorted = past.to_vec();
