@@ -48,7 +48,7 @@ Item states (GitHub labels):
 | 0.15 Live everywhere | NSE-hours checks of the live parts; Explore live (pages of 50, prices every 2 s, 1D/3D/1W/1M, sorting); price charts at 1D/3D/1W/1M with a live last bar and five styles (candles, line, area, OHLC, Heikin-Ashi); Moneycontrol back through Google News and Gemini paced by its keys; Compare adds by name again | #164, #212, #213, #216, #218, #220, #222, #224 (closes #223) |
 | 0.37 Failures, one maths library | Every failure written down with a guard that a test checks; a strict merge script; one implementation of each statistic; independent reference checks (deflated Sharpe, target before stop, chance of a fall, Wilder ATR); docs/FORMULAS.md from first principles with checked references; the Brief lead keeps its markets | #386–#391 (closes #173, #374–#378) |
 | 0.38 Replay and validation | One time-gated replay engine (leaks impossible); the evaluation kit and the tries ledger (the bar rises with every try); CHART-TO-QUANT §26 run as written: the stop's noise chance calibrated (A3 passes), no intraday rule earns its costs on NSE, the swing stop kept | #393 (closes #379–#381) |
-| 0.39 The app refocused (part) | Your mix, Compare, Holdings, Markets, the world boards, the fund lists and the 3-year answers removed; My trades and the risk level in Settings | 0.39 PRs (closes #383, #384; part of #382) |
+| 0.39 The app refocused (part) | Your mix, Compare, Holdings, Markets, the world boards, the fund lists and the 3-year answers removed; My trades and the risk level in Settings | #394 and the 0.39-long-term PR (closes #383; part of #382 and #384) |
 
 ## Next, in order
 
@@ -117,6 +117,7 @@ Item states (GitHub labels):
 | 36 | [#248](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/248) | 0.17 news list never jumps | done (#302) | — |
 | 37 | [#249](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/249) | 0.17 tab strip never clips a label | done (#302) | — |
 | 47 | [#382](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/382) | 0.39 remove long-term content and clutter: done except Plan, which goes when the trade planner replaces it | `blocked` | #385 |
+| 48 | [#384](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/384) | 0.39 risk levels: shipped in Settings and My trades; still to come: each level's tested chance of a 10% account fall, a typical month and the worst 5% of days (from the replay engine), and the levels in the planner (with #385) | `agent-ready` | — |
 | 50 | [#385](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/385) | 0.40 the intraday planner (calibrated stops from §26-A3) and the tracker's live odds; no intraday signal passed §26 | `needs-owner-input` | the owner's approval (plan Phase F) |
 | — | [#392](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/392) | 0.40 §26-F on the US indices (the breakout where it was written) | `agent-ready` | — |
 | 51 | [#92](https://github.com/Chandrashekhar-Hegde/market-intelligence-core/issues/92) | 0.41 sizing bounds within the risk levels (rebalancing shipped in #362) | `agent-ready` | — |
