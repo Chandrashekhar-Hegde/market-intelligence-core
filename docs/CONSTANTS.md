@@ -430,6 +430,19 @@ study reports how much each choice matters.
 | `ACCOUNT_FALL` | 10% | Product | A fall of the account worth a warning |
 | `STREAK_PATHS` | 10,000 | Engineering | Simulation error under ±1 point at 95% |
 
+## The self-learner and its scorecard (`learner.rs`, `scorecard.rs`, §27)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `PRIOR` | 1e4 | Convention | RLS's diffuse start, P₀ = 1e4·I, as §26-E ran: ridge with penalty 1e-4, negligible against 30-minute returns' scale |
+| `BLOW_UP` | 1e6 | Judgement | §27's guard, fixed before the run: ‖w‖ or trace(P) past this means wind-up (P grows as λ⁻ⁿ without new information); 25× trace(P₀) |
+| `ERRORS_KEPT` | 500 | Judgement | P(up)'s scale: the RMS of the last 500 errors, about 50 sessions of one share (§27, fixed before the run) |
+| `ERRORS_MIN` | 30 | Convention | No P(up) from fewer than 30 errors (§27) |
+| `RELIABILITY_BINS` | 10 | Convention | Deciles of the forecast probability (§27) |
+| `LOG_LOSS_EPS` | 1e-15 | Convention | Probabilities clipped to [ε, 1 − ε] for log loss, as scikit-learn does |
+| `SESSIONS_TO_JUDGE` | 20 | Judgement | The live hit-rate rule pauses the learner only after 20 sessions (§27, fixed before the run) |
+| `SESSIONS_TO_RESUME` | 10 | Judgement | A paused learner resumes only 10 sessions after its CUSUM clears (§27) |
+| `PLACEBO_DRAWS` | 200 | Engineering | Placebo p to about ±0.04 (95%) at p 0.1; seeded |
+
 ## Legacy and numerical
 | Constant | Value | Kind | Basis |
 |---|---|---|---|
@@ -517,14 +530,14 @@ another value. Rows elsewhere in this register that name the file count too.
 | `MIN_DAYS` (gm-api `bin/holder_band`) | 500 | Convention | About two years before a share is replayed |
 | `T_PASS` (gm-api `bin/indicators`) | 3.0 | Convention | t ≥ 3 for a rule chosen among many (Harvey, Liu & Zhu 2016) |
 | `YAHOO_VARIANTS` (gm-api `bin/indicators`) | 270 | Judgement | Variants the Yahoo run tried (13 Dec 2026), counted again when the Upstox run is deflated |
-| `IST` (gm-api `bin/s26`) | 19,800 s | Market fact | India Standard Time is UTC+5:30, for minutes of the NSE day |
+| `IST` (`learner.rs`, used by gm-api `bin/s26`) | 19,800 s | Market fact | India Standard Time is UTC+5:30, for minutes of the NSE day |
 | `FROM` (gm-api `bin/s26`) | 615 (10:15) | Judgement | §26-A's entry time, fixed before the run: an hour in, past the opening's widest swings |
 | `TO` (gm-api `bin/s26`) | 915 (15:15) | Market fact | Brokers' intraday square-off on NSE |
 | `MIN_FIT` (gm-api `bin/s26`) | 60 days | Judgement | HAR is fitted on at least this many days before it forecasts (§26-A, fixed before the run) |
 | `PROFILE_DAYS` (gm-api `bin/s26`) | 60 days | Judgement | The time-of-day profile's look-back (§26-A, fixed before the run) |
 | `BGK` (gm-api `bin/s26`) | 0.5826 | Typed statistic | −ζ(½)/√(2π), Broadie, Glasserman & Kou (1997): the barrier shift for closes-only monitoring |
-| `MARKS` (gm-api `bin/s26`) | 09:45 to 14:45, every 30 min | Judgement | §26's half-hour decision points, fixed before the run |
-| `SQUARE_OFF_BAR` (gm-api `bin/s26`) | 914 (the 15:14 bar) | Market fact | The last minute bar before the 15:15 square-off |
+| `MARKS` (`learner.rs`, used by gm-api `bin/s26`) | 09:45 to 14:45, every 30 min | Judgement | §26's half-hour decision points, fixed before the run |
+| `SQUARE_OFF_BAR` (`learner.rs`, used by gm-api `bin/s26`) | 914 (the 15:14 bar) | Market fact | The last minute bar before the 15:15 square-off |
 | `TOP` (gm-api `bin/indicators`) | 100 | Convention | NSE's 100 most traded shares, as the Upstox minute history covers |
 | `FIRST` (gm-api `bin/indicators`) | (2022, 1) | Data | The Upstox minute history starts in January 2022 |
 | `MIN_VALUE` (gm-api `bin/lean_study`) | 1e7 | Judgement | The screen's liquidity bar: ₹1 crore traded on a typical day |
@@ -582,6 +595,11 @@ another value. Rows elsewhere in this register that name the file count too.
 | `MAX_FACTS` (gm-api `explain.rs`) | 8_000 | Engineering | Facts larger than this aren't a screen section: refuse rather than spend a large request |
 | `MAX_REPLY` (gm-api `explain.rs`) | 900 | Engineering | Longer replies aren't "2 to 4 short sentences" |
 | `PER_HOUR` (gm-api `explain.rs`) | 60 | Engineering | At most this many model requests an hour for explanations, so the news reader (which shares the daily quota of 500 a key) is never starved |
+| `LAMBDA` (gm-api `learner_live.rs`) | 0.995 | Calibrated | §26-E's forgetting factor, chosen on 2022 and frozen by §27 |
+| `WARM_SESSIONS` (gm-api `learner_live.rs`) | 60 | Judgement | Sessions of Upstox minutes the live model is warmed on; 0.995^660 ≈ 4% weight left at the oldest (§27) |
+| `STALE_SECS` (gm-api `learner_live.rs`) | 300 | Judgement | §27's guard: a share whose latest minute is over 5 minutes old is skipped at that mark |
+| `MIN_COVERAGE` (gm-api `learner_live.rs`) | 0.9 | Judgement | §27's guard: fewer than 90% of the session's minutes so far is a gappy feed, skipped |
+| `EVERY` (gm-api `learner_live.rs`) | 60 s | Engineering | The job looks for a due half-hour mark every minute |
 | `EVERY` (gm-api `intraday.rs`) | (5 * 60) | Engineering | Signals read every 5 minutes, the bar size |
 | `TOP` (gm-api `intraday.rs`) | 30 | Market fact | Shares watched per market: the most traded, so a stop or exit can be filled |
 | `EXIT_BEFORE` (gm-api `intraday.rs`) | 15 | Market fact | Out this many minutes before the session ends (NSE squares off intraday trades at 15:15–15:20) |

@@ -68,6 +68,7 @@ mod funds;
 mod intraday;
 mod lean;
 mod lean_record;
+mod learner_live;
 mod news_move;
 pub mod penny;
 pub mod plan;
@@ -118,6 +119,8 @@ struct AppState {
     penny: penny::Shared,
     /// Today's intraday signals (`intraday`, 0.29).
     intraday: intraday::Shared,
+    /// The self-learner's shadow run (`learner_live`, §27).
+    learner: learner_live::Shared,
     /// Today's multi-timeframe structure read (`structure`, 0.30).
     structure: structure::Shared,
     /// AMFI's mutual funds, grouped by use.
@@ -227,6 +230,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         markets: Arc::default(),
         penny: Arc::default(),
         intraday: Arc::default(),
+        learner: Arc::default(),
         structure: Arc::default(),
         warnings: Arc::default(),
         funds: Arc::default(),
@@ -313,6 +317,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         boards::spawn(state.clone());
         penny::spawn(state.clone());
         intraday::spawn(state.clone());
+        learner_live::spawn(state.clone());
         structure::spawn(state.clone());
         funds::spawn(state.clone());
         day_trade::spawn(state.clone());
@@ -433,6 +438,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/calibration", get(calibration))
         .route("/api/v1/potential", get(potential))
         .route("/api/v1/intraday_signals", get(intraday::route))
+        .route("/api/v1/learner", get(learner_live::route))
         .route("/api/v1/structure", get(structure::route))
         .route("/api/v1/daytrading", get(daytrading::route))
         .route("/api/v1/calibration/import", post(import_calibration))
@@ -3246,6 +3252,14 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
         ),
     );
     {
+        let (at, note) = learner_live::health(&state);
+        row(
+            "The self-learner's shadow run (half-hourly, Experimental)",
+            at,
+            note,
+        );
+    }
+    {
         let boards = state.markets.read().expect("markets lock");
         for (code, name) in [("nyse", "US board: NYSE"), ("nasdaq", "US board: NASDAQ")] {
             let b = boards.get(code);
@@ -3473,6 +3487,12 @@ async fn openapi() -> Json<serde_json::Value> {
                 "get": {
                     "summary": "Intraday signals (Experimental): opening-range breakouts and VWAP pullbacks on today's 5-minute bars for the most traded NSE and US shares and currency pairs, the live record, and the 60-session test",
                     "responses": { "200": { "description": "Signals by market, record, study" } }
+                }
+            },
+            "/api/v1/learner": {
+                "get": {
+                    "summary": "The self-learner's shadow run (Experimental, CHART-TO-QUANT §27): §26-E's model on NSE's 100 most traded shares at each half-hour mark, today's predictions (hidden while paused), its live scorecard and drift alarm, and the 2023-26 backtest scorecard with heat maps. It failed its tests and is never a call.",
+                    "responses": { "200": { "description": "Status, today's predictions, live and backtest scorecards" } }
                 }
             },
             "/api/v1/potential": {
@@ -3820,6 +3840,7 @@ mod tests {
             "/api/v1/calibration",
             "/api/v1/potential",
             "/api/v1/intraday_signals",
+            "/api/v1/learner",
             "/api/v1/structure",
             "/api/v1/daytrading",
             "/api/v1/today",
@@ -4896,6 +4917,31 @@ mod tests {
         assert_eq!(v["daily_target"]["rows"].as_array().unwrap().len(), 84);
         assert!(v["warning"].as_str().unwrap().contains("71%"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// §27: the shadow run says it failed, and has nothing live before its first mark.
+    #[tokio::test]
+    async fn the_learner_says_it_failed_and_starts_with_nothing_live() {
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, v) = get_json(app, "/api/v1/learner").await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert!(
+            v["warning"].as_str().unwrap().contains("Not a proven edge"),
+            "{v}"
+        );
+        assert_eq!(v["status"], "waiting", "{v}");
+        assert_eq!(v["shares"], 100);
+        assert!(v["today"].as_array().unwrap().is_empty());
+        assert!(v["live"].is_null(), "no record, no live card: {v}");
+        assert_eq!(v["backtest"]["edge"], false);
+        assert_eq!(v["backtest"]["all"]["n"], 956_003);
+        assert!(v["backtest"]["heat_mark_year"].as_array().unwrap().len() >= 40);
+        assert!(v["watch"]["h"].as_f64().unwrap() > 1.0);
     }
 
     /// 0.29: the intraday route opens with SEBI's figures and carries the 60-session test;
@@ -6119,8 +6165,8 @@ mod tests {
             .map(|r| r["name"].as_str().unwrap())
             .collect();
         // Six sources, then the background jobs (0.29): penny and multibaggers, structure, the
-        // lean's live record (0.32), intraday, two US boards.
-        assert_eq!(names.len(), 12, "{names:?}");
+        // lean's live record (0.32), intraday, the self-learner (§27), two US boards.
+        assert_eq!(names.len(), 13, "{names:?}");
         assert!(
             names.contains(&"The lean's live record (daily)"),
             "{names:?}"

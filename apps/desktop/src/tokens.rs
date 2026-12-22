@@ -58,6 +58,8 @@ pub const SCROLL_LINE: Pixels = px(16.);
 /// The profit-or-loss range bar: its size, the inset of the middle half, the zero line.
 pub const RANGE_BAR_W: Pixels = px(300.);
 pub const RANGE_BAR_H: Pixels = px(16.);
+/// A heat-map cell's width (a percentage like "50.4%").
+pub const HEAT_CELL_W: Pixels = px(64.);
 pub const RANGE_MID_INSET: Pixels = px(5.);
 pub const ZERO_LINE_OVERHANG: Pixels = px(3.);
 pub const ZERO_LINE_W: Pixels = px(2.);
@@ -206,6 +208,16 @@ pub fn series(i: usize, cx: &App) -> Hsla {
         t.green,
     ];
     all[i % all.len()]
+}
+
+/// Strongest tint of a heat-map cell (at ±1); values near zero are faint.
+const HEAT_OPACITY: f32 = 0.5;
+
+/// A heat-map cell's tint for `x` in −1..1: green above, red below, faint near zero.
+pub fn heat(x: f64, cx: &App) -> Hsla {
+    let t = cx.theme();
+    let base = if x >= 0.0 { t.success } else { t.danger };
+    base.opacity(x.abs().min(1.0) as f32 * HEAT_OPACITY)
 }
 
 /// A label's background and text for each action, from the theme's meaning colours.

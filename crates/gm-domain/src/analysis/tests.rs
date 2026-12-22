@@ -626,6 +626,86 @@ mod independent_checks {
     use super::reference;
     use crate::analysis::{setup, sizing, structure::Candle, timeframe};
 
+    /// §27: the learner's RLS against its closed form (exponentially weighted ridge, numpy),
+    /// and the scorecard against scikit-learn, statsmodels and scipy.
+    #[test]
+    fn the_learner_and_its_scorecard_match_independent_implementations() {
+        use crate::analysis::{learner::Rls, scorecard};
+        let r = reference();
+        let c = &r["checks"]["learner"];
+        let v = |k: &str| -> Vec<f64> {
+            c[k].as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .collect()
+        };
+        let x: Vec<[f64; 4]> = c["x"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let r: Vec<f64> = row
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap())
+                    .collect();
+                [r[0], r[1], r[2], r[3]]
+            })
+            .collect();
+        let y = v("y");
+        assert_eq!(
+            c["delta"].as_f64().unwrap(),
+            crate::analysis::learner::PRIOR
+        );
+        for case in c["rls"].as_array().unwrap() {
+            let mut m = Rls::new(case["lambda"].as_f64().unwrap());
+            for (xi, yi) in x.iter().zip(&y) {
+                m.learn(xi, *yi);
+            }
+            for (got, want) in m.w.iter().zip(case["w"].as_array().unwrap()) {
+                let want = want.as_f64().unwrap();
+                assert!(
+                    (got - want).abs() < 1e-9 * want.abs().max(1.0),
+                    "{case}: {:?}",
+                    m.w
+                );
+            }
+        }
+        let (pred, ret, p) = (v("pred"), v("ret"), v("p"));
+        let rows: Vec<scorecard::Row> = (0..pred.len())
+            .map(|i| scorecard::Row {
+                day: i as i64,
+                year: 2024,
+                mark: 615,
+                share: 0,
+                pred: pred[i],
+                p_up: Some(p[i]),
+                ret: ret[i],
+                cost: 0.00126,
+            })
+            .collect();
+        let card = scorecard::card(&rows, 1).unwrap();
+        let f = |k: &str| c[k].as_f64().unwrap();
+        assert!((card.brier - f("brier")).abs() < 1e-12, "{}", card.brier);
+        assert!(
+            (card.log_loss - f("log_loss")).abs() < 1e-12,
+            "{}",
+            card.log_loss
+        );
+        assert!((card.auc - f("auc")).abs() < 1e-12, "{}", card.auc);
+        assert!((card.mcc - f("mcc")).abs() < 1e-12, "{}", card.mcc);
+        assert!((card.ic - f("spearman")).abs() < 1e-12, "{}", card.ic);
+        assert_eq!(card.hit.hits as u64, c["hits"].as_u64().unwrap());
+        let w = v("wilson");
+        assert!(
+            (card.hit.low - w[0]).abs() < 1e-12 && (card.hit.high - w[1]).abs() < 1e-12,
+            "{:?}",
+            card.hit
+        );
+    }
+
     /// The evaluation kit (#380) against scipy, statsmodels and a numpy CSCV.
     #[test]
     fn the_evaluation_kit_matches_independent_implementations() {

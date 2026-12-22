@@ -273,6 +273,24 @@ its action and sparkline.
 - `study`: `bin/intraday`'s 60-session test;
 - `warning`: SEBI's figures.
 
+**The self-learner's shadow run (§27):** `GET /api/v1/learner` returns:
+- `status`: `waiting`, `live`, `paused` (with `reason` and `paused_since`) or `off`
+  (`GM_LEARNER_OFF=1`);
+- `today`: the latest mark's predictions, one per share (`symbol`, `mark`, `until`, `pred`,
+  `p_up`, `call`: up, down or no trade); empty unless `live`;
+- `skipped`: shares left out at the latest mark and why (stale or gappy minutes);
+- `warm`: what the model was warmed on; `resets`: blow-up resets today;
+- `watch`: the drift alarm's CUSUM with its `k` and `h`;
+- `live`: `sessions`, `predictions` and the scorecard over the recorded predictions, or null;
+- `backtest`: `bin/s26 learner`'s scorecard (`all`, `by_year`), heat maps (`heat_mark_year`,
+  `heat_strength_mark`, `heat_share_year`), drift constants, `edge` (false) and the `bar`;
+- `warning`: it failed its test and is never a call.
+
+A scorecard has `up`, `up_given_called_up`, `up_given_called_down`, `called_up_given_up` and `hit`
+(each `{hits, n, rate, low, high}`, Wilson 95%), `majority`, `mcc`, `truth`, `brier`,
+`brier_skill`, `log_loss`, `auc`, `reliability`, `ic`, `r2_oos`, `trades`, `traded_hit`,
+`mean_after_cost`, `t_clustered` and `placebo_p`.
+
 (`/api/v1/intraday` stays the chart's intraday bars.)
 
 **Penny shares (0.29):** `view=penny` on `nse`, `bse`, `nyse` and `nasdaq` lists the tradeable
