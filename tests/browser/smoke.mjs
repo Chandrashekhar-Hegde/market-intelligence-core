@@ -45,10 +45,11 @@ for (const [name, engine, args] of engines) {
   const loaderError = await page.locator('#loading.error').textContent().catch(() => null)
   await page.waitForTimeout(8_000)
   const canvases = await page.locator('canvas').count()
-  // (70, 455) is How it works, the sidebar's twelfth item (rows 36 px apart; Day trading, 0.31, and Experimental, 0.28, are above it).
+  // (70, 347) is How it works, the sidebar's ninth item (rows 36 px apart; 0.39 removed Your mix,
+  // Holdings and Compare above it).
   // A plain wheel scrolls the page. How it works is static and always longer than the window, so
   // the check doesn't depend on live data having arrived.
-  await page.mouse.click(70, 455)
+  await page.mouse.click(70, 347)
   await page.waitForTimeout(1500)
   await page.mouse.move(600, 600)
   const before = await page.screenshot()
@@ -82,7 +83,7 @@ for (const [name, engine, args] of engines) {
   await page.waitForTimeout(4_000)
   const reloaded = await hash()
   if (reloaded !== '#/plan') routes.push(`a reload on #/plan ended on "${reloaded}"`)
-  await page.mouse.click(70, 455)
+  await page.mouse.click(70, 347)
   await page.waitForTimeout(2_500)
   const moved = await hash()
   if (moved !== '#/guide') routes.push(`the sidebar didn't move the address to #/guide ("${moved}")`)

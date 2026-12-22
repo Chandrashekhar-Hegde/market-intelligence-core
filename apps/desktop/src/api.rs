@@ -581,14 +581,6 @@ pub async fn desk() -> Result<Desk, String> {
     serde_json::from_value(get("/api/v1/desk").await?).map_err(|e| format!("desk: {e}"))
 }
 
-/// Annual covariance of the picked symbols' returns (Ledoit–Wolf shrunk, 5 years), in their order.
-pub async fn covariance(symbols: &[String]) -> Result<Vec<Vec<f64>>, String> {
-    let list = symbols.iter().map(|s| enc(s)).collect::<Vec<_>>().join(",");
-    let v = get(&format!("/api/v1/compare?symbols={list}&range=5y")).await?;
-    serde_json::from_value(v["comparison"]["covariance_annual"].clone())
-        .map_err(|e| format!("covariance: {e}"))
-}
-
 #[derive(Clone, Deserialize)]
 pub struct BriefSection {
     pub title: String,
@@ -1123,67 +1115,6 @@ pub async fn search(q: &str, exchange: Option<&str>) -> Result<Found, String> {
     let filter = exchange.map_or(String::new(), |e| format!("&exchange={}", enc(e)));
     serde_json::from_value(get(&format!("/api/v1/instruments/search?q={}{filter}", enc(q))).await?)
         .map_err(|e| format!("search: {e}"))
-}
-
-/// Two to ten instruments side by side on their common days.
-#[derive(Clone)]
-pub struct Compared {
-    pub comparison: gm_domain::analysis::multi::Comparison,
-    /// Display names by symbol.
-    pub names: Vec<(String, String)>,
-    pub notes: Vec<String>,
-}
-
-pub async fn compare(symbols: &[String], range: &str) -> Result<Compared, String> {
-    let list: Vec<String> = symbols.iter().map(|s| enc(s)).collect();
-    let v = get(&format!(
-        "/api/v1/compare?symbols={}&range={range}",
-        list.join(",")
-    ))
-    .await?;
-    let comparison =
-        serde_json::from_value(v["comparison"].clone()).map_err(|e| format!("compare: {e}"))?;
-    let names = v["instruments"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|i| {
-                    let s = i["symbol"].as_str()?;
-                    Some((s.to_string(), i["name"].as_str().unwrap_or(s).to_string()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let notes = serde_json::from_value(v["notes"].clone()).unwrap_or_default();
-    Ok(Compared {
-        comparison,
-        names,
-        notes,
-    })
-}
-
-/// One instrument's call for a comparison table: its plain headline action.
-/// What Compare shows for each instrument: its name, its lean (with today's news) and a month's
-/// sparkline, from the same answer as the Instrument screen.
-#[derive(Clone)]
-pub struct Summary {
-    pub name: String,
-    pub lean: Option<LeanAnswer>,
-    pub spark: Vec<f64>,
-    /// The last price and its currency (Your mix converts it to rupees).
-    pub price: Option<f64>,
-    pub currency: String,
-}
-
-pub async fn summary(symbol: &str) -> Result<Summary, String> {
-    let a = get(&format!("/api/v1/analyze?symbol={}&range=10y", enc(symbol))).await?;
-    Ok(Summary {
-        name: a["data"]["name"].as_str().unwrap_or(symbol).to_string(),
-        lean: serde_json::from_value(a["lean"].clone()).ok(),
-        spark: serde_json::from_value(a["spark"].clone()).unwrap_or_default(),
-        price: a["report"]["last_price"].as_f64(),
-        currency: a["data"]["currency"].as_str().unwrap_or("").to_string(),
-    })
 }
 
 pub async fn action(symbol: &str) -> Result<Action, String> {

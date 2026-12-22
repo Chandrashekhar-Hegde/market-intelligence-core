@@ -485,27 +485,6 @@ an identical request within 60 s is answered from memory, since the prices under
 
 Formulas, sources and verification: [METHODOLOGY.md](METHODOLOGY.md).
 
-## Compare Endpoint
-
-`GET /api/v1/compare?symbols=A,B,C&range=5y` compares 2–10 distinct symbols (any exchange) on
-their common trading days. A symbol that can't be loaded is left out and listed in `skipped`
-(and in `notes`), rather than failing the rest (0.22); fewer than two left is a 400 naming them.
-The response has three parts:
-- `comparison`:
-  - correlations: `correlation_daily`, `spearman_daily`, `correlation_weekly`;
-  - `covariance_shrinkage` and `covariance_annual` (Ledoit–Wolf);
-  - `pca`;
-  - `pairs`, each with correlation and Engle–Granger cointegration (hedge ratio, half-life, spread
-    z-score);
-  - `rolling_correlation`, `performance`, `rebased` (normalised to 100, sampled to at most about
-    400 points) and `findings`. Since 0.23 (#243) `findings` are plain sentences with no statistic
-    names; the statistics are in the other fields.
-- `instruments`: provenance and currency for each symbol.
-- `notes`: currency and time-zone caveats.
-
-Duplicates are dropped. Fewer than 2 or more than 10 symbols, invalid input, or fewer than 120
-common days returns `400`. An unknown symbol returns `404`, and the message names it.
-
 ## Access Gate
 
 When `GM_ACCESS_TOKEN` is set, every route except `GET /health` and `POST /access`
@@ -592,7 +571,7 @@ currency (not a currency pair):
 - `pair` (`USDINR=X`, etc.), `rate_from` and `rate_to` (`{date, rate}`), and a plain `note`;
 - `plain.ranges` (behind every ₹ figure) are then built from the price in rupees.
 
-`/api/v1/goal` and `/api/v1/portfolio/analyze` use the same rupee prices.
+`/api/v1/goal` uses the same rupee prices.
 
 `GET /api/v1/quote` returns `behind_secs` (0.18): seconds since the last trade while the market
 is open, `null` when it is closed. `delayed` is now true only when that is over 60 s (a delayed
@@ -608,19 +587,7 @@ feed such as BSE or CME, or no trades). Before, it meant "not from the stream".
 
 `GET /api/v1/plan` also returns `choices_why` (0.14, #175). Single stocks (the momentum lean) are offered only from 126 trading days. Their number is set by the amount, so selling charges stay within 0.5% of it (₹10k: 3 stocks, ₹1 lakh: 10).
 
-`POST /api/v1/portfolio/analyze` (0.14, #91), body `{"holdings": [{"symbol": "RELIANCE.NS", "quantity": 10}, …]}` (1–10):
-- **`portfolio`:** `value`, `n_common_days`, the dates, `vol_annual` (shrunk covariance),
-  `vol_annual_history`, `risk` (VaR/ES, worst fall, Sharpe as for one instrument),
-  `contributions[]` (`symbol`, `value`, `weight`, `risk_share`, `vol_annual`),
-  `first_factor_share` and `covariance_shrinkage`; since 0.23 also `correlation` (the holdings'
-  daily-return correlations, in holding order) and `index` (`[date, level]`, the holdings as one
-  line from 100).
-- **`hedge`** (0.23, #251; `null` without NIFTY history): `benchmark` (`^NSEI`), `beta`,
-  `r_squared`, `notional` (β × value: NIFTY futures to sell) and `own_vol_annual` (what is left).
-- **`holdings[]`:** each holding's price, currency and `value_inr`. (The app takes each one's
-  lean and when to sell from `/api/v1/summary`, as on every other screen.)
-- **`stored`:** always `false`. **`note`:** says so when currencies differ.
-- **Errors:** 400 with the reason.
+`GET /api/v1/compare` and `POST /api/v1/portfolio/analyze` were removed in 0.39 with the Compare, Your mix and Holdings screens (the app's new focus is intraday and swing, docs/plans/phase-0.37.md §6).
 
 `GET /api/v1/quote` (since 0.14): a symbol asked for is kept on Yahoo's live stream for 2
 minutes after its last request.

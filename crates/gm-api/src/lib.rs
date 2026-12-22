@@ -71,7 +71,6 @@ mod lean_record;
 mod news_move;
 pub mod penny;
 pub mod plan;
-mod portfolio;
 pub mod recorder;
 mod setup;
 mod structure;
@@ -451,8 +450,6 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/analyze", get(analyze_instrument))
         .route("/api/v1/projection", get(live_projection))
         .route("/api/v1/goal", get(goal_odds))
-        .route("/api/v1/compare", get(compare_instruments))
-        .route("/api/v1/portfolio/analyze", post(portfolio::analyze_route))
         .route("/access", post(grant_access))
         // The app lived at /app/ while React held /; old links land on the one app now.
         .route("/app", get(|| async { Redirect::permanent("/") }))
@@ -1057,112 +1054,6 @@ async fn home_calendar(
         benchmark.to_string(),
         reference.bars.iter().map(|b| b.date).collect(),
     ))
-}
-
-#[derive(Debug, Deserialize)]
-struct CompareQuery {
-    symbols: String,
-    range: Option<String>,
-}
-
-/// Compare 2–10 instruments on their common trading days: correlation (daily, rank, weekly),
-/// Ledoit–Wolf covariance, PCA, Engle–Granger cointegration per pair, relative performance.
-async fn compare_instruments(
-    State(state): State<AppState>,
-    Query(query): Query<CompareQuery>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    use gm_domain::analysis::multi::{MAX_SYMBOLS as MAX, MIN_SYMBOLS as MIN, compare};
-    let range = query.range.as_deref().unwrap_or("5y");
-    let mut symbols = Vec::new();
-    for raw in query.symbols.split(',').filter(|s| !s.trim().is_empty()) {
-        let symbol = validate_symbol(raw).map_err(ApiError::provider)?;
-        if !symbols.contains(&symbol) {
-            symbols.push(symbol);
-        }
-    }
-    if !(MIN..=MAX).contains(&symbols.len()) {
-        return Err(ApiError::bad_request(format!(
-            "compare {MIN}-{MAX} distinct symbols"
-        )));
-    }
-    let charts =
-        futures_util::future::join_all(symbols.iter().map(|s| state.yahoo.chart(s, range))).await;
-    // One that can't be loaded is left out and named, not allowed to sink the rest (0.22).
-    let mut loaded = Vec::new();
-    let mut kept = Vec::new();
-    let mut skipped = Vec::new();
-    for (symbol, chart) in symbols.iter().zip(charts) {
-        match chart {
-            Ok(c) if c.bars.len() > 1 => {
-                loaded.push(c);
-                kept.push(symbol.clone());
-            }
-            Ok(_) => skipped.push(format!("{symbol}: no prices")),
-            Err(e) => skipped.push(format!("{symbol}: {}", ApiError::provider(e).message)),
-        }
-    }
-    if kept.len() < MIN {
-        return Err(ApiError::bad_request(format!(
-            "Need at least {MIN} instruments with prices to compare. Left out: {}.",
-            skipped.join("; ")
-        )));
-    }
-    let symbols = kept;
-    // Name each series by the symbol requested (validated, distinct), not Yahoo's echo of it.
-    let series = symbols
-        .iter()
-        .zip(&loaded)
-        .map(|(symbol, c)| {
-            (
-                symbol.clone(),
-                c.bars
-                    .iter()
-                    .map(|b| (b.date, b.adjusted_close()))
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let comparison = tokio::task::spawn_blocking(move || compare(&series))
-        .await
-        .map_err(|e| ApiError::bad_request(format!("comparison task failed: {e}")))?
-        .map_err(|e| ApiError::bad_request(e.to_string()))?;
-
-    let currencies = loaded
-        .iter()
-        .filter_map(|c| c.meta.currency.clone())
-        .collect::<BTreeSet<_>>();
-    let zones = loaded
-        .iter()
-        .filter_map(|c| c.meta.timezone.clone())
-        .collect::<BTreeSet<_>>();
-    let mut notes = Vec::new();
-    if currencies.len() > 1 {
-        notes.push(format!(
-            "Prices are in different currencies ({}). Each return is in its own currency, so performance includes currency moves and isn't directly comparable.",
-            currencies.into_iter().collect::<Vec<_>>().join(", ")
-        ));
-    }
-    if !skipped.is_empty() {
-        notes.push(format!("Left out, no prices: {}.", skipped.join("; ")));
-    }
-    if zones.len() > 1 {
-        notes.push("These markets close at different times of day. Daily correlations are biased down; use the weekly figures.".to_string());
-    }
-    Ok(Json(serde_json::json!({
-        "comparison": comparison,
-        "instruments": loaded.iter().map(|c| serde_json::json!({
-            "symbol": c.meta.symbol,
-            "name": c.meta.name,
-            "currency": c.meta.currency,
-            "exchange": c.meta.exchange,
-            "timezone": c.meta.timezone,
-            "source": c.source,
-            "fetched_at": c.fetched_at,
-        })).collect::<Vec<_>>(),
-        "range": range,
-        "notes": notes,
-        "skipped": skipped,
-    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -3721,21 +3612,6 @@ async fn openapi() -> Json<serde_json::Value> {
                     }
                 }
             },
-            "/api/v1/compare": {
-                "get": {
-                    "summary": "Compare 2-10 instruments: correlation, shrinkage covariance, PCA, cointegration, relative performance",
-                    "parameters": [
-                        { "name": "symbols", "in": "query", "required": true, "description": "Comma-separated, 2-10 distinct symbols on any exchange", "schema": { "type": "string" } },
-                        { "name": "range", "in": "query", "required": false, "schema": { "type": "string", "default": "5y" } }
-                    ],
-                    "responses": {
-                        "200": { "description": "comparison, instruments (provenance), notes (currency / time-zone caveats)" },
-                        "400": { "description": "Wrong number of symbols, invalid input, or too few common trading days" },
-                        "404": { "description": "A symbol is unknown (the message names it)" },
-                        "503": { "description": "Upstream data provider unavailable" }
-                    }
-                }
-            }
         }
     }))
 }
@@ -6071,78 +5947,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pasted_holdings_get_portfolio_risk_and_nothing_is_stored() {
-        let app = market_app(false, None).await;
-        let (status, body) = json_request(
-            app.clone(),
-            "POST",
-            "/api/v1/portfolio/analyze",
-            serde_json::json!({ "holdings": [
-                { "symbol": "reliance.ns", "quantity": 10 },
-                { "symbol": "^NSEI", "quantity": 1 },
-            ]}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["stored"], false);
-        let holdings = body["holdings"].as_array().unwrap();
-        assert_eq!(holdings[0]["symbol"], "RELIANCE.NS");
-        let v0 = holdings[0]["price"].as_f64().unwrap() * 10.0;
-        assert!((holdings[0]["value_inr"].as_f64().unwrap() - v0).abs() < 1e-9);
-        let p = &body["portfolio"];
-        let shares: f64 = p["contributions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c["risk_share"].as_f64().unwrap())
-            .sum();
-        assert!((shares - 1.0).abs() < 1e-9, "{shares}");
-        assert!(p["vol_annual"].as_f64().unwrap() > 0.0);
-        // 0.23 (#251): the correlation grid and the hedge against NIFTY.
-        assert_eq!(p["correlation"].as_array().unwrap().len(), 2);
-        let h = &body["hedge"];
-        let beta = h["beta"].as_f64().unwrap();
-        let value = p["value"].as_f64().unwrap();
-        assert!(
-            (h["notional"].as_f64().unwrap() - beta * value).abs() < 1e-6 * value,
-            "{h}"
-        );
-        assert!(
-            (0.0..=1.0).contains(&h["r_squared"].as_f64().unwrap()),
-            "{h}"
-        );
-        assert!(
-            p["risk"]["var_es"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|v| v["method"] == "historical")
-        );
-        // Bad input says why.
-        for (holdings, says) in [
-            (serde_json::json!([]), "1 to 10 holdings"),
-            (
-                serde_json::json!([{ "symbol": "RELIANCE.NS", "quantity": 0 }]),
-                "above 0",
-            ),
-            (
-                serde_json::json!([{ "symbol": "NOPE", "quantity": 1 }]),
-                "NOPE: no price history",
-            ),
-        ] {
-            let (status, body) = json_request(
-                app.clone(),
-                "POST",
-                "/api/v1/portfolio/analyze",
-                serde_json::json!({ "holdings": holdings }),
-            )
-            .await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-            assert!(body.to_string().contains(says), "{body}");
-        }
-    }
-
-    #[tokio::test]
     async fn bars_return_adjusted_history_with_quality_report() {
         let (status, body) = get_json(
             market_app(false, None).await,
@@ -6889,65 +6693,4 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
-    // ---- /api/v1/compare --------------------------------------------------------------------
-
-    #[tokio::test]
-    async fn compare_returns_correlations_pairs_and_provenance() {
-        let (status, body) = get_json(
-            market_app(false, None).await,
-            "/api/v1/compare?symbols=RELIANCE.NS,%5ENSEI,RELIANCE.NS&range=1y",
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let c = &body["comparison"];
-        // Duplicates are dropped; the stub serves identical data for both, so correlation is 1.
-        assert_eq!(c["symbols"].as_array().unwrap().len(), 2);
-        assert!((c["correlation_daily"][0][1].as_f64().unwrap() - 1.0).abs() < 1e-9);
-        assert_eq!(c["n_common_days"], 248);
-        assert_eq!(c["pairs"].as_array().unwrap().len(), 1);
-        assert!(!c["findings"].as_array().unwrap().is_empty());
-        assert_eq!(body["instruments"][0]["source"], "yahoo-chart-v8");
-        assert_eq!(
-            body["notes"],
-            serde_json::json!([]),
-            "same currency and time zone"
-        );
-    }
-
-    #[tokio::test]
-    async fn compare_validates_symbol_count_and_names_unknown_symbols() {
-        let app = market_app(false, None).await;
-        let eleven = (0..11)
-            .map(|i| format!("S{i}.NS"))
-            .collect::<Vec<_>>()
-            .join(",");
-        for uri in [
-            "/api/v1/compare?symbols=RELIANCE.NS".to_string(),
-            "/api/v1/compare?symbols=RELIANCE.NS,RELIANCE.NS".to_string(),
-            format!("/api/v1/compare?symbols={eleven}"),
-            "/api/v1/compare?symbols=RELIANCE.NS,..%2Fetc".to_string(),
-        ] {
-            let (status, body) = get_json(app.clone(), &uri).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
-        }
-        // An unknown one is left out and named; with too few left, it says which (0.22).
-        let (status, body) =
-            get_json(app.clone(), "/api/v1/compare?symbols=RELIANCE.NS,NOPE.NS").await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert!(
-            body["error"].as_str().unwrap().contains("NOPE.NS"),
-            "{body}"
-        );
-        let (status, body) = get_json(
-            app,
-            "/api/v1/compare?symbols=RELIANCE.NS,%5ENSEI,NOPE.NS&range=1y",
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["comparison"]["symbols"].as_array().unwrap().len(), 2);
-        assert!(
-            body["skipped"][0].as_str().unwrap().starts_with("NOPE.NS"),
-            "{body}"
-        );
-    }
 }

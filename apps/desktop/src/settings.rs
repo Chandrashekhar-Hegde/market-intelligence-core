@@ -64,10 +64,6 @@ pub struct Prefs {
     pub chart_style: String,
     /// What the price chart draws over the prices: avg50, avg200, volume, log (0.23).
     pub chart_layers: Vec<String>,
-    /// What Compare had on screen last (empty: its starting three).
-    pub compare: Vec<String>,
-    /// Your mix's holdings last time (empty: its starting five).
-    pub mix: Vec<String>,
 }
 
 impl Default for Prefs {
@@ -87,8 +83,6 @@ impl Default for Prefs {
             layout: None,
             chart_style: "candles".into(),
             chart_layers: Vec::new(),
-            compare: Vec::new(),
-            mix: Vec::new(),
         }
     }
 }

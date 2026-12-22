@@ -26,7 +26,6 @@ pub mod news_reader;
 pub mod numeric;
 pub mod plain;
 pub mod planner;
-pub mod portfolio;
 pub mod potential;
 pub mod predictability;
 pub mod regime;

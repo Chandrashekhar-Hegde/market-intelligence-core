@@ -229,6 +229,8 @@ with 90% coverage within 2 points.
   that beta includes currency moves.
 
 ## Comparing instruments (`/api/v1/compare`)
+*The route and the Compare screen were removed in 0.39; the maths (`multi.rs`) stays for the physics study and random-matrix cleaning.*
+
 
 Compares 2–10 instruments on the trading days they all share (at least 120). Every value is
 checked against pandas, scikit-learn, numpy and statsmodels on the AAPL, S&P 500 and NIFTY
@@ -1909,6 +1911,8 @@ The planner's choices now depend on the period and the amount (`plan.rs`).
   can't be replayed until the NSE store has more than two years.
 
 ## Your own holdings: portfolio risk (0.14, #91)
+*Removed in 0.39 with the Holdings screen (docs/plans/phase-0.37.md §6); kept as the record of what it did.*
+
 
 `POST /api/v1/portfolio/analyze` with up to 10 `{symbol, quantity}` pairs (`portfolio::analyze`).
 Nothing is stored.

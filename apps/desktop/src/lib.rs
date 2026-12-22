@@ -3,7 +3,6 @@
 //! Every word on screen comes from `gm_domain` and the API.
 pub mod api;
 mod chart;
-mod compare;
 mod day_trade;
 pub mod daytrading;
 mod decision;
@@ -12,10 +11,8 @@ mod explore;
 mod fmt;
 mod futures;
 mod guide;
-mod holdings;
 mod home;
 mod instrument;
-mod mix;
 mod news;
 mod numbers;
 mod plan;

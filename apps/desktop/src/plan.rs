@@ -156,7 +156,7 @@ impl PlanView {
         let mut pools = self.pools.clone();
         // Adjusted weights come back as your picks at your weights.
         if !weights.is_empty() {
-            for (s, _) in crate::holdings::parse(&weights).unwrap_or_default() {
+            for (s, _) in parse(&weights).unwrap_or_default() {
                 let s = s.trim_end_matches(".NS").to_string();
                 if !picks.to_ascii_uppercase().split(',').any(|p| p.trim() == s) {
                     picks = if picks.trim().is_empty() {
@@ -1017,9 +1017,58 @@ fn chosen_view(
         )
 }
 
+/// Adjusted weights pasted as "RELIANCE.NS 10, TCS.NS 5" or one per line → [(symbol, quantity)].
+pub fn parse(text: &str) -> Result<Vec<(String, f64)>, String> {
+    let out: Vec<(String, f64)> = text
+        .split([',', ';', '\n'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let mut it = p.split_whitespace();
+            let (Some(s), Some(q), None) = (it.next(), it.next(), it.next()) else {
+                return Err(format!(
+                    "\"{p}\": write a symbol and a quantity, like RELIANCE.NS 10"
+                ));
+            };
+            let q: f64 = q
+                .replace(',', "")
+                .parse()
+                .map_err(|_| format!("\"{p}\": the quantity isn't a number"))?;
+            Ok((s.to_ascii_uppercase(), q))
+        })
+        .collect::<Result<_, _>>()?;
+    if out.is_empty() {
+        return Err("Paste at least one holding, like RELIANCE.NS 10".into());
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_holdings_are_read_or_refused_with_a_reason() {
+        assert_eq!(
+            parse("reliance.ns 10, TCS.NS 5\nAAPL 2.5").unwrap(),
+            vec![
+                ("RELIANCE.NS".into(), 10.0),
+                ("TCS.NS".into(), 5.0),
+                ("AAPL".into(), 2.5)
+            ]
+        );
+        assert!(
+            parse("RELIANCE.NS")
+                .unwrap_err()
+                .contains("a symbol and a quantity")
+        );
+        assert!(
+            parse("RELIANCE.NS ten")
+                .unwrap_err()
+                .contains("isn't a number")
+        );
+        assert!(parse("  ").unwrap_err().contains("at least one"));
+    }
     use gm_domain::analysis::planner::Bought;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};
