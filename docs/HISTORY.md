@@ -749,3 +749,35 @@ Plan: `docs/plans/phase-0.37.md`.
   - milestones cleaned;
   - issues #374–#385 opened.
 
+
+## 21–22 Dec 2026: refocused on intraday and swing (0.37–0.39, plan docs/plans/phase-0.37.md)
+
+- **The owner decided (21 Dec):**
+  - the focus moves from long-term holding to intraday (1 minute to 1 hour) and swing (days to a
+    month);
+  - the browser is the product;
+  - long-term content and clutter go;
+  - stops and risk come in numbers at Safe, Medium and Aggressive;
+  - anything self-learning is validated before it is built.
+- **0.37:**
+  - every past failure is written down with a guard a test checks;
+  - one implementation of each statistic, checked against independent libraries;
+  - a formula book from first principles;
+  - the Brief's lead keeps the markets it names.
+- **0.38:**
+  - one replay engine with leaks impossible by construction;
+  - an evaluation kit, and a tries ledger whose bar rises with every idea (698 tries through
+    §25, so |t| ≥ 3.98 now);
+  - CHART-TO-QUANT §26, written before it ran.
+- **What §26 found:**
+  - the textbook reflection formula over-states how often a stop is hit;
+  - a multiple calibrated on 2022–23 held in 2024, 2025 and 2026;
+  - none of momentum, time of day, reversal, an online learner or the noise-area breakout earns
+    its 0.126% cost on NSE's 100 most traded shares;
+  - no alternative beat today's swing stop.
+- **0.39:**
+  - Your mix, Compare, Holdings, Markets, the seven world boards, the fund lists and the 3-year
+    answers are deleted, not hidden;
+  - My trades tracks trades against the stop, the square-off and the level's day limit.
+- **Waiting on the owner:** the intraday planner (plan Phase F) comes back with §26's results
+  before it is built.
