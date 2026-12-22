@@ -22,7 +22,7 @@
 //! the level's leverage; after the day's loss reaches `day_loss`, no new entries that day.
 use serde::{Deserialize, Serialize};
 
-use super::structure::Candle;
+pub use super::structure::Candle;
 
 /// Long or short.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +63,12 @@ pub trait Strategy {
     /// `seen` holds every bar up to and including the current one, oldest first, and nothing
     /// after it. Return an order to enter at the next bar's open.
     fn decide(&mut self, seen: &[Candle]) -> Option<Order>;
+
+    /// While a position is open, after each bar: a new stop for the bars after it (a trail).
+    /// The engine only ever tightens it. The default keeps the stop where it is.
+    fn trail(&mut self, _seen: &[Candle], _side: Side, stop: f64) -> f64 {
+        stop
+    }
 }
 
 /// The Safe, Medium and Aggressive limits (owner, 21 Dec 2026; docs/plans/phase-0.37.md §7).
@@ -220,6 +226,15 @@ pub fn run(bars: &[Candle], strategy: &mut dyn Strategy, cost: f64, level: Level
                 });
                 open = None;
             }
+        }
+        // A trail, from the bars seen so far, for the next bar: tighten only.
+        if let Some((side, eb, entry, stop, exit_by, weight)) = open {
+            let asked = strategy.trail(&bars[..=i], side, stop);
+            let stop = match side {
+                Side::Long => stop.max(asked),
+                Side::Short => stop.min(asked),
+            };
+            open = Some((side, eb, entry, stop, exit_by, weight));
         }
         equity.push(account);
         // The strategy sees bars 0..=i and nothing later; it may place an order (a waiting stop
@@ -491,6 +506,37 @@ mod tests {
             }
         }
         assert!(compared > 2000, "too few trades to compare: {compared}");
+    }
+
+    /// A trail moves the stop up behind the price and never loosens it.
+    #[test]
+    fn a_trailing_stop_tightens_only() {
+        struct Trail;
+        impl Strategy for Trail {
+            fn decide(&mut self, seen: &[Candle]) -> Option<Order> {
+                (seen.len() == 1).then_some(Order {
+                    side: Side::Long,
+                    entry: Entry::NextOpen,
+                    stop: 90.0,
+                    exit_by: i64::MAX,
+                })
+            }
+            fn trail(&mut self, seen: &[Candle], _: Side, _: f64) -> f64 {
+                // 2 under the last close; it asks for a looser stop after a fall.
+                seen.last().unwrap().close - 2.0
+            }
+        }
+        let bars = [
+            bar(0, 100.0, 100.0, 100.0, 100.0),
+            bar(60, 100.0, 105.0, 99.5, 104.0),
+            bar(120, 104.0, 104.5, 102.5, 103.0),
+            bar(180, 103.0, 103.5, 101.5, 102.0),
+        ];
+        let r = run(&bars, &mut Trail, 0.0, MEDIUM);
+        // After bar 1 the stop is 102; bar 2 asks for 101 (kept at 102) and its low 102.5 holds;
+        // bar 3's low 101.5 reaches 102: sold at 102.
+        let t = &r.trades[0];
+        assert_eq!((t.exit_bar, t.exit, t.stopped), (3, 102.0, true));
     }
 
     /// After the day's loss limit, no new entries that day.

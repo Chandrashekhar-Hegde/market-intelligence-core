@@ -1169,6 +1169,58 @@ with numbers.
        too small.
      - **Where it holds:** NSE's 100 most traded shares, entering at 10:15 and out by 15:15.
        Another market or entry time needs its own check.
+   - **B, C, D, E and F (22 Dec 2026, `bin/s26 intraday`; 100 shares, 2022–26, through the
+     replay engine, 0.126% a round trip): every rule fails, in every year.** The bar was
+     |t| ≥ 3.98 upward.
+
+     | Rule | Trades | Average trade after costs | t (days) | Years up | Placebo p |
+     |---|---|---|---|---|---|
+     | B. Intraday momentum, both sides | 117,547 | −0.121% | −31.0 | 0/5 | 0.005 |
+     | B. Long only | 63,765 | −0.113% | −16.3 | 0/5 | 0.005 |
+     | C. Same slot yesterday | 1,260,331 | −0.123% | −122.9 | 0/5 | 0.005 |
+     | C. Same slot, last 5 days | 1,302,019 | −0.122% | −122.9 | 0/5 | 0.005 |
+     | D. Losers bought | 121,930 | −0.128% | −43.3 | 0/5 | 0.84 |
+     | D. Winners shorted | 121,930 | −0.132% | −44.6 | 0/5 | 1.00 |
+     | F. Noise-area breakout | 166,137 | −0.094% | −24.5 | 0/5 | 0.005 |
+     | E. Learner, λ 0.99 / 0.995 / 0.999 | 85,318 / 47,376 / 18,677 | −0.125% / −0.120% / −0.119% | −35.7 / −20.9 / −10.9 | 0/5 | 0.48 / 0.11 / 0.21 |
+
+     - **What it means:**
+       - **Before costs these rules make almost nothing:** 0.003% to 0.03% a trade. A round
+         trip costs 0.126%, so each one loses about its cost.
+       - **Direction:** B, C and F pick it a little better than random entries on the same
+         trades (placebo p 0.005); D and the learner don't.
+       - The best gross edge, F's +0.03%, is a quarter of the cost.
+     - **E as registered:** λ 0.995 was chosen on 2022. On 2023–26 it made 33,650 trades,
+       averaging −0.119% (t −17.5), 0 of 4 years up.
+     - **F on the US indices: not run.** The US index minutes were not fetched in this run (they
+       need Upstox's global instrument list, not yet checked). That is the paper's own market,
+       with costs near 0.02%, so the NSE failure does not settle it. It is the follow-up.
+   - **G (22 Dec 2026, `bin/s26 swing`; 34,953 Buy now trades from month starts, 2016–26, 0.25%
+     a round trip): today's stop stays.** No alternative beat it at the bar.
+
+     | Stop | Average trade | Worst 5% of trades | Against today's, a month (t) |
+     |---|---|---|---|
+     | Today's: the 200-day average or 4%, whichever is closer | +1.02% | −4.3% | — |
+     | No stop | +1.82% | −15.3% | +0.50% (1.4) |
+     | Fixed 8% | +1.08% | −8.3% | +0.08% (0.5) |
+     | 2× ATR(14) | +1.02% | −10.4% | +0.02% (0.1) |
+     | 3× ATR(14) | +1.17% | −14.2% | +0.16% (0.6) |
+     | Trailing 10% | +0.66% | −9.9% | −0.22% (−1.5) |
+     | Trailing 15% | +1.00% | −14.2% | −0.02% (−0.1) |
+     | Trailing 20% | +1.37% | −17.6% | +0.20% (0.7) |
+     | Chandelier, 3× ATR | +0.56% | −12.1% | −0.29% (−1.6) |
+
+     - **What the stop costs:** without a stop, a Buy now earned about 0.5% a month more. That
+       gap isn't significant (t 1.4, and behind in 2018–19), and the worst 5% of trades lost
+       15.3% instead of 4.3%.
+     - **So the stop is kept,** and the app says what it costs.
+   - **What §26 settles:**
+     - **Calibration passes (A3).** The intraday planner can quote a stop and its chance of being
+       hit honestly, on these shares at these times.
+     - **No intraday trading rule earns its costs on NSE shares.** None will be shown as a
+       signal.
+     - **The swing stop stays as it is.**
+     - **Phase F goes back to the owner** with these results (docs/plans/phase-0.37.md).
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
