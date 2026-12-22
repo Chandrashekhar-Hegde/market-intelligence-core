@@ -156,10 +156,7 @@ max_loss, model, rows}`, one row per period (1, 3, 5, 21, 63 sessions) with `n_s
 the realistic goals; `max_loss` defaults to 5% of the amount. `/api/v1/plan` takes `goal=` too:
 each option then carries `goal_chance` and the pick is the likeliest to reach it within the limit.
 
-`GET /api/v1/market` (the Instrument home): `{as_of, source, gainers, losers, most_traded}`, each
-up to 10 `{symbol, name, close, change, traded}` from NSE's latest daily file, among listings the
-screen marks fit to consider (liquid, two years of history, not too jumpy), so thinly traded shares
-at their circuit limits don't fill the lists. Empty lists until the daily files are loaded.
+`GET /api/v1/market` was removed in 0.39 with the Markets screen (docs/plans/phase-0.37.md §6).
 
 `GET /api/v1/universe?view=consider|avoid|all&kind=stock|etf|all&q=&limit=` (Phase 0.12): every NSE
 EQ-series listing screened from NSE's daily files: `items[]` with `symbol`, `etf`, `n_days`,

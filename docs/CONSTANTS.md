@@ -465,7 +465,6 @@ study reports how much each choice matters.
 | Planner seed (`plan.rs`) | from the data | Convention | Period, picks, last shared trading day and amount (`data_seed`): a fresh draw each day, the same answer within one |
 | `NSE_MATCHES` (`lib.rs`), `MAX_HITS` (`openfigi.rs`) | 15, 25 | Product | How many listings a backup search returns |
 | OpenFIGI exchange codes (`openfigi.rs`) | IS→.NS, IB→.BO, US, LN→.L, JT→.T, HK→.HK, … | Market fact | Bloomberg's exchange codes for the exchanges the app charts, mapped to Yahoo suffixes |
-| `MOVERS` (`exchange.rs`) | 10 | Product | Listings in each home-page list (rose most, fell most, most traded) |
 | Home cards (`home.rs` `CARDS`), `RECENT` (`settings.rs`), `HEADLINES` | NIFTY 50, Sensex, Bank Nifty, USD/INR, Gold BeES, Bitcoin, S&P 500; 8; 5 | Product | What an Indian investor checks first; instruments and headlines kept on the home |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |
 | `PACE`, `BATCHES_PER_KEY` (`llm.rs`) | 240 background batches a day per key: 6 min with one key, 3 min with two, 2 min with three | Fitted (quota) | About half of a free Gemini key's ~500 requests a day, leaving room for the brief and retries. A 5 s pace spent two keys by 12:09 IST on 30 Nov 2026 |

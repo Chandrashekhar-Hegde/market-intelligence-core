@@ -30,7 +30,6 @@ use crate::{api, explore, instrument, news, plan, today};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     Today,
-    Markets,
     Instrument,
     Explore,
     Plan,
@@ -46,9 +45,8 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 12] = [
+    pub const ALL: [Screen; 11] = [
         Screen::Today,
-        Screen::Markets,
         Screen::Instrument,
         Screen::Explore,
         Screen::Plan,
@@ -65,7 +63,6 @@ impl Screen {
     pub fn name(self) -> &'static str {
         match self {
             Screen::Today => "today",
-            Screen::Markets => "markets",
             Screen::Instrument => "instrument",
             Screen::Explore => "explore",
             Screen::Plan => "plan",
@@ -82,7 +79,6 @@ impl Screen {
     pub fn title(self) -> &'static str {
         match self {
             Screen::Today => "Today",
-            Screen::Markets => "Markets",
             Screen::Instrument => "Instrument",
             Screen::Explore => "Explore",
             Screen::Plan => "Plan",
@@ -100,7 +96,6 @@ impl Screen {
         match self {
             // From the bundled set: the full set's icons load over HTTP and stay blank on the
             // desktop.
-            Screen::Markets => IconName::Map.into(),
             Screen::Today => IconName::LayoutDashboard.into(),
             Screen::Instrument => IconName::Search.into(),
             Screen::Explore => IconName::Globe.into(),
@@ -240,7 +235,6 @@ pub const MAX_TABS: usize = 4;
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let today = cx.new(today::TodayView::new);
-        let markets = cx.new(crate::home::HomeView::new);
         let instrument = cx.new(|cx| instrument::InstrumentView::new(window, cx));
         let explore = cx.new(|cx| explore::ExploreView::new(window, cx));
         let plan = cx.new(|cx| plan::PlanView::new(window, cx));
@@ -264,14 +258,6 @@ impl Shell {
         })
         .detach();
         cx.subscribe_in(
-            &markets,
-            window,
-            |this, _, open: &today::Open, window, cx| {
-                this.show_instrument(open.0.clone(), window, cx)
-            },
-        )
-        .detach();
-        cx.subscribe_in(
             &instrument,
             window,
             |this, _, _: &instrument::Back, window, cx| {
@@ -291,9 +277,8 @@ impl Shell {
 
         let daytrading = cx.new(crate::daytrading::DayTradingView::new);
         let my_trades = cx.new(|cx| crate::trades::MyTradesView::new(window, cx));
-        let views: [AnyView; 12] = [
+        let views: [AnyView; 11] = [
             today.into(),
-            markets.into(),
             instrument.clone().into(),
             explore.into(),
             plan.into(),
@@ -346,7 +331,7 @@ impl Shell {
             panels,
             instrument,
             current: Screen::Today,
-            previous: Screen::Markets,
+            previous: Screen::Today,
             recent: vec![Screen::Today],
             route: String::new(),
             status: api::Status::default(),
@@ -1136,7 +1121,7 @@ mod tests {
         cx.update_window(window, |_, window, cx| {
             shell.update(cx, |s, cx| {
                 for screen in [
-                    Screen::Markets,
+                    Screen::News,
                     Screen::Explore,
                     Screen::Plan,
                     Screen::DayTrading,
