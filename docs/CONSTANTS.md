@@ -438,6 +438,18 @@ study reports how much each choice matters.
 |---|---|---|---|
 | `A`, `B`, `C`, `D` (`stochastic.rs`) | coefficients | Literature | Acklam's rational approximation to the normal quantile |
 
+## The evaluation kit (`evaluate.rs`, 0.38, #380)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `FAMILY_ALPHA` | 0.05 | Convention | The false-finding rate allowed across every try in the ledger; Bonferroni and Holm divide it among them (Holm 1979; Harvey, Liu & Zhu 2016) |
+
+## The replay engine and the risk levels (`replay.rs`, 0.38, #379)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `SAFE` | risk 0.25% a trade; stop for the day at −0.75%; at most 1× | Judgement | The owner's numbers (21 Dec 2026, docs/plans/phase-0.37.md §7). Each level's tested chance of a 10% account fall is shown beside it, so the numbers are judged by their result |
+| `MEDIUM` | 0.5%; −1.5%; at most 2× | Judgement | As above |
+| `AGGRESSIVE` | 1%; −3%; at most 5× | Judgement; market fact | As above; 5× is SEBI's intraday ceiling (margin at least 20% of the position) |
+
 ## Outside the domain crate
 | Number | Value | Kind | Where and basis |
 |---|---|---|---|
@@ -509,6 +521,14 @@ another value. Rows elsewhere in this register that name the file count too.
 | `MIN_DAYS` (gm-api `bin/holder_band`) | 500 | Convention | About two years before a share is replayed |
 | `T_PASS` (gm-api `bin/indicators`) | 3.0 | Convention | t ≥ 3 for a rule chosen among many (Harvey, Liu & Zhu 2016) |
 | `YAHOO_VARIANTS` (gm-api `bin/indicators`) | 270 | Judgement | Variants the Yahoo run tried (13 Dec 2026), counted again when the Upstox run is deflated |
+| `IST` (gm-api `bin/s26`) | 19,800 s | Market fact | India Standard Time is UTC+5:30, for minutes of the NSE day |
+| `FROM` (gm-api `bin/s26`) | 615 (10:15) | Judgement | §26-A's entry time, fixed before the run: an hour in, past the opening's widest swings |
+| `TO` (gm-api `bin/s26`) | 915 (15:15) | Market fact | Brokers' intraday square-off on NSE |
+| `MIN_FIT` (gm-api `bin/s26`) | 60 days | Judgement | HAR is fitted on at least this many days before it forecasts (§26-A, fixed before the run) |
+| `PROFILE_DAYS` (gm-api `bin/s26`) | 60 days | Judgement | The time-of-day profile's look-back (§26-A, fixed before the run) |
+| `BGK` (gm-api `bin/s26`) | 0.5826 | Typed statistic | −ζ(½)/√(2π), Broadie, Glasserman & Kou (1997): the barrier shift for closes-only monitoring |
+| `MARKS` (gm-api `bin/s26`) | 09:45 to 14:45, every 30 min | Judgement | §26's half-hour decision points, fixed before the run |
+| `SQUARE_OFF_BAR` (gm-api `bin/s26`) | 914 (the 15:14 bar) | Market fact | The last minute bar before the 15:15 square-off |
 | `TOP` (gm-api `bin/indicators`) | 100 | Convention | NSE's 100 most traded shares, as the Upstox minute history covers |
 | `FIRST` (gm-api `bin/indicators`) | (2022, 1) | Data | The Upstox minute history starts in January 2022 |
 | `MIN_VALUE` (gm-api `bin/lean_study`) | 1e7 | Judgement | The screen's liquidity bar: ₹1 crore traded on a typical day |

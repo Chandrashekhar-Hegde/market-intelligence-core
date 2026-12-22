@@ -626,6 +626,54 @@ mod independent_checks {
     use super::reference;
     use crate::analysis::{setup, sizing, structure::Candle, timeframe};
 
+    /// The evaluation kit (#380) against scipy, statsmodels and a numpy CSCV.
+    #[test]
+    fn the_evaluation_kit_matches_independent_implementations() {
+        use crate::analysis::evaluate;
+        let r = reference();
+        let e = &r["checks"]["evaluate"];
+        let floats = |k: &str| -> Vec<f64> {
+            e[k].as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_f64().unwrap())
+                .collect()
+        };
+        for b in e["bonferroni"].as_array().unwrap() {
+            let got = evaluate::bonferroni_t(b["tries"].as_u64().unwrap() as usize);
+            assert!((got - b["t"].as_f64().unwrap()).abs() < 1e-9, "{b}: {got}");
+        }
+        let holm: Vec<bool> = e["holm"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_bool().unwrap())
+            .collect();
+        assert_eq!(evaluate::holm(&floats("holm_p"), 0.05), holm);
+        let day: Vec<i64> = e["cluster_day"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        let t = evaluate::clustered_t(&floats("cluster_x"), &day).unwrap();
+        assert!((t - e["cluster_t"].as_f64().unwrap()).abs() < 1e-9, "{t}");
+        let perf: Vec<Vec<f64>> = e["pbo_perf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                row.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap())
+                    .collect()
+            })
+            .collect();
+        let pbo = evaluate::pbo(&perf, e["pbo_groups"].as_u64().unwrap() as usize).unwrap();
+        assert!((pbo - e["pbo"].as_f64().unwrap()).abs() < 1e-12, "{pbo}");
+    }
+
     #[test]
     fn the_deflated_sharpe_matches_an_independent_implementation() {
         let r = reference();
