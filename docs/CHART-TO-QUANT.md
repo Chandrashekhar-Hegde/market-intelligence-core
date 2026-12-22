@@ -998,6 +998,230 @@ with numbers.
      The owner decides whether to apply a US-only version, which would be a new rule with its own
      test.
 
+## 26. "Day trading and swing trading that is validated: where the stop goes, how much to risk, and what actually works"
+1. **Original idea.** The owner's, 21 Dec 2026: intraday trading on 1 minute to 1 hour, and swing
+   trading over days to about a month. The questions:
+   - where the stop goes and why;
+   - how much to risk at Safe, Medium and Aggressive;
+   - which rules actually work, checked in segments on minute data and validated before anything
+     is built (docs/plans/phase-0.37.md, Phase D).
+2. **What we did.** Fixed here on 22 Dec 2026, **before any of it ran.** Every rule, parameter and
+   bar below is set now. Anything chosen later is reported as chosen later.
+   - **Data:**
+     - **NSE:** Upstox 1-minute bars for the 100 shares cached in `target/upstox/1m`, 3 Jan 2022
+       to 11 Dec 2026 (with volume).
+     - **Swing:** NSE's daily files, 2015 on.
+     - **US:** the S&P 500 and Nasdaq 100 index minutes from Upstox (from about March 2026).
+       These run only if at least three 3-month blocks can be fetched; otherwise the result says
+       so.
+   - **Segments:** each NSE calendar year, 2022 to 2026 (five). A US result needs 2 of 3 blocks.
+   - **Costs:** `EQUITY_INTRADAY` (0.126% a round trip) and `EQUITY_DELIVERY` for swing, from
+     `asset.rs`. One position per share at a time, through the replay engine (`analysis::replay`):
+     - next-bar fills;
+     - a stop sells at the stop on a touch, or at the open on a gap;
+     - out by 15:15 IST, the brokers' square-off.
+   - **The bar for a trading rule (B to G), all of these:**
+     - |t| over days of at least the tries ledger's Bonferroni bar *after* this section's tries
+       are added (`tries::bar()`, 3.98 with 719 tries), and never under 3;
+     - Holm across this section's rules;
+     - positive in at least 4 of the 5 NSE years;
+     - a deflated Sharpe of 0.95 or more across this section's variants;
+     - PBO under 0.2 where variants are compared;
+     - beats placebo random entries on the same days (p < 0.01).
+   - **A. Can we say where noise reaches?** This is the planner's core, so it is a calibration
+     test, not a trading rule.
+     - **When:** at 10:15 each day, for every share.
+     - **The stop distance:** d = σ_T·Φ⁻¹(1 − q/2). q is 10%, 20% or 30% (the three levels'
+       noise limits); T is the minutes left to 15:15.
+     - **Watched two ways:**
+       - by each minute's low or high, which sees a touch inside the minute, so the plain
+         formula applies;
+       - by closes only, with the stop moved out by the Broadie–Glasserman–Kou shift
+         0.5826·σ_1m.
+       - *Corrected on 22 Dec 2026, before anything ran:* the first version put the shift on
+         the lows too, which would widen a stop that is already watched continuously.
+     - **σ_T from two forecasters,** fitted only on days before:
+       - HAR (Corsi 2009): OLS of the next day's realised variance on the last day's, the last
+         week's and the last month's; RV is the sum of squared 1-minute log returns over 09:15
+         to 15:30; fitted by expanding window per share from day 60;
+       - a constant σ: the share's average over all earlier days.
+       - Both are scaled to the window 10:15–15:15 by the share's time-of-day profile: the
+         window's share of a day's variance over the past 60 days.
+     - **Scored:** whether the stop was reached before 15:15, for a long (below) and a short
+       (above).
+       - **Pass:** the share touched lies within ±5 points of q for every q, both sides, both
+         ways of watching, in every year;
+       - HAR's Brier score beats the constant σ's. The Brier score is the forecast chance of
+         touching fixed stops (0.5%, 1% and 2% from the price, both sides) against what
+         happened, so neither forecaster sets its own target.
+     - **Also:** the 15:15 close against a 90% range from σ_T; pass if coverage is 85% to 95%
+       in every year.
+     - Gradient boosting is not tried: it needs a new dependency, and HAR is the Fed's 2025
+       benchmark. It comes only if HAR fails.
+   - **B. Intraday momentum** (Gao, Han, Li & Zhou 2018).
+     - **Signal:** the first half hour's return, the previous close to 09:45.
+     - **Trade:** buy at 14:45 (sell short if the signal is negative), out at 15:15.
+     - 2 variants: both sides, and long only.
+   - **C. Time-of-day patterns** (Heston, Korajczyk & Sadka 2010).
+     - **Slots:** the session's half-hour slots from 09:45 to 15:15 (11 slots); trade each slot in
+       the direction of that slot's return on earlier days.
+       - *Corrected before C ran:* the 09:15 slot has no bar in its own session to decide on.
+         Entering it would mean the pre-open auction price, the trap in FAILURES (the gap fade).
+     - 2 variants: yesterday's same slot; the mean of the last 5 days' same slot.
+   - **D. Extreme-30-minute reversal** (Nagel 2012).
+     - **Every half hour from 09:45:** rank the 100 shares by their last 30 minutes' return.
+     - **Trade:** buy the bottom 10, sell short the top 10, out 30 minutes later.
+     - 2 variants: losers bought; winners shorted.
+   - **E. An online learner, replayed as if live.**
+     - **The model:** recursive least squares with forgetting factor λ, predicting the next 30
+       minutes' return.
+     - **Inputs:** the last 30 minutes' return, the day's return so far, and the distance from
+       VWAP in σ_1m.
+     - **Trade:** when the prediction's size exceeds the round-trip cost.
+     - **Tuning on 2022 only:** λ is chosen from 0.99, 0.995 and 0.999 on 2022, then frozen.
+     - **Judged on 2023–26:** 4 years, needing 3 of 4 positive.
+     - 3 variants.
+   - **F. The noise-area breakout with a VWAP trail** (Zarattini, Aziz & Barbon 2024). An exact
+     replication, nothing tuned.
+     - **The noise area:**
+       - at each minute m, the average over the past 14 days of |close at m ÷ that day's
+         open − 1|;
+       - upper bound max(open, previous close) × (1 + it); lower bound min(open, previous
+         close) × (1 − it).
+     - **Trade:** checked at each half hour from 09:45. Buy above the upper bound, sell short
+       below the lower.
+     - **The stop:** the bound or VWAP, whichever is nearer the price, trailed each half hour.
+       Out at 15:15.
+       - *Noted before F ran:* the engine watches the stop on every minute's low or high, where
+         the paper checks it only on the half hours. Ours is the stricter, and the result says
+         so.
+     - **Where:** each of the 100 shares, and the US indices if fetched.
+     - 2 variants: NSE and US.
+   - **G. The swing stop,** on the lean's Buy now days (NSE daily files, 2016 on, hold 21
+     sessions).
+     - **Today's rule:** sell at the 200-day average or 4% under the buy.
+     - **Against:**
+       - no stop;
+       - a fixed 8%;
+       - 2× and 3× ATR(14);
+       - trailing 10%, 15% and 20%;
+       - a chandelier, 3× ATR under the highest high.
+     - **Judged:** the mean return a trade after costs, and the worst 5% of trades.
+     - **Bar:** a stop replaces today's only if its mean beats it at the bar above in 4 of 5
+       periods (2016–17, 2018–19, 2020–21, 2022–23, 2024–26) **and** its worst 5% is no worse.
+     - 8 variants.
+   - **The tries:** A 2 (forecasters), B 2, C 2, D 2, E 3, F 2, G 8. That makes **21**, added to
+     `docs/tries.json` before the run; the ledger becomes 719.
+   - **All under the levels:** every passing rule is replayed at Safe, Medium and Aggressive. Each
+     reports its chance of a 10% account fall in a month and its worst 5% of days.
+3. **The maths.** docs/FORMULAS.md:
+   - the reflection principle and the BGK shift for A (chapter 1);
+   - HAR (chapter 3);
+   - clustered t, PBO, the deflated Sharpe, Bonferroni and Holm (chapter 6);
+   - the scale function and sizing from the stop (chapters 2 and 7).
+4. **Who it comes from.**
+   - The owner's question.
+   - Gao et al. 2018 (B); Heston et al. 2010 (C); Nagel 2012 (D);
+   - Zarattini, Aziz & Barbon 2024 (F), whose replications disagree: Delgado 2026 supports it,
+     Paz finds out-of-sample decay, Dead Signals Lab 2026 finds it negative on US index ETFs.
+   - Corsi 2009 (A); Kaminski & Lo 2014, Lo & Remorov 2017 and Dai et al. 2021 (G).
+5. **References.** docs/REFERENCES.md R100–R124 (#377), and the papers named above.
+6. **Result.** Added test by test as each runs, with every number, including the ones that fail.
+   - **A (22 Dec 2026, `bin/s26 a`; 100 shares, about 110,600 share-days): fails the touch test.**
+     - **Stops are touched less often than the formula says.** With HAR's σ from 1-minute
+       returns, watched by lows and highs:
+       - q 10%: 6.3–8.1% of days;
+       - q 20%: 12.3–15.5%;
+       - q 30%: 18.6–23.8%.
+       - Only 10% lies within ±5 points every year. The same shortfall shows on both sides and in
+         every year; closes-only watching with the BGK shift is about 2 points lower again.
+     - **HAR beats a constant σ** on Brier in every year (0.181–0.199 against 0.198–0.208). Its
+       90% range for the 15:15 close held 92.1–93.4% of days, inside 85–95% every year. The
+       constant σ's reached 95.3% in 2023.
+     - **Why, probably:** 1-minute returns carry bid-ask bounce, which inflates realised variance
+       (microstructure noise), so σ and the stops come out too wide. Stops are safer than stated,
+       but sized too small.
+   - **A2, added after A's result (22 Dec 2026), as a new try (the ledger counts it):** the same
+     test and bar, with realised variance from 5-minute returns. That is the standard remedy for
+     microstructure noise (Liu, Patton & Sheppard 2015, "Does anything beat 5-minute RV?"),
+     tuned on nothing.
+   - **A2 (22 Dec 2026, `bin/s26 a2`): closer, still fails.**
+     - HAR, watched by lows and highs: q 10% 7.0–9.5%; q 20% 14.0–16.8%; q 30% 21.2–25.2%.
+     - HAR still beats a constant σ on Brier in every year, and its 90% close range held
+       90.9–92.3%.
+     - So noise explains only part of the gap. The rest fits fat tails: for the same variance, a
+       jumpy price crosses a moderate stop less often than a Brownian one does.
+   - **A3, added after A2's result (22 Dec 2026), as a new try:** the stop as a multiple of HAR's
+     5-minute σ_T, d = σ_T·k(q). k(q) is the multiple that 2022–23's share-days (both sides,
+     lows and highs) reached with frequency q, fitted on 2022–23 only. It is judged on 2024–26
+     with the same ±5-point bar, and reported beside Φ⁻¹(1 − q/2).
+   - **A3 (22 Dec 2026, `bin/s26 a3`): passes.** Fitted on 2022–23 and touched in 2024, 2025
+     and 2026:
+
+     | q | k(q) | Brownian | 2024 | 2025 | 2026 |
+     |---|---|---|---|---|---|
+     | 10% | 1.525 | 1.645 | 11.1% | 9.6% | 10.9% |
+     | 20% | 1.103 | 1.282 | 21.4% | 20.0% | 21.9% |
+     | 30% | 0.857 | 1.036 | 31.2% | 30.1% | 32.3% |
+
+     - **So the planner's stop is** HAR's 5-minute σ to the square-off times k(q). The Brownian
+       multiple would put it 7–17% too far: fewer stop-outs than stated, and positions sized
+       too small.
+     - **Where it holds:** NSE's 100 most traded shares, entering at 10:15 and out by 15:15.
+       Another market or entry time needs its own check.
+   - **B, C, D, E and F (22 Dec 2026, `bin/s26 intraday`; 100 shares, 2022–26, through the
+     replay engine, 0.126% a round trip): every rule fails, in every year.** The bar was
+     |t| ≥ 3.98 upward.
+
+     | Rule | Trades | Average trade after costs | t (days) | Years up | Placebo p |
+     |---|---|---|---|---|---|
+     | B. Intraday momentum, both sides | 117,547 | −0.121% | −31.0 | 0/5 | 0.005 |
+     | B. Long only | 63,765 | −0.113% | −16.3 | 0/5 | 0.005 |
+     | C. Same slot yesterday | 1,260,331 | −0.123% | −122.9 | 0/5 | 0.005 |
+     | C. Same slot, last 5 days | 1,302,019 | −0.122% | −122.9 | 0/5 | 0.005 |
+     | D. Losers bought | 121,930 | −0.128% | −43.3 | 0/5 | 0.84 |
+     | D. Winners shorted | 121,930 | −0.132% | −44.6 | 0/5 | 1.00 |
+     | F. Noise-area breakout | 166,137 | −0.094% | −24.5 | 0/5 | 0.005 |
+     | E. Learner, λ 0.99 / 0.995 / 0.999 | 85,318 / 47,376 / 18,677 | −0.125% / −0.120% / −0.119% | −35.7 / −20.9 / −10.9 | 0/5 | 0.48 / 0.11 / 0.21 |
+
+     - **What it means:**
+       - **Before costs these rules make almost nothing:** 0.003% to 0.03% a trade. A round
+         trip costs 0.126%, so each one loses about its cost.
+       - **Direction:** B, C and F pick it a little better than random entries on the same
+         trades (placebo p 0.005); D and the learner don't.
+       - The best gross edge, F's +0.03%, is a quarter of the cost.
+     - **E as registered:** λ 0.995 was chosen on 2022. On 2023–26 it made 33,650 trades,
+       averaging −0.119% (t −17.5), 0 of 4 years up.
+     - **F on the US indices: not run.** The US index minutes were not fetched in this run (they
+       need Upstox's global instrument list, not yet checked). That is the paper's own market,
+       with costs near 0.02%, so the NSE failure does not settle it. It is the follow-up.
+   - **G (22 Dec 2026, `bin/s26 swing`; 34,953 Buy now trades from month starts, 2016–26, 0.25%
+     a round trip): today's stop stays.** No alternative beat it at the bar.
+
+     | Stop | Average trade | Worst 5% of trades | Against today's, a month (t) |
+     |---|---|---|---|
+     | Today's: the 200-day average or 4%, whichever is closer | +1.02% | −4.3% | — |
+     | No stop | +1.82% | −15.3% | +0.50% (1.4) |
+     | Fixed 8% | +1.08% | −8.3% | +0.08% (0.5) |
+     | 2× ATR(14) | +1.02% | −10.4% | +0.02% (0.1) |
+     | 3× ATR(14) | +1.17% | −14.2% | +0.16% (0.6) |
+     | Trailing 10% | +0.66% | −9.9% | −0.22% (−1.5) |
+     | Trailing 15% | +1.00% | −14.2% | −0.02% (−0.1) |
+     | Trailing 20% | +1.37% | −17.6% | +0.20% (0.7) |
+     | Chandelier, 3× ATR | +0.56% | −12.1% | −0.29% (−1.6) |
+
+     - **What the stop costs:** without a stop, a Buy now earned about 0.5% a month more. That
+       gap isn't significant (t 1.4, and behind in 2018–19), and the worst 5% of trades lost
+       15.3% instead of 4.3%.
+     - **So the stop is kept,** and the app says what it costs.
+   - **What §26 settles:**
+     - **Calibration passes (A3).** The intraday planner can quote a stop and its chance of being
+       hit honestly, on these shares at these times.
+     - **No intraday trading rule earns its costs on NSE shares.** None will be shown as a
+       signal.
+     - **The swing stop stays as it is.**
+     - **Phase F goes back to the owner** with these results (docs/plans/phase-0.37.md).
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.

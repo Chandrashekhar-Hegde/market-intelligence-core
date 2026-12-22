@@ -77,6 +77,7 @@ mod setup;
 mod structure;
 mod suggest;
 mod today;
+pub mod tries;
 mod why;
 
 #[derive(Clone)]

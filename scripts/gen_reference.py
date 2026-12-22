@@ -369,6 +369,40 @@ def main():
     print(json.dumps(ref["aapl"]["garch"]), json.dumps(ref["ols_small"]))
 
 
+def evaluate_reference():
+    """The evaluation kit (0.38, #380), from other implementations: scipy's normal quantile for the
+    Bonferroni bar, statsmodels' Holm and its cluster-robust OLS on a constant, and a numpy CSCV
+    written here from Bailey, Borwein, Lopez de Prado & Zhu (2017), not from the Rust code."""
+    import itertools
+    import statsmodels.api as sm
+    from statsmodels.stats.multitest import multipletests
+    from numpy.random import default_rng
+    rng = default_rng(20261223)
+    bonf = [{"tries": m, "t": float(stats.norm.ppf(1 - 0.05 / (2 * m)))} for m in (1, 18, 698)]
+    p = [0.001, 0.2, 0.012, 0.03, 0.0004, 0.049, 0.6, 0.011]
+    holm = multipletests(p, alpha=0.05, method="holm")[0].tolist()
+    # 15 days of 4 trades, a shared shock per day.
+    day = np.repeat(np.arange(15), 4)
+    x = 0.1 + rng.standard_normal(15)[day] + 0.5 * rng.standard_normal(60)
+    fit = sm.OLS(x, np.ones(60)).fit(cov_type="cluster", cov_kwds={"groups": day})
+    # CSCV on 48 periods of 6 variants (one with a small edge), 6 groups: C(6, 3) = 20 splits.
+    perf = rng.standard_normal((48, 6))
+    perf[:, 2] += 0.3
+    groups = np.array_split(np.arange(48), 6)
+    sharpe = lambda m: m.mean(axis=0) / m.std(axis=0, ddof=1)
+    lam = []
+    for c in itertools.combinations(range(6), 3):
+        tr = np.concatenate([groups[g] for g in c])
+        te = np.concatenate([groups[g] for g in range(6) if g not in c])
+        best = int(np.argmax(sharpe(perf[tr])))
+        oos = sharpe(perf[te])
+        w = (1 + int((oos < oos[best]).sum())) / 7
+        lam.append(math.log(w / (1 - w)))
+    return {"bonferroni": bonf, "holm_p": p, "holm": holm,
+            "cluster_x": x.tolist(), "cluster_day": day.tolist(), "cluster_t": float(fit.tvalues[0]),
+            "pbo_perf": perf.tolist(), "pbo_groups": 6, "pbo": float(np.mean(np.array(lam) <= 0))}
+
+
 def checks_reference():
     """Independent values for formulas that had no library check (0.37, #376): the deflated
     Sharpe (Bailey & Lopez de Prado 2014), the chance of a target before a stop (scale function of
@@ -423,7 +457,7 @@ def checks_reference():
     atr[period - 1] = tr.iloc[:period].mean()
     for i in range(period, n):
         atr[i] = (atr[i - 1] * (period - 1) + tr.iloc[i]) / period
-    return {"deflated_sharpe": dsr, "target_first": tf, "chance_of_fall": fall,
+    return {"evaluate": evaluate_reference(), "deflated_sharpe": dsr, "target_first": tf, "chance_of_fall": fall,
             "atr_wilder": {"period": period, "high": high.tolist(), "low": low.tolist(), "close": close.tolist(),
                            "atr": [None if math.isnan(v) else v for v in atr]}}
 
