@@ -85,3 +85,38 @@ fn guards_are_read_from_backticks() {
         ["a_test", "scripts/x.sh --self-test"]
     );
 }
+
+/// 0.38 (FAILURES 1d): a docs file the server compiles in (`include_str!` outside its tests)
+/// must be copied into the Docker build, or production can't build while the local gate passes.
+#[test]
+fn every_doc_the_server_embeds_is_copied_into_the_docker_build() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let docker = std::fs::read_to_string(root.join("Dockerfile")).expect("Dockerfile");
+    let mut missing = Vec::new();
+    let mut stack = vec![root.join("crates/gm-api/src")];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).expect("dir").flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            let src = std::fs::read_to_string(&p).unwrap_or_default();
+            // The code before its tests: what the server itself is built from.
+            let code = src.split("#[cfg(test)]").next().unwrap_or("");
+            for part in code.split("include_str!(\"").skip(1) {
+                let path = part.split('"').next().unwrap_or("");
+                if let Some(doc) = path.split("docs/").nth(1) {
+                    let line = format!("COPY docs/{doc} ");
+                    if !docker.contains(&line) {
+                        missing.push(format!("docs/{doc} (in {})", p.display()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "copy these in the Dockerfile's API stage: {missing:?}"
+    );
+}
