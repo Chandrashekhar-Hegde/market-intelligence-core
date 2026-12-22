@@ -208,10 +208,7 @@ firings, hit rates in both halves, the base rates, the share that reversed, the 
 p-values and `proven`; also `as_of`, `days`, `days_with_delivery`, `split_date`, `n_flagged`,
 `note`. Computed when new daily files arrive; never a buy or sell.
 
-`GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
-with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
-factor versions), and a `note` on how to read them. Since 0.23 each scheme also has `spark`: its NAV
-every 4 weeks over the past year (12 of AMFI's dated files), oldest first, ending today.
+`GET /api/v1/funds` was removed in 0.39 with Explore's Park cash, Index funds and Active funds tabs (docs/plans/phase-0.37.md §6). AMFI's fund list is still read, only for the planner's cash choice, until the trade planner replaces Plan.
 
 `GET /api/v1/plan?amount=10000&days=3&max_loss=500&picks=RELIANCE,ITC` (Phase 0.12): the
 time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading days, `max_loss` ₹

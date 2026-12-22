@@ -27,7 +27,6 @@ pub struct ExploreView {
     kind: &'static str,
     search: Entity<InputState>,
     data: Option<Result<api::Universe, String>>,
-    funds: Option<Result<api::Funds, String>>,
     /// A new list is on its way: the old one stays on screen, dimmed, so the page doesn't jump.
     loading: bool,
     /// Which page of `PAGE` rows is shown, and the column the rows are sorted by.
@@ -65,13 +64,7 @@ impl ExploreView {
             }
         })
         .detach();
-        // Screenshots of a fund tab: GM_DESKTOP_EXPLORE=fund-index (or fund-parking, fund-active).
-        let kind = match std::env::var("GM_DESKTOP_EXPLORE").as_deref() {
-            Ok("fund-index") => "fund-index",
-            Ok("fund-parking") => "fund-parking",
-            Ok("fund-active") => "fund-active",
-            _ => "all",
-        };
+        let kind = "all";
         let view = match std::env::var("GM_DESKTOP_EXPLORE").as_deref() {
             Ok("momentum") => "momentum",
             Ok("penny") => "penny",
@@ -84,7 +77,6 @@ impl ExploreView {
             kind,
             search,
             data: None,
-            funds: None,
             loading: false,
             page: 0,
             sort: None,
@@ -207,7 +199,7 @@ impl ExploreView {
     /// The symbols on the current page, as the live route wants them (with the suffix).
     fn visible_symbols(&self) -> Vec<String> {
         match &self.data {
-            Some(Ok(u)) if !self.kind.starts_with("fund-") => self
+            Some(Ok(u)) => self
                 .page_rows(u)
                 .iter()
                 .map(|l| format!("{}{}", l.symbol, u.suffix))
@@ -234,18 +226,6 @@ impl ExploreView {
         );
         let sort = self.sort.and_then(|s| s.strip_prefix("sort-"));
         let dir = self.asc.map(|a| if a { "asc" } else { "desc" });
-        if let Some(use_for) = kind.strip_prefix("fund-") {
-            let use_for = use_for.to_string();
-            self._task = Some(cx.spawn(async move |this, cx| {
-                let f = api::funds(&use_for, &q).await;
-                this.update(cx, |v, cx| {
-                    v.funds = Some(f);
-                    cx.notify();
-                })
-                .ok();
-            }));
-            return;
-        }
         if let Some((u, _)) = api::from_disk(|| api::universe(&market, view, kind, &q, sort, dir)) {
             self.data = Some(Ok(u));
         }
@@ -309,9 +289,7 @@ impl ExploreView {
         kind: Option<&'static str>,
         cx: &mut Context<Self>,
     ) -> Button {
-        let funds = self.kind.starts_with("fund-");
-        let on =
-            view.is_some_and(|v| v == self.view && !funds) || kind.is_some_and(|k| k == self.kind);
+        let on = view.is_some_and(|v| v == self.view) || kind.is_some_and(|k| k == self.kind);
         Button::new(id)
             .label(label)
             .ghost()
@@ -320,10 +298,6 @@ impl ExploreView {
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(v) = view {
                     this.view = v;
-                    // Leaving the fund lists for a list of shares.
-                    if this.kind.starts_with("fund-") {
-                        this.kind = "all";
-                    }
                 }
                 if let Some(k) = kind {
                     this.kind = k;
@@ -391,15 +365,11 @@ impl Render for ExploreView {
                             .child(self.tab("k-all", "All", None, Some("all"), cx))
                             .child(self.tab("k-stock", "Stocks", None, Some("stock"), cx))
                             .child(self.tab("k-etf", "ETFs", None, Some("etf"), cx))
-                            .child(div().w(crate::tokens::GAP))
-                            .child(self.tab("f-parking", "Park cash", None, Some("fund-parking"), cx))
-                            .child(self.tab("f-index", "Index funds", None, Some("fund-index"), cx))
-                            .child(self.tab("f-active", "Active funds", None, Some("fund-active"), cx))
                     })
                     .child(div().w(crate::tokens::INPUT_L).child(Input::new(&self.search)))
             })
             // The key to the actions is part of "How to read this list" (0.30: the list first).
-            .when(!self.kind.starts_with("fund-") && self.explain, |h| {
+            .when(self.explain, |h| {
                 h.child(what_to_do_key(self.india(), cx))
             })
             .child(
@@ -420,153 +390,6 @@ impl Render for ExploreView {
                         String::new()
                     }),
             );
-        if self.kind.starts_with("fund-") {
-            // The words stay as wide as the panel; only the table scrolls sideways.
-            let (intro, body) = match &self.funds {
-                None => (div(), div().mt_6().child("Loading AMFI's fund list…")),
-                Some(Err(e)) => (div(), div().mt_6().child(SharedString::from(e.clone()))),
-                Some(Ok(f)) => {
-                    crate::ready(window, cx, "explore");
-                    let pct = |r: Option<f64>| r.map(fmt::pct).unwrap_or_else(|| "–".into());
-                    let mut intro = v_flex()
-                        .mt_3()
-                        .child(div().w_full().text_sm().child(f.note.clone()))
-                        .child(div().text_xs().text_color(muted).child(format!(
-                            "{} direct-growth schemes, NAVs as of {} (AMFI).",
-                            f.n,
-                            f.as_of.clone().unwrap_or_default()
-                        )));
-                    let mut list = v_flex().child(
-                        h_flex()
-                            .w_full()
-                            .mt_2()
-                            .py_1()
-                            .border_b_1()
-                            .border_color(border)
-                            .text_xs()
-                            .text_color(muted)
-                            .child(div().w(crate::tokens::COL_LABEL).child("Follows"))
-                            .child(div().flex_1().child("Fund"))
-                            .child(div().w(crate::tokens::SPARK_W).pl_2().child("Past year"))
-                            .child(div().w(crate::tokens::COL_NUM).text_right().child("NAV"))
-                            .child(
-                                div()
-                                    .w(crate::tokens::COL_NUM_S)
-                                    .text_right()
-                                    .child("Past month"),
-                            )
-                            .child(
-                                div()
-                                    .w(crate::tokens::COL_NUM_S)
-                                    .text_right()
-                                    .child("Past 3 months"),
-                            )
-                            .child(
-                                div()
-                                    .w(crate::tokens::COL_NUM_S)
-                                    .text_right()
-                                    .child("Past year"),
-                            ),
-                    );
-                    // The pick: the top fund for each index (the list comes best first within
-                    // each), or the top parking fund. Active funds get none.
-                    let mut picked = std::collections::HashSet::new();
-                    let parking = self.kind == "fund-parking";
-                    let active = self.kind == "fund-active";
-                    if let Some(top) = f.items.first().filter(|_| parking) {
-                        intro = intro.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(format!(
-                            "Pick: {}. It earned {} over the past year and its value barely moves; the next few are as good.",
-                            top.name,
-                            pct(top.return_1y)
-                        )));
-                    }
-                    // What happened, in one line: the middle fund's year and the spread (0.23).
-                    if let Some(line) = what_happened(&f.items) {
-                        intro = intro.child(div().mt_1().text_sm().child(line));
-                    }
-                    if !parking && !active {
-                        intro = intro.child(div().mt_2().font_weight(FontWeight::SEMIBOLD).child(
-                            "Pick (★): for each index, the fund that kept the most of the index's return over the past year, which mostly means the lowest costs.",
-                        ));
-                    }
-                    for x in &f.items {
-                        let pick = !active
-                            && picked.insert(x.index.clone())
-                            && (parking || x.index.is_some());
-                        list = list.child(
-                            h_flex()
-                                .w_full()
-                                .py_1()
-                                .border_b_1()
-                                .border_color(border)
-                                .child(
-                                    div()
-                                        .w(crate::tokens::COL_LABEL)
-                                        .text_sm()
-                                        .text_color(muted)
-                                        .child(x.index.clone().unwrap_or_default()),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .when(pick, |d| d.font_weight(FontWeight::BOLD))
-                                        .child(if pick {
-                                            format!("★ {}", x.name)
-                                        } else {
-                                            x.name.clone()
-                                        }),
-                                )
-                                // Its NAV every 4 weeks over the year (0.23).
-                                .child(
-                                    div()
-                                        .w(crate::tokens::SPARK_W)
-                                        .pl_2()
-                                        .text_color(muted)
-                                        .map(|d| {
-                                            if x.spark.len() < 2 {
-                                                d.child("–")
-                                            } else {
-                                                d.child(crate::ui::sparkline(&x.spark, false, cx))
-                                            }
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .w(crate::tokens::COL_NUM)
-                                        .text_right()
-                                        .child(fmt::price(x.nav)),
-                                )
-                                .child(
-                                    div()
-                                        .w(crate::tokens::COL_NUM_S)
-                                        .text_right()
-                                        .child(pct(x.return_1m)),
-                                )
-                                .child(
-                                    div()
-                                        .w(crate::tokens::COL_NUM_S)
-                                        .text_right()
-                                        .child(pct(x.return_3m)),
-                                )
-                                .child(
-                                    div()
-                                        .w(crate::tokens::COL_NUM_S)
-                                        .text_right()
-                                        .child(pct(x.return_1y)),
-                                ),
-                        );
-                    }
-                    (div().child(intro), list)
-                }
-            };
-            return v_flex()
-                .w_full()
-                .child(header)
-                .child(intro)
-                .child(crate::tokens::wide_table("funds-table", body));
-        }
         let body = match &self.data {
             None => div().mt_6().child("Loading the exchange…"),
             Some(Err(e)) => div()
@@ -1035,23 +858,6 @@ pub fn safety_line() -> String {
     )
 }
 
-/// "Over the past year the middle fund here rose 9.1%; most were between 7.0% and 11.2%."
-fn what_happened(funds: &[crate::api::Fund]) -> Option<String> {
-    let mut y: Vec<f64> = funds.iter().filter_map(|f| f.return_1y).collect();
-    if y.len() < 4 {
-        return None;
-    }
-    y.sort_by(f64::total_cmp);
-    let at = |q: f64| y[((y.len() - 1) as f64 * q).round() as usize];
-    Some(format!(
-        "Over the past year the middle fund here {} {}; most were between {} and {}.",
-        if at(0.5) >= 0.0 { "rose" } else { "fell" },
-        fmt::pct(at(0.5).abs()).trim_start_matches('+'),
-        fmt::pct(at(0.1)),
-        fmt::pct(at(0.9))
-    ))
-}
-
 /// A day's traded value in rupees, short enough for its column: ₹2.7 lakh cr, ₹842 cr, ₹74 lakh.
 /// A penny row's line (0.29): passes the potential rule, with its sales growth; or why not.
 pub fn penny_row(c: Option<&serde_json::Value>) -> String {
@@ -1160,26 +966,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn safety_checks_and_fund_years_read_plainly() {
+    fn safety_checks_read_plainly() {
         let line = safety_line();
         assert!(
             line.contains("₹1 crore") && line.contains("500 trading days") && line.contains("60%"),
             "{line}"
         );
-        let funds: Vec<crate::api::Fund> = (0..10)
-            .map(|k| {
-                serde_json::from_value(serde_json::json!({
-                    "name": format!("F{k}"), "nav": 10.0, "return_1y": 0.05 + 0.01 * k as f64,
-                    "return_1m": null, "return_3m": null, "index": null,
-                }))
-                .unwrap()
-            })
-            .collect();
-        assert_eq!(
-            what_happened(&funds).unwrap(),
-            "Over the past year the middle fund here rose 10.00%; most were between +6.00% and +13.00%."
-        );
-        assert!(what_happened(&funds[..3]).is_none());
     }
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{Bounds, Point, TestAppContext, WindowBounds, WindowOptions, px, size};

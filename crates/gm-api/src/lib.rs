@@ -441,7 +441,6 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/universe", get(exchange::universe))
         .route("/api/v1/market", get(exchange::market))
         .route("/api/v1/warnings", get(exchange::warnings))
-        .route("/api/v1/funds", get(funds::funds))
         .route("/api/v1/plan", get(plan::plan_route))
         .route("/api/v1/daytrade", get(day_trade::route))
         .route("/api/v1/company", get(company::route))
@@ -3452,17 +3451,6 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "max_loss", "in": "query", "required": false, "description": "₹; default 5% of the amount", "schema": { "type": "number" } }
                     ],
                     "responses": { "200": { "description": "symbol, amount, goal, max_loss, model, rows [{horizon_days, n_stretches, ends_at_goal, touches_goal, goal_first, limit_first, neither, median_days_to_goal, realistic_touch_half, realistic_touch_two_in_three, realistic_end_half}]" } }
-                }
-            },
-            "/api/v1/funds": {
-                "get": {
-                    "summary": "Mutual funds (AMFI), direct-growth, by use: parking (overnight, liquid), index (by index followed), active",
-                    "parameters": [
-                        { "name": "use", "in": "query", "required": false, "schema": { "type": "string", "enum": ["parking", "index", "active"], "default": "parking" } },
-                        { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
-                        { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "default": 200 } }
-                    ],
-                    "responses": { "200": { "description": "as_of, use, note, n, items [{code, name, category, nav, date, return_1m, return_3m, return_1y, use_for, index}]" } }
                 }
             },
             "/api/v1/universe": {

@@ -830,38 +830,6 @@ pub async fn universe(
     .map_err(|e| format!("universe: {e}"))
 }
 
-#[derive(Clone, Deserialize)]
-pub struct Fund {
-    pub name: String,
-    pub nav: f64,
-    pub return_1m: Option<f64>,
-    pub return_3m: Option<f64>,
-    pub return_1y: Option<f64>,
-    pub index: Option<String>,
-    #[serde(default)]
-    pub spark: Vec<f64>,
-}
-
-#[derive(Clone, Deserialize)]
-pub struct Funds {
-    pub as_of: Option<String>,
-    pub note: String,
-    pub n: usize,
-    pub items: Vec<Fund>,
-}
-
-/// AMFI mutual funds for one use: parking | index | active.
-pub async fn funds(use_for: &str, q: &str) -> Result<Funds, String> {
-    serde_json::from_value(
-        get(&format!(
-            "/api/v1/funds?use={use_for}&q={}&limit=300",
-            enc(q)
-        ))
-        .await?,
-    )
-    .map_err(|e| format!("funds: {e}"))
-}
-
 #[derive(Debug, Clone, Deserialize)]
 pub struct PlanAnswer {
     /// Each share's lean today with news applied (0.22), by NSE symbol.

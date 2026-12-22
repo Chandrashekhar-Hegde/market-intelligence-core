@@ -173,15 +173,13 @@ assert took < 2.0, f"brief took {took:.1f}s"
 print(f"  brief: served in {took:.2f}s, {age:.0f}s old; lead by {b['writer']}{' (' + b['note'] + ')' if b.get('note') else ''}: {b['lead'][:100]}")
 PY
 
-  # Whole exchange and funds: they fill in the background after a deploy, so only shape is required.
+  # The whole exchange fills in the background after a deploy, so only shape is required.
   curl -fsS "$BASE_URL/api/v1/universe?view=all&limit=3" -o /tmp/gm_universe.json
-  curl -fsS "$BASE_URL/api/v1/funds?use=index&limit=3" -o /tmp/gm_funds.json
-  python3 - /tmp/gm_universe.json /tmp/gm_funds.json <<'PY'
+  python3 - /tmp/gm_universe.json <<'PY'
 import json, sys
-u, f = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+u = json.load(open(sys.argv[1]))
 assert "items" in u and "n_listings" in u, u
-assert "items" in f and f["use"] == "index", f
-print(f"  universe: {u['n_listings']} listings, {u['days_of_history']} days, {u.get('n_consider')} fit to consider; funds: {f['n']} index schemes as of {f['as_of']}")
+print(f"  universe: {u['n_listings']} listings, {u['days_of_history']} days, {u.get('n_consider')} fit to consider")
 PY
 
   # Planner: ₹10,000 for 3 days should park the money (no market choice wins after costs).
