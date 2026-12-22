@@ -13,12 +13,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{Datelike, TimeZone};
+use gm_domain::analysis::learner::{IST, Learner, MARKS, SQUARE_OFF_BAR, day_of, minute_of};
 use gm_domain::analysis::numeric;
 use serde_json::json;
 use statrs::distribution::{ContinuousCDF, Normal};
 
-/// IST, seconds east of UTC.
-const IST: i64 = 19_800;
 /// 10:15 and 15:15 IST, minutes after midnight: the window A forecasts.
 const FROM: u32 = 615;
 const TO: u32 = 915;
@@ -315,16 +314,6 @@ fn a(dir: &Path, step: u32, name: &str) -> anyhow::Result<()> {
 
 use gm_domain::analysis::replay::{self, Candle, Entry, Order, Side, Strategy};
 
-fn minute_of(t: i64) -> u32 {
-    ((t + IST).rem_euclid(86_400) / 60) as u32
-}
-fn day_of(t: i64) -> i64 {
-    (t + IST).div_euclid(86_400)
-}
-/// The half-hour marks a rule acts on: 09:45 to 14:45 (decided at the bar ending there).
-const MARKS: [u32; 11] = [585, 615, 645, 675, 705, 735, 765, 795, 825, 855, 885];
-/// The last bar before the 15:15 square-off starts at 15:14.
-const SQUARE_OFF_BAR: u32 = 914;
 
 /// One share's session minutes as candles, with each minute's volume beside it.
 fn load(dir: &Path) -> anyhow::Result<(Vec<Candle>, Vec<f64>)> {
@@ -543,117 +532,6 @@ impl Strategy for NoiseArea<'_> {
             Side::Short if vwap > c => lower.min(vwap),
             Side::Short => lower,
         }
-    }
-}
-
-/// E: recursive least squares with forgetting `lambda`, predicting the next 30 minutes' return
-/// at each mark from the last 30 minutes' return, the day's return so far and the distance from
-/// VWAP in today's 1-minute σ; trades when the prediction's size exceeds the round-trip cost.
-/// It learns only from periods that have ended.
-struct Learner<'a> {
-    volume: &'a [f64],
-    lambda: f64,
-    cost: f64,
-    w: [f64; 4],
-    p: [[f64; 4]; 4],
-    day: i64,
-    open: f64,
-    pv: f64,
-    v: f64,
-    last_close: f64,
-    r2: f64,
-    n: f64,
-    pending: Option<([f64; 4], f64)>,
-    at_mark: BTreeMap<u32, f64>,
-}
-impl<'a> Learner<'a> {
-    fn new(volume: &'a [f64], lambda: f64, cost: f64) -> Self {
-        let mut p = [[0.0; 4]; 4];
-        for (i, row) in p.iter_mut().enumerate() {
-            row[i] = 1e4;
-        }
-        Learner {
-            volume,
-            lambda,
-            cost,
-            w: [0.0; 4],
-            p,
-            day: 0,
-            open: 0.0,
-            pv: 0.0,
-            v: 0.0,
-            last_close: 0.0,
-            r2: 0.0,
-            n: 0.0,
-            pending: None,
-            at_mark: BTreeMap::new(),
-        }
-    }
-    /// One RLS step on (x, y). Indices read as the matrix algebra they are.
-    #[allow(clippy::needless_range_loop)]
-    fn learn(&mut self, x: [f64; 4], y: f64) {
-        let px: Vec<f64> = (0..4)
-            .map(|i| (0..4).map(|j| self.p[i][j] * x[j]).sum())
-            .collect();
-        let denom = self.lambda + (0..4).map(|i| x[i] * px[i]).sum::<f64>();
-        let k: Vec<f64> = px.iter().map(|v| v / denom).collect();
-        let err = y - (0..4).map(|i| self.w[i] * x[i]).sum::<f64>();
-        for i in 0..4 {
-            self.w[i] += k[i] * err;
-        }
-        let xp: Vec<f64> = (0..4)
-            .map(|j| (0..4).map(|i| x[i] * self.p[i][j]).sum())
-            .collect();
-        for i in 0..4 {
-            for j in 0..4 {
-                self.p[i][j] = (self.p[i][j] - k[i] * xp[j]) / self.lambda;
-            }
-        }
-    }
-}
-impl Strategy for Learner<'_> {
-    fn decide(&mut self, seen: &[Candle]) -> Option<Order> {
-        let c = seen.last()?;
-        if day_of(c.t) != self.day {
-            self.day = day_of(c.t);
-            self.open = c.open;
-            (self.pv, self.v, self.r2, self.n) = (0.0, 0.0, 0.0, 0.0);
-            self.pending = None;
-            self.at_mark.clear();
-        } else if self.last_close > 0.0 {
-            self.r2 += (c.close / self.last_close).ln().powi(2);
-            self.n += 1.0;
-        }
-        self.last_close = c.close;
-        let vol = self.volume[seen.len() - 1].max(1.0);
-        self.pv += (c.high + c.low + c.close) / 3.0 * vol;
-        self.v += vol;
-        let m = minute_of(c.t) + 1;
-        if !MARKS.contains(&m) && m != SQUARE_OFF_BAR + 1 {
-            return None;
-        }
-        self.at_mark.insert(m, c.close);
-        // The period that just ended teaches the model.
-        if let Some((x, start)) = self.pending.take() {
-            self.learn(x, c.close / start - 1.0);
-        }
-        let before = *self.at_mark.get(&(m - 30))?;
-        if !MARKS.contains(&m) || self.n < 10.0 {
-            return None;
-        }
-        let sigma = (self.r2 / self.n).sqrt().max(1e-6);
-        let x = [
-            1.0,
-            c.close / before - 1.0,
-            c.close / self.open - 1.0,
-            (c.close / (self.pv / self.v) - 1.0) / sigma * 1e-3,
-        ];
-        self.pending = Some((x, c.close));
-        let pred = (0..4).map(|i| self.w[i] * x[i]).sum::<f64>();
-        if pred.abs() <= self.cost {
-            return None;
-        }
-        Some(plain(side_of(pred)?, c.close, c.t + 30 * 60))
     }
 }
 
@@ -1172,6 +1050,192 @@ fn swing(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// §27: the learner (§26-E, λ 0.995 frozen) scored on every prediction from 2023 on, traded or
+/// not, with the whole scorecard, the heat maps and the drift alarm's constants.
+fn learner(dir: &Path) -> anyhow::Result<()> {
+    use gm_domain::analysis::scorecard::{self, Row};
+    let cost = gm_domain::asset::EQUITY_INTRADAY.rate;
+    let level = replay::Level {
+        risk_share: 0.005,
+        day_loss: 1.0,
+        leverage: 1.0,
+    };
+    let tz = chrono::FixedOffset::east_opt(IST as i32).expect("IST");
+    let year = |t: i64| tz.timestamp_opt(t, 0).single().map_or(0, |d| d.year());
+    let mut shares: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_dir())
+        .collect();
+    shares.sort();
+    let names: Vec<String> = shares
+        .iter()
+        .map(|p| p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()))
+        .collect();
+    let (mut rows, mut resets) = (Vec::new(), 0);
+    for (k, share) in shares.iter().enumerate() {
+        let (c, v) = load(share)?;
+        let mut l = Learner::new(&v, 0.995, cost);
+        replay::run(&c, &mut l, cost, level);
+        resets += l.resets;
+        rows.extend(l.scored.iter().filter(|s| year(s.t) >= 2023).map(|s| Row {
+            day: day_of(s.t),
+            year: year(s.t),
+            mark: s.mark,
+            share: k,
+            pred: s.pred,
+            p_up: s.p_up,
+            ret: s.ret,
+            cost,
+        }));
+        eprintln!("learner {}/{}", k + 1, shares.len());
+    }
+    let pooled = scorecard::card(&rows, 27).ok_or_else(|| anyhow::anyhow!("no predictions"))?;
+    let years: Vec<i32> = (2023..=2026).collect();
+    let by_year: Vec<(i32, scorecard::Card)> = years
+        .iter()
+        .filter_map(|y| {
+            let r: Vec<Row> = rows.iter().filter(|r| r.year == *y).copied().collect();
+            scorecard::card(&r, 27).map(|c| (*y, c))
+        })
+        .collect();
+    let hhmm = |m: u32| format!("{:02}:{:02}", m / 60, m % 60);
+    let heat_mark_year = scorecard::heat(&rows, |r| hhmm(r.mark), |r| r.year.to_string());
+    let dec = scorecard::strength_deciles(&rows);
+    let ranked: Vec<Row> = rows.clone();
+    let mut decile_of = std::collections::HashMap::new();
+    for (i, r) in ranked.iter().enumerate() {
+        decile_of.insert((r.day, r.mark, r.share), dec[i]);
+    }
+    let heat_strength_mark = scorecard::heat(
+        &rows,
+        |r| format!("decile {:02}", decile_of[&(r.day, r.mark, r.share)]),
+        |r| hhmm(r.mark),
+    );
+    let heat_share_year = scorecard::heat(&rows, |r| names[r.share].clone(), |r| r.year.to_string());
+    // The drift alarm's constants (§27, fixed before the shadow run): per-prediction log loss
+    // minus the base rate's, its mean and standard deviation on 2023–26; h = 5 sd.
+    let base = pooled.up.rate;
+    let clip = |p: f64| p.clamp(1e-15, 1.0 - 1e-15);
+    let ll = |p: f64, up: bool| -(if up { clip(p).ln() } else { (1.0 - clip(p)).ln() });
+    let diffs: Vec<f64> = rows
+        .iter()
+        .filter_map(|r| r.p_up.map(|p| ll(p, r.up()) - ll(base, r.up())))
+        .collect();
+    let (d_mean, d_sd) = (numeric::mean(&diffs), numeric::variance(&diffs).sqrt());
+    // Holding the bar: the tries ledger's t, and the hit rate's lower bound over the base rate
+    // in at least 3 of the 4 years.
+    let bar = gm_api::tries::bar();
+    let years_above = by_year
+        .iter()
+        .filter(|(_, c)| c.hit.low > c.majority)
+        .count();
+    let edge = pooled.t_clustered.is_some_and(|t| t >= bar) && years_above >= 3;
+    let pct = |x: f64| format!("{:.2}%", x * 100.0);
+    let ci = |r: &scorecard::Rate| {
+        format!("{:.2}% ({:.2}–{:.2}%, n {})", r.rate * 100.0, r.low * 100.0, r.high * 100.0, r.n)
+    };
+    let mut md = format!(
+        "# §27: the learner's scorecard (λ 0.995, 2023–26, every prediction)\n\n{} predictions on {} shares; the guard reset the model {resets} times.\n\n",
+        pooled.n,
+        shares.len()
+    );
+    md += "| | Pooled | 2023 | 2024 | 2025 | 2026 |\n|---|---|---|---|---|---|\n";
+    let line = |name: &str, f: &dyn Fn(&scorecard::Card) -> String| {
+        let mut l = format!("| {name} | {} |", f(&pooled));
+        for (_, c) in &by_year {
+            l += &format!(" {} |", f(c));
+        }
+        l + "\n"
+    };
+    md += &line("P(up)", &|c| ci(&c.up));
+    md += &line("P(up | called up)", &|c| ci(&c.up_given_called_up));
+    md += &line("P(up | called down)", &|c| ci(&c.up_given_called_down));
+    md += &line("P(called up | up)", &|c| ci(&c.called_up_given_up));
+    md += &line("Hit rate", &|c| ci(&c.hit));
+    md += &line("Always the commoner side", &|c| pct(c.majority));
+    md += &line("p (hit rate vs that)", &|c| format!("{:.3}", c.hit_p_vs_majority));
+    md += &line("Balanced accuracy", &|c| pct(c.balanced_accuracy));
+    md += &line("Matthews correlation", &|c| format!("{:+.4}", c.mcc));
+    md += &line("Precision / recall / specificity / F1", &|c| {
+        format!("{:.3} / {:.3} / {:.3} / {:.3}", c.precision, c.recall, c.specificity, c.f1)
+    });
+    md += &line("Brier (base rate's)", &|c| format!("{:.5} ({:.5})", c.brier, c.brier_base));
+    md += &line("Brier skill", &|c| format!("{:+.4}", c.brier_skill));
+    md += &line("Log loss (base rate's)", &|c| format!("{:.5} ({:.5})", c.log_loss, c.log_loss_base));
+    md += &line("ROC AUC", &|c| format!("{:.4}", c.auc));
+    md += &line("Information coefficient", &|c| format!("{:+.4}", c.ic));
+    md += &line("Out-of-sample R²", &|c| format!("{:+.5}", c.r2_oos));
+    md += &line("Traded calls", &|c| c.trades.to_string());
+    md += &line("Traded hit rate", &|c| ci(&c.traded_hit));
+    md += &line("Average traded after 0.126%", &|c| format!("{:+.3}%", c.mean_after_cost * 100.0));
+    md += &line("t (clustered by day)", &|c| c.t_clustered.map_or("–".into(), |t| format!("{t:.1}")));
+    md += &line("Placebo p", &|c| c.placebo_p.map_or("–".into(), |p| format!("{p:.3}")));
+    let t = &pooled.truth;
+    md += &format!(
+        "\n## The truth table (pooled)\n\n| | Rose | Fell |\n|---|---|---|\n| Called up (traded) | {} | {} |\n| Called down (traded) | {} | {} |\n| No trade (within the cost) | {} | {} |\n",
+        t.up_up, t.up_down, t.down_up, t.down_down, t.none_up, t.none_down
+    );
+    md += "\n## Reliability (deciles of P(up), pooled)\n\n| Forecast | Rose | n |\n|---|---|---|\n";
+    for b in &pooled.reliability {
+        md += &format!("| {} | {} | {} |\n", pct(b.forecast), ci(&b.seen), b.seen.n);
+    }
+    let grid = |cells: &[scorecard::Cell], title: &str| {
+        let cols: Vec<String> = {
+            let mut c: Vec<String> = cells.iter().map(|c| c.col.clone()).collect();
+            c.sort();
+            c.dedup();
+            c
+        };
+        let mut rows_k: Vec<String> = cells.iter().map(|c| c.row.clone()).collect();
+        rows_k.sort();
+        rows_k.dedup();
+        let mut s = format!("\n## Heat map: {title} (hit rate; traded average after costs)\n\n|  | {} |\n|---|{}\n", cols.join(" | "), "---|".repeat(cols.len()));
+        for r in &rows_k {
+            s += &format!("| {r} |");
+            for c in &cols {
+                match cells.iter().find(|x| &x.row == r && &x.col == c) {
+                    Some(x) => {
+                        s += &format!(
+                            " {:.1}%; {} |",
+                            x.hit.rate * 100.0,
+                            x.mean_after_cost.map_or("–".into(), |m| format!("{:+.3}%", m * 100.0))
+                        )
+                    }
+                    None => s += " – |",
+                }
+            }
+            s += "\n";
+        }
+        s
+    };
+    md += &grid(&heat_mark_year, "half-hour mark × year");
+    md += &grid(&heat_strength_mark, "prediction-strength decile × mark");
+    md += &format!(
+        "\n## The drift alarm's constants (fixed here, before the shadow run)\n\nPer-prediction log loss minus the base rate's: mean {d_mean:+.6}, sd {d_sd:.6} over {} predictions. Page's CUSUM: k = 0, h = 5 sd = {:.6}.\n",
+        diffs.len(),
+        5.0 * d_sd
+    );
+    md += &format!(
+        "\n## Against the bar\n\nClustered t {:.1} against the ledger's {bar:.2}; the hit rate's lower bound beat the commoner side in {years_above} of 4 years. An edge: {}.\n",
+        pooled.t_clustered.unwrap_or(f64::NAN),
+        if edge { "yes" } else { "no" }
+    );
+    std::fs::create_dir_all("target/s26")?;
+    std::fs::write("target/s26/learner.md", &md)?;
+    std::fs::write(
+        "target/s26/learner.json",
+        serde_json::to_string_pretty(&json!({
+            "pooled": pooled, "by_year": by_year, "resets": resets,
+            "heat_mark_year": heat_mark_year, "heat_strength_mark": heat_strength_mark,
+            "heat_share_year": heat_share_year,
+            "drift": {"mean": d_mean, "sd": d_sd, "k": 0.0, "h": 5.0 * d_sd, "n": diffs.len()},
+            "bar": bar, "years_above": years_above, "edge": edge,
+        }))?,
+    )?;
+    println!("{md}");
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let dir = PathBuf::from(args.get(2).map_or("target/upstox/1m", String::as_str));
@@ -1181,8 +1245,9 @@ fn main() -> anyhow::Result<()> {
         Some("a3") => a(&dir, 5, "a3"),
         Some("intraday") => intraday(&dir),
         Some("swing") => swing(&dir),
+        Some("learner") => learner(&dir),
         _ => {
-            anyhow::bail!("usage: s26 a|a2|a3|intraday [minutes dir] | swing [NSE daily files dir]")
+            anyhow::bail!("usage: s26 a|a2|a3|intraday|learner [minutes dir] | swing [NSE daily files dir]")
         }
     }
 }

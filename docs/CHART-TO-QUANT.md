@@ -1311,6 +1311,53 @@ with numbers.
    - The drift alarm is Page 1954.
 5. **References.** Added to docs/REFERENCES.md once each source is checked.
 6. **Result.** Added as each part runs, with every number, including the ones that fail.
+   - **The scorecard (22 Dec 2026, `bin/s26 learner`; 100 shares, 956,003 predictions,
+     2023–26): no edge, in any year.** The model was never reset (0 blow-ups). The study's
+     numbers are in `crates/gm-api/src/learner.json`, which the app shows.
+
+     | | Pooled | 2023 | 2024 | 2025 | 2026 |
+     |---|---|---|---|---|---|
+     | P(up) | 46.8% (46.7–46.9) | 45.8% | 46.9% | 47.5% | 47.0% |
+     | P(up \| called up) | 47.0% (46.9–47.2) | 46.3% | 46.7% | 47.8% | 47.3% |
+     | P(up \| called down) | 46.6% (46.5–46.7) | 45.4% | 47.0% | 47.1% | 46.9% |
+     | P(called up \| up) | 48.0% (47.8–48.1) | 49.3% | 47.0% | 50.1% | 45.3% |
+     | Hit rate | 50.37% (50.27–50.47) | 50.58% | 50.03% | 50.38% | 50.48% |
+     | Always the commoner side | 53.19% | 54.18% | 53.12% | 52.54% | 52.96% |
+     | Matthews correlation | +0.004 | +0.010 | −0.003 | +0.007 | +0.004 |
+     | Brier skill against the base rate | −0.013 | −0.016 | −0.015 | −0.010 | −0.012 |
+     | ROC AUC | 0.503 | 0.507 | 0.498 | 0.505 | 0.503 |
+     | Information coefficient | +0.006 | +0.007 | −0.003 | +0.012 | +0.006 |
+     | Out-of-sample R² against zero | −0.092 | −0.232 | −0.058 | −0.016 | −0.018 |
+     | Traded calls | 33,642 | 8,906 | 11,787 | 6,814 | 6,135 |
+     | Traded hit rate | 49.6% (49.1–50.1) | 50.1% | 49.1% | 50.3% | 49.1% |
+     | Average traded after 0.126% | −0.115% | −0.103% | −0.119% | −0.120% | −0.117% |
+     | t (clustered by day) | −17.5 | −7.7 | −9.6 | −9.4 | −10.3 |
+
+     - **Truth table (pooled):**
+
+       | | Rose | Fell |
+       |---|---|---|
+       | Called up, traded | 7,957 | 9,269 |
+       | Called down, traded | 7,689 | 8,727 |
+       | No trade | 431,824 | 490,537 |
+
+     - **What it means:**
+       - Its direction is barely better than a coin, and worse than always guessing "not up".
+         A rise followed 47.0% of its up calls and 46.6% of its down calls.
+       - Its probabilities are overconfident. The deciles ran from 41% to 59%, yet what
+         followed stayed between 46% and 48% in every decile. So Brier and log loss are worse
+         than forecasting the base rate.
+       - The heat maps (half hour × year, strength decile × half hour) have no cell where the
+         traded average beats its cost, except one: 11:45 in 2024, +0.10% on 1,057 trades. It is
+         one cell of 40, and its neighbours in other years lose, so it doesn't count as an edge.
+       - The traded average, −0.115% after costs at t −17.5, matches §26-E (−0.119% with
+         next-bar fills).
+     - **The drift alarm's constants, fixed from this run:**
+       - per-prediction log loss minus the base rate's: mean +0.0085, sd 0.2205;
+       - h = 5 sd = 1.103.
+       - The mean is already positive (worse than the base rate), so with k = 0 the alarm will
+         pause the shadow run within its first session. That is the remedy doing its job: the
+         model keeps learning and being scored, and the app shows why it is paused.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
