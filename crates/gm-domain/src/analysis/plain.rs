@@ -1,5 +1,5 @@
-//! The analysis in plain words: one action per instrument (never a bare "Hold"), three short
-//! answers (buying for the long term, already owning it, trading short term), and the price
+//! The analysis in plain words: one action per instrument (never a bare "Hold"), two short
+//! answers (already owning it, trading short term), and the price
 //! range with how often that range has held. Every sentence carries the number it rests on.
 //! Pure: the web app and the desktop app both show exactly these words.
 
@@ -7,20 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnalysisReport,
-    long_run::LongRun,
     signals::{Advice, Basis, Stance},
 };
-
-/// How the instrument is held, which changes what "buying it" means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// One company: its own long-run growth can't be told apart from its market's.
-    SingleStock,
-    /// A price, not an investment (exchange rates).
-    Currency,
-    /// Indices, funds, ETFs, commodities, crypto.
-    Other,
-}
 
 /// What the headline action is, so a UI can colour it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,9 +18,6 @@ pub enum Action {
     Sell,
     Trim,
     Keep,
-    Sip,
-    IndexInstead,
-    Fd,
     Watch,
 }
 
@@ -119,12 +104,9 @@ pub struct Pnl {
 /// it up, "a coin toss" (no short-term rule passed on NSE: `bin/day_trade`, `bin/chart_vs_maths`).
 pub const COIN_TOSS_LOW: f64 = 0.45;
 
-/// What ₹1 lakh in one NSE share did over 1 and 3 years against the index fund (`bin/long_hold`,
-/// 0.27): monthly starts 2016–2023, delisted shares kept, after costs.
-pub const LONG_HOLD: &str = include_str!("long_hold.json");
-
-/// One horizon's answer for a share (0.27): what to do over a few days, a month or 3 years, and
-/// the numbers behind it, in rupees for the amount entered.
+/// One horizon's answer for a share (0.27): what to do over a few days or a month, and the
+/// numbers behind it, in rupees for the amount entered. The 3-year horizon was removed in 0.39
+/// (the focus is intraday and swing).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Horizon {
     pub label: &'static str,
@@ -132,8 +114,8 @@ pub struct Horizon {
     pub line: String,
 }
 
-/// The three horizons for a share: a few days and a month from its own past stretches (`rows`),
-/// the month's verdict from the lean, and 3 years from the NSE long-hold study (NSE shares only).
+/// The horizons for a share: a few days and a month from its own past stretches (`rows`), the
+/// month's verdict from the lean.
 pub fn horizons(
     rows: &[RangeRow],
     amount: f64,
@@ -187,45 +169,6 @@ pub fn horizons(
             line: numbers(&p),
         });
     }
-    let study: serde_json::Value = serde_json::from_str(LONG_HOLD).unwrap_or_default();
-    let rule = if lean == Some(L::BuyNow) {
-        "the lean's Buy now"
-    } else {
-        "any share"
-    };
-    let found = study["rules"].as_array().and_then(|r| {
-        r.iter()
-            .find(|x| x["rule"] == rule && x["hold_days"] == 756)
-    });
-    out.push(match (nse, found) {
-        (true, Some(r)) => {
-            let f = |k: &str| r[k].as_f64().unwrap_or(f64::NAN);
-            let worth = |x: f64| format!("₹{}", group((amount * (1.0 + x)).round()));
-            Horizon {
-                label: "Hold it 3 years",
-                verdict: if r["passes"] == true {
-                    "Hold it (a lean): shares like this beat the index fund over 3 years".into()
-                } else {
-                    "The index fund has done better".into()
-                },
-                line: format!(
-                    "On NSE since 2016, {} in a typical share {} became {} after 3 years; in the NIFTY 50 index fund, {}. The share beat the fund {:.0}% of the time and lost money {:.0}% of the time; the worst 5% ended at {}.",
-                    worth(0.0),
-                    if rule == "any share" { "like this" } else { "rising and calm like this" },
-                    worth(f("share_median")),
-                    worth(f("fund_median")),
-                    f("beat_fund") * 100.0,
-                    f("lost_money") * 100.0,
-                    worth(f("share_p5"))
-                ),
-            }
-        }
-        _ => Horizon {
-            label: "Hold it 3 years",
-            verdict: "Not tested on this market".into(),
-            line: "The 3-year study covers NSE shares only; the answer below comes from its own swings.".into(),
-        },
-    });
     out
 }
 
@@ -377,26 +320,6 @@ fn lower_first(s: &str) -> String {
         .map_or_else(String::new, |f| f.to_lowercase().chain(c).collect())
 }
 
-/// Readable name of an index the long-run growth is borrowed from.
-fn index_name(symbol: &str) -> &str {
-    match symbol {
-        "^NSEI" => "NIFTY 50",
-        "^BSESN" => "SENSEX",
-        "^GSPC" => "S&P 500",
-        "^NDX" => "Nasdaq 100",
-        s => s,
-    }
-}
-
-/// Share of the long-run outcomes (log growth over `lr.years`) that beat a deposit at `rate`.
-pub fn beat_chance(lr: &LongRun, rate: f64) -> Option<f64> {
-    if lr.resampled.is_empty() {
-        return None;
-    }
-    let hurdle = lr.years as f64 * rate.ln_1p();
-    Some(lr.resampled.iter().filter(|x| **x > hurdle).count() as f64 / lr.resampled.len() as f64)
-}
-
 /// The holder rule the track record replays: hold min(1, usual swing ÷ today's swing).
 pub fn keep_share(report: &AnalysisReport) -> Option<(f64, f64)> {
     let (now, usual) = (
@@ -416,94 +339,7 @@ pub const SHORT_TERM_EVIDENCE: &str = "No tested rule beat trading costs here, f
 pub const HOLD_BAND: f64 = 0.30;
 /// Above this share of the usual amount, "trim" is inside the band: say "keep".
 pub const KEEP_ABOVE: f64 = 1.0 - HOLD_BAND;
-/// Fewer separate 3-year periods than this and the 3+ year answer says "too little history"
-/// (#246): with 2, both beating an FD happens 1 time in 4 by chance (p = 0.25); with 3, 1 in 8.
-/// Three is the least that can say anything at all, and it keeps NIFTY's 10 years (3 periods).
-pub const MIN_PERIODS: usize = 3;
-/// The owner's bar for a firm long-term statement, and the softer SIP tier (27 Nov 2026).
-const FIRM: f64 = 0.8;
-const LEAN: f64 = 0.6;
-
-pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kind: Kind) -> Plain {
-    let fd = format!("{}%", (fd_rate * 1000.0).round() / 10.0);
-    let three = report
-        .long_run
-        .as_ref()
-        .and_then(|l| l.iter().find(|r| r.years == 3));
-    let p3 = three.and_then(|t| beat_chance(t, fd_rate));
-
-    // Buying for 3+ years.
-    let (long_action, long) = match (kind, p3) {
-        (Kind::Currency, _) => (
-            Action::Watch,
-            Answer {
-                question: "Buying for 3+ years".into(),
-                verdict: "Not an investment".into(),
-                why: "An exchange rate has no growth of its own; it matters for what you hold abroad.".into(),
-            },
-        ),
-        (_, None) => (
-            Action::Watch,
-            Answer {
-                question: "Buying for 3+ years".into(),
-                verdict: "Too little history to say".into(),
-                why: "It needs at least a year of prices to compare with a fixed deposit.".into(),
-            },
-        ),
-        (Kind::SingleStock, Some(p)) => (
-            Action::IndexInstead,
-            Answer {
-                question: "Buying for 3+ years".into(),
-                verdict: "Buy the index fund instead".into(),
-                why: format!(
-                    "One company's past growth can't be told apart from its market's ({}). So on its own it adds risk without adding expected return. Built from its own swings, it beat a {fd} FD over 3 years in {}% of simulated futures.",
-                    three.map_or("the index", |t| index_name(&t.drift_from)),
-                    (p * 100.0).round()
-                ),
-            },
-        ),
-        (Kind::Other, Some(_)) if three.is_some_and(|t| t.n_independent < MIN_PERIODS) => {
-            let n = three.map_or(0, |t| t.n_independent);
-            (
-                Action::Watch,
-                Answer {
-                    question: "Buying for 3+ years".into(),
-                    verdict: "Too little history to tell".into(),
-                    why: format!(
-                        "Only {n} separate 3-year {} actually happened. Even if {} beat an FD, a coin toss would do that {}% of the time, so it proves nothing yet.",
-                        if n == 1 { "period" } else { "periods" },
-                        if n == 1 { "it" } else { "both" },
-                        if n == 1 { 50 } else { 25 },
-                    ),
-                },
-            )
-        }
-        (Kind::Other, Some(p)) => {
-            let (action, verdict) = if p >= FIRM {
-                (Action::Buy, "Buy and hold for 3+ years")
-            } else if p >= LEAN {
-                (Action::Sip, "Buy monthly (SIP) for 3+ years")
-            } else {
-                (Action::Fd, "An FD has done as well")
-            };
-            let actual = three
-                .filter(|t| t.n_independent > 0)
-                .map(|t| match t.n_independent {
-                    1 => " Only 1 separate 3-year period actually happened, so treat it as rough.".to_string(),
-                    n => format!(" Only {n} separate 3-year periods actually happened, so treat it as rough."),
-                })
-                .unwrap_or_default();
-            (
-                action,
-                Answer {
-                    question: "Buying for 3+ years".into(),
-                    verdict: verdict.into(),
-                    why: format!("Built from its own past swings, it beat a {fd} FD over 3 years in {}% of futures.{actual}", (p * 100.0).round()),
-                },
-            )
-        }
-    };
-
+pub fn plain(report: &AnalysisReport, advice: Option<&Advice>) -> Plain {
     // Already own it.
     let share = keep_share(report);
     let owner = match share {
@@ -589,16 +425,14 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
         (None, Some((s, _))) if s < KEEP_ABOVE => (
             Action::Trim,
             format!(
-                "If you own it: {}. Otherwise: {}.",
-                lower_first(&owner.verdict),
-                lower_first(&long.verdict)
+                "If you own it: {}. No proven call to buy it.",
+                lower_first(&owner.verdict)
             ),
         ),
         _ => (
-            long_action,
+            Action::Watch,
             format!(
-                "{}. If you own it: {}.",
-                long.verdict,
+                "No proven call to buy or sell. If you own it: {}.",
                 lower_first(&owner.verdict)
             ),
         ),
@@ -667,7 +501,7 @@ pub fn plain(report: &AnalysisReport, advice: Option<&Advice>, fd_rate: f64, kin
     Plain {
         action,
         headline,
-        answers: vec![long, owner, trader],
+        answers: vec![owner, trader],
         ranges,
         direction,
         how,
@@ -991,8 +825,8 @@ mod tests {
     #[test]
     fn an_avoid_lean_sets_the_holders_answer_and_headline() {
         let mut p = super::Plain {
-            action: super::Action::IndexInstead,
-            headline: "Buy the index fund instead. If you own it: keep it all.".into(),
+            action: super::Action::Watch,
+            headline: "No proven call to buy or sell. If you own it: keep it all.".into(),
             answers: vec![super::Answer {
                 question: "If you own it".into(),
                 verdict: "Keep it all".into(),
@@ -1007,7 +841,7 @@ mod tests {
         p.holder_follows_avoid("trailed".into());
         assert_eq!(
             p.headline,
-            "Buy the index fund instead. If you own it: sell or trim."
+            "No proven call to buy or sell. If you own it: sell or trim."
         );
         assert_eq!(
             (p.answers[0].verdict.as_str(), p.answers[0].why.as_str()),
@@ -1016,7 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn three_horizons_answer_in_rupees_and_the_3_year_one_comes_from_the_study() {
+    fn a_week_and_a_month_answer_in_rupees_with_no_3_year_horizon() {
         let pct: Vec<f64> = (0..=100).map(|i| (i as f64 - 50.0) / 1000.0).collect();
         let row = |h: usize| RangeRow {
             horizon_days: h,
@@ -1041,18 +875,9 @@ mod tests {
             Some(super::super::lean::Action::BuyNow),
             true,
         );
-        assert_eq!(h.len(), 3);
+        assert_eq!(h.len(), 2, "0.39: no 3-year horizon");
         assert!(h[0].verdict.starts_with("Not worth it"), "{h:?}");
         assert!(h[1].verdict.starts_with("Leans buy"), "{h:?}");
-        assert_eq!(h[2].label, "Hold it 3 years");
-        assert!(
-            h[2].line
-                .starts_with("On NSE since 2016, ₹1,00,000 in a typical share rising and calm"),
-            "{}",
-            h[2].line
-        );
-        let us = horizons(&[row(5)], 10_000.0, costs, None, false);
-        assert_eq!(us.last().unwrap().verdict, "Not tested on this market");
         // A Buy now lean on a US share never borrows NSE's record.
         let us = horizons(
             &[row(21)],
@@ -1131,46 +956,29 @@ mod tests {
     }
 
     #[test]
-    fn one_or_two_separate_periods_are_too_little_history_for_a_3_year_answer() {
-        let mut r = report(1.0);
-        let verdict = |r: &mut AnalysisReport, n: usize| {
-            let three = r
-                .long_run
-                .as_mut()
-                .unwrap()
-                .iter_mut()
-                .find(|l| l.years == 3)
-                .unwrap();
-            three.n_independent = n;
-            plain(r, None, 0.07, Kind::Other).answers[0].clone()
-        };
-        assert_ne!(
-            verdict(&mut r, MIN_PERIODS).verdict,
-            "Too little history to tell"
-        );
-        for n in [1, 2] {
-            let a = verdict(&mut r, n);
-            assert_eq!(a.verdict, "Too little history to tell", "{n}");
-            assert!(a.why.contains('%'), "{}", a.why);
-        }
-    }
-
-    #[test]
     fn never_a_bare_hold_and_every_answer_has_a_number_or_reason() {
         let r = report(1.0);
-        for kind in [Kind::SingleStock, Kind::Currency, Kind::Other] {
-            let p = plain(&r, None, 0.07, kind);
-            assert!(!p.headline.trim().eq_ignore_ascii_case("hold"), "{p:?}");
-            assert_eq!(p.answers.len(), 3);
-            assert!(
-                p.answers
-                    .iter()
-                    .all(|a| !a.verdict.is_empty() && !a.why.is_empty())
-            );
-        }
-        let stock = plain(&r, None, 0.07, Kind::SingleStock);
-        assert_eq!(stock.action, Action::IndexInstead);
-        assert_eq!(stock.answers[2].verdict, "Don't trade it short term");
+        let stock = plain(&r, None);
+        assert!(
+            !stock.headline.trim().eq_ignore_ascii_case("hold"),
+            "{stock:?}"
+        );
+        assert_eq!(stock.answers.len(), 2);
+        assert!(
+            stock
+                .answers
+                .iter()
+                .all(|a| !a.verdict.is_empty() && !a.why.is_empty())
+        );
+        // 0.39: no long-term answer, so no "buy the index fund" headline.
+        assert_eq!(stock.action, Action::Watch);
+        assert!(
+            stock.headline.starts_with("No proven call"),
+            "{}",
+            stock.headline
+        );
+        assert!(!stock.headline.contains("index fund"), "{}", stock.headline);
+        assert_eq!(stock.answers[1].verdict, "Don't trade it short term");
         assert_eq!(stock.ranges.len(), 5);
         assert!(
             stock
@@ -1184,7 +992,7 @@ mod tests {
     #[test]
     fn profit_and_loss_after_costs_shrinks_with_costs_and_scales_with_the_amount() {
         let r = report(1.0);
-        let p = plain(&r, None, 0.07, Kind::Other);
+        let p = plain(&r, None);
         assert_eq!(
             p.ranges.iter().map(|r| r.horizon_days).collect::<Vec<_>>(),
             vec![1, 3, 5, 21, 63]
@@ -1271,7 +1079,7 @@ mod tests {
     #[test]
     fn the_mountain_holds_the_middle_98_in_100_and_peaks_near_the_middle() {
         let r = report(1.0);
-        let p = plain(&r, None, 0.07, Kind::Other);
+        let p = plain(&r, None);
         let m = mountain(&p.ranges[1], 10_000.0, 25, Default::default());
         assert_eq!(m.len(), 25);
         let total: f64 = m.iter().map(|b| b.share).sum();
@@ -1286,13 +1094,13 @@ mod tests {
 
     #[test]
     fn jumpy_holding_is_trimmed_by_the_tested_rule_and_never_raised() {
-        let calm = plain(&report(0.5), None, 0.07, Kind::Other);
+        let calm = plain(&report(0.5), None);
         assert_eq!(
-            calm.answers[1].verdict, "Keep it all",
+            calm.answers[0].verdict, "Keep it all",
             "calm never means hold more: {calm:?}"
         );
-        let stormy = plain(&report(3.0), None, 0.07, Kind::Other);
+        let stormy = plain(&report(3.0), None);
         assert_eq!(stormy.action, Action::Trim, "{stormy:?}");
-        assert!(stormy.answers[1].verdict.starts_with("Sell "), "{stormy:?}");
+        assert!(stormy.answers[0].verdict.starts_with("Sell "), "{stormy:?}");
     }
 }

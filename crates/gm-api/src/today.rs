@@ -322,12 +322,7 @@ async fn entry(
         .iter()
         .find(|v| v.method == "historical" && (v.confidence - 0.95).abs() < 1e-9)
         .map(|v| v.es);
-    let plain = gm_domain::analysis::plain::plain(
-        &report,
-        advice.as_ref(),
-        gm_domain::analysis::DEPOSIT_RATE,
-        crate::plain_kind(meta.instrument_type.as_deref(), meta.name.as_deref()),
-    );
+    let plain = gm_domain::analysis::plain::plain(&report, advice.as_ref());
     Ok(serde_json::json!({
         "symbol": meta.symbol,
         "name": meta.name,

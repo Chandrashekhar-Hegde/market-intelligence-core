@@ -1,7 +1,6 @@
 //! One instrument: what to do (from `gm_domain::analysis::plain`), where ₹10,000 could be, the
 //! candles, and the maths behind it on request.
 use gm_domain::analysis::{
-    DEPOSIT_RATE,
     plain::{Bin, Pnl, RangeRow, Verdict, mountain, pct_of, pnl},
     warnings::StudyRow,
 };
@@ -548,7 +547,7 @@ impl InstrumentView {
         let t = text.clone();
         if let Some((i, at)) = api::from_disk(|| async {
             let s = api::resolve(&t).await?;
-            api::instrument(&s, "10y", DEPOSIT_RATE).await
+            api::instrument(&s, "10y").await
         }) {
             let bars = i.bars.clone();
             let n = sessions(self.range);
@@ -570,7 +569,7 @@ impl InstrumentView {
             // Ten years once; the range tabs only move the chart's window.
             let result = async {
                 let s = api::resolve(&text).await?;
-                api::instrument(&s, "10y", DEPOSIT_RATE).await
+                api::instrument(&s, "10y").await
             }
             .await;
             this.update(cx, |view, cx| {
@@ -918,27 +917,6 @@ fn period_label(days: usize) -> &'static str {
 
 /// What the data checks found on the price history, in a line or a short list.
 /// Today's cautions for this listing: what stood out, with its facts. Never buy or sell.
-/// What the study found, in one sentence for the warnings: how much more often a big move
-/// followed, and that its direction was a coin flip.
-pub(crate) fn study_line(study: &[StudyRow]) -> String {
-    let lifts: Vec<f64> = study
-        .iter()
-        .filter(|r| r.proven && r.base_test > 0.0)
-        .map(|r| r.hit_test / r.base_test)
-        .collect();
-    if lifts.is_empty() {
-        return "Cautions, never buy or sell: no sign has yet been shown to come before big moves more often than an ordinary day.".into();
-    }
-    let (lo, hi) = lifts
-        .iter()
-        .fold((f64::MAX, 0.0f64), |(a, b), &x| (a.min(x), b.max(x)));
-    format!(
-        "Tested on a year the signs weren't tuned on: after {} of these {} signs a big move within a week came {lo:.1} to {hi:.1} times as often as on an ordinary day. Which way it went was close to a coin flip, so these signs warn of big swings and never say buy or sell.",
-        lifts.len(),
-        study.len()
-    )
-}
-
 fn warning_banner(w: &api::Warned, study: &[StudyRow], cx: &App) -> gpui_kit::Div {
     use gm_domain::analysis::warnings::Risk;
     let t = cx.theme();
@@ -1830,13 +1808,13 @@ impl Render for InstrumentView {
                     }))
                     .children(self.story.as_ref().filter(|(s, _)| *s == i.symbol && self.is_share()).and_then(|(_, r)| r.as_ref().ok()).map(|v| company_says(v, cx)))
                     .children(self.signals.as_ref().filter(|(s, _)| *s == i.symbol).and_then(|(_, r)| r.as_ref().ok()).map(|v| charts_vs_maths(v, cx)))
-                    // The trade above answers "should I buy now?"; this is the slower question.
+                    // The trade above answers "should I buy now?"; this is for someone who owns it.
                     .child(
                         div()
                             .mt_6()
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
-                            .child("Investing for 3+ years, or already own it"),
+                            .child("If you already own it"),
                     )
                     .child(
                         h_flex()
@@ -1952,7 +1930,7 @@ impl Render for InstrumentView {
                                 .text_color(muted)
                                 .child(n.to_string())
                         }))
-                        // A few days, a month or 3 years, in rupees (0.27).
+                        // A few days or a month, in rupees (0.27; the 3-year one went in 0.39).
                         .children(
                             self.is_share()
                                 .then(|| horizons_card(i, amount.max(1.0), cx)),
@@ -2397,7 +2375,7 @@ fn why_card(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
         )
 }
 
-/// "A few days, a month or 3 years?" (0.27): each horizon's plain answer and its numbers, for
+/// "A few days or a month?" (0.27): each horizon's plain answer and its numbers, for
 /// the amount entered under "Profit or loss".
 fn horizons_card(i: &crate::api::Instrument, amount: f64, cx: &App) -> gpui_kit::Div {
     let muted = cx.theme().muted_foreground;
@@ -2408,7 +2386,7 @@ fn horizons_card(i: &crate::api::Instrument, amount: f64, cx: &App) -> gpui_kit:
         .mt_4()
         .gap_2()
         .child(div().font_weight(FontWeight::BOLD).child(format!(
-            "A few days, a month or 3 years? For ₹{}",
+            "A few days or a month? For ₹{}",
             fmt::count(amount.round() as usize)
         )))
         .children(rows.into_iter().map(|h| {
@@ -2698,30 +2676,6 @@ mod tests {
         }
         let none = super::setup_lines(&serde_json::json!({ "verdict": "No call.", "check": null }));
         assert!(none[2].starts_with("✗ No base"), "{none:?}");
-    }
-
-    #[test]
-    fn the_warnings_say_what_the_study_found_and_no_more() {
-        let row = |d: &str, hit: f64, proven: bool| -> StudyRow {
-            serde_json::from_value(serde_json::json!({
-                "detector": d, "fired_train": 100, "fired_test": 100, "hit_train": hit,
-                "hit_test": hit, "base_train": 0.13, "base_test": 0.13, "reversed_test": 0.5,
-                "p_test": 0.0, "p_holm": 0.0, "proven": proven,
-            }))
-            .unwrap()
-        };
-        let line = super::study_line(&[
-            row("jump", 0.26, true),
-            row("gap", 0.175, true),
-            row("band_hit", 0.13, false),
-        ]);
-        assert!(line.contains("after 2 of these 3 signs"), "{line}");
-        assert!(line.contains("1.3 to 2.0 times"), "{line}");
-        assert!(
-            line.contains("coin flip") && line.contains("never say buy or sell"),
-            "{line}"
-        );
-        assert!(super::study_line(&[row("gap", 0.13, false)]).contains("no sign has yet"));
     }
 
     use super::*;

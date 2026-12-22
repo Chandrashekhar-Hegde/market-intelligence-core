@@ -377,22 +377,9 @@ pub fn pick(typed: &str, found: &[&str]) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// The last month of adjusted closes, for a sparkline.
-pub async fn spark(symbol: &str) -> Result<Vec<f64>, String> {
-    let b = get(&format!("/api/v1/bars?symbol={}&range=1mo", enc(symbol))).await?;
-    Ok(b["chart"]["bars"]
-        .as_array()
-        .map(|bars| {
-            bars.iter()
-                .filter_map(|b| b["adj_close"].as_f64().or(b["close"].as_f64()))
-                .collect()
-        })
-        .unwrap_or_default())
-}
-
-pub async fn instrument(symbol: &str, range: &str, fd: f64) -> Result<Instrument, String> {
+pub async fn instrument(symbol: &str, range: &str) -> Result<Instrument, String> {
     let s = enc(symbol);
-    let a = get(&format!("/api/v1/analyze?symbol={s}&range=10y&fd={fd}")).await?;
+    let a = get(&format!("/api/v1/analyze?symbol={s}&range=10y")).await?;
     let bars = get(&format!("/api/v1/bars?symbol={s}&range={range}")).await?;
     let plain: Plain =
         serde_json::from_value(a["plain"].clone()).map_err(|e| format!("plain: {e}"))?;
@@ -1092,26 +1079,6 @@ pub async fn action(symbol: &str) -> Result<Action, String> {
     Ok(plain.action)
 }
 
-/// One listing on the home page's "NSE today" lists.
-#[derive(Clone, Deserialize)]
-pub struct Mover {
-    pub symbol: String,
-    pub name: String,
-    pub close: f64,
-    pub change: f64,
-    pub traded: f64,
-}
-
-/// NSE's latest daily file: the biggest gainers and losers and the most traded, among listings
-/// fit to consider.
-#[derive(Clone, Deserialize)]
-pub struct Movers {
-    pub as_of: Option<String>,
-    pub gainers: Vec<Mover>,
-    pub losers: Vec<Mover>,
-    pub most_traded: Vec<Mover>,
-}
-
 /// A listing with today's cautions (`/api/v1/warnings`).
 #[derive(Clone, Deserialize)]
 pub struct Warned {
@@ -1199,10 +1166,6 @@ pub async fn warnings(symbol: Option<&str>) -> Result<Warnings, String> {
         None => "/api/v1/warnings?limit=8".into(),
     };
     serde_json::from_value(get(&url).await?).map_err(|e| format!("warnings: {e}"))
-}
-
-pub async fn market() -> Result<Movers, String> {
-    serde_json::from_value(get("/api/v1/market").await?).map_err(|e| format!("market: {e}"))
 }
 
 /// "I want to make ₹X": the odds per holding period from the instrument's own past stretches.

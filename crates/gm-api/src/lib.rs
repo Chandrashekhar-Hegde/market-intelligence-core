@@ -439,7 +439,6 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/today", get(today::today))
         .route("/api/v1/brief", get(brief::brief))
         .route("/api/v1/universe", get(exchange::universe))
-        .route("/api/v1/market", get(exchange::market))
         .route("/api/v1/warnings", get(exchange::warnings))
         .route("/api/v1/plan", get(plan::plan_route))
         .route("/api/v1/daytrade", get(day_trade::route))
@@ -1066,8 +1065,6 @@ struct AnalyzeQuery {
     /// A number, "random", or nothing for a seed taken from the data (see `seed_for`).
     seed: Option<String>,
     paths: Option<usize>,
-    /// Fixed-deposit rate a year the long-term answer compares with (default `DEPOSIT_RATE`).
-    fd: Option<f64>,
 }
 
 /// What the instrument is and what a round trip through its Indian route costs.
@@ -1134,21 +1131,6 @@ pub(crate) async fn rupee_view(
     })
 }
 
-/// How the plain-words module should treat an instrument.
-fn plain_kind(
-    instrument_type: Option<&str>,
-    name: Option<&str>,
-) -> gm_domain::analysis::plain::Kind {
-    use gm_domain::analysis::plain::Kind;
-    if instrument_type == Some("CURRENCY") {
-        Kind::Currency
-    } else if is_single_stock(instrument_type, name) {
-        Kind::SingleStock
-    } else {
-        Kind::Other
-    }
-}
-
 /// Full single-instrument analysis for any symbol Yahoo knows: distribution, predictability,
 /// volatility (EWMA, GARCH-t), Monte Carlo fan charts, VaR/ES, drawdown, and benchmark
 /// exposure when a benchmark applies.
@@ -1166,13 +1148,12 @@ async fn analyze_instrument(
     // "random" asks for a fresh draw every time: never from memory.
     let key = (query.seed.as_deref() != Some("random")).then(|| {
         format!(
-            "{}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            "{}|{:?}|{:?}|{:?}|{:?}",
             query.symbol.to_ascii_uppercase(),
             query.range,
             query.benchmark,
             query.seed,
-            query.paths,
-            query.fd
+            query.paths
         )
     });
     if let Some(k) = &key
@@ -1358,16 +1339,7 @@ async fn analyze_fresh(
         )),
         _ => None,
     };
-    let fd = query
-        .fd
-        .filter(|r| (0.0..0.5).contains(r))
-        .unwrap_or(gm_domain::analysis::DEPOSIT_RATE);
-    let mut plain = gm_domain::analysis::plain::plain(
-        &report,
-        advice.as_ref(),
-        fd,
-        plain_kind(meta.instrument_type.as_deref(), meta.name.as_deref()),
-    );
+    let mut plain = gm_domain::analysis::plain::plain(&report, advice.as_ref());
     // In rupees: what an Indian holding it gets back includes the currency's own move, so the
     // rows behind every ₹ figure are rebuilt from the price in rupees.
     let rupees = match rupee_view(&state, &chart, range).await {
@@ -3591,7 +3563,6 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "benchmark", "in": "query", "required": false, "description": "auto (home-market index, S&P 500 for US, MSCI ACWI otherwise), none, or a symbol", "schema": { "type": "string", "default": "auto" } },
                         { "name": "seed", "in": "query", "required": false, "description": "A number, \"random\", or omitted: a seed from the data (symbol, last close date, last close)", "schema": { "type": "string" } },
                         { "name": "paths", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 100, "maximum": 20000, "default": 2000 } },
-                        { "name": "fd", "in": "query", "required": false, "description": "Fixed-deposit rate a year that plain.answers compares with", "schema": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0.07 } }
                     ],
                     "responses": {
                         "200": { "description": "report (distribution, predictability, volatility, projections, risk, benchmark exposure, findings), data provenance and quality, benchmark choice; lean (Buy now / Wait / Avoid with its record and what to do; news_driven and driver when today's news changed it) and spark (the last 30 closes); news_move (today's news and market moves for this instrument: stance, driver, parts, and ties to copper, crude, banks and the other news assets)" },
@@ -4778,61 +4749,6 @@ mod tests {
         assert!(plain["rows"][3]["realistic_touch_half"].is_number());
         let (status, _) = get_json(app, "/api/v1/goal?symbol=RELIANCE.NS&amount=5").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn the_home_page_lists_todays_movers_among_listings_fit_to_consider() {
-        let dir = std::env::temp_dir().join(format!("gm-market-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let day0 = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-        let days: Vec<chrono::NaiveDate> = (0..520).map(|i| day0 + chrono::Days::new(i)).collect();
-        // Liquid listings with a calm history, each with a different last day; one illiquid
-        // listing whose huge jump must not appear.
-        let series = |last: f64, value: f64| -> Vec<serde_json::Value> {
-            (0..520)
-                .map(|i| {
-                    let r = if i == 519 {
-                        last
-                    } else if i % 2 == 0 {
-                        0.005
-                    } else {
-                        -0.005
-                    };
-                    serde_json::json!([i, 100.0, r, value])
-                })
-                .collect()
-        };
-        let store = serde_json::json!({
-            "days": days, "holidays": [],
-            "series": {
-                "UP": series(0.04, 5e8), "DOWN": series(-0.03, 6e8), "BIG": series(0.001, 9e9),
-                "TINY": series(0.18, 1e5),
-            },
-            "names": { "UP": "Up Limited" },
-        });
-        std::fs::write(dir.join("exchange.json"), store.to_string()).unwrap();
-        let app = build_app(ApiConfig {
-            yahoo_base_url: Some("http://127.0.0.1:9".into()),
-            data_dir: Some(dir.clone()),
-            ..ApiConfig::default()
-        })
-        .await
-        .unwrap();
-        let (status, body) = get_json(app, "/api/v1/market").await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let first = |list: &str| body[list][0]["symbol"].as_str().unwrap().to_string();
-        assert_eq!(first("gainers"), "UP.NS");
-        assert_eq!(body["gainers"][0]["name"], "Up Limited");
-        assert_eq!(first("losers"), "DOWN.NS");
-        assert_eq!(first("most_traded"), "BIG.NS");
-        let all = body.to_string();
-        assert!(
-            !all.contains("TINY"),
-            "an illiquid listing slipped in: {all}"
-        );
-        assert!((body["gainers"][0]["change"].as_f64().unwrap() - 0.04f64.exp_m1()).abs() < 1e-6);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
@@ -6313,10 +6229,11 @@ mod tests {
         assert!(report["distribution"]["vol_annual"].as_f64().unwrap() > 0.0);
         assert!(report["predictability"]["ljung_box_returns"]["p_value"].is_number());
         assert!(!report["findings"].as_array().unwrap().is_empty());
-        // Plain words: three answers and an action, never a bare "Hold".
+        // Plain words: two answers (owning it, trading it; 0.39 dropped the 3-year one) and an
+        // action, never a bare "Hold".
         assert_eq!(
             body["plain"]["answers"].as_array().unwrap().len(),
-            3,
+            2,
             "{body}"
         );
         assert_ne!(body["plain"]["headline"], "Hold");

@@ -5,17 +5,12 @@
   "currency": "INR"
  },
  "plain": {
-  "action": "index_instead",
+  "action": "watch",
   "answers": [
-   {
-    "question": "Buying for 3+ years",
-    "verdict": "Buy the index fund instead",
-    "why": "One company's past growth can't be told apart from its market's (NIFTY 50). So on its own it adds risk without adding expected return. Built from its own swings, it beat a 7% FD over 3 years in 62% of simulated futures."
-   },
    {
     "question": "If you own it",
     "verdict": "Keep it all",
-    "why": "It is moving 1.0\u00d7 its usual amount, so there is no reason to hold less."
+    "why": "It is moving 1.0× its usual amount, so there is no reason to hold less."
    },
    {
     "question": "Trading in the next days",
@@ -25,7 +20,7 @@
   ],
   "direction": "Up or down: can't be told. Guessing the direction 1 month ahead from its past was right 53% of the time, no better than always guessing up (53%).",
   "drag": "Its swings (27% a year) cost about 3.6% a year of growth: a fall of 10% needs a rise of 11% to get back, so holdings that swing more need higher average returns just to keep up.",
-  "headline": "Buy the index fund instead. If you own it: keep it all.",
+  "headline": "No proven call to buy or sell. If you own it: keep it all.",
   "how": "Worked out from every 1-month stretch in its history (2451 of them): what the money became in each, leaving out the best 5% and the worst 5%. Checked on 93 past dates without looking ahead, the range held 91% of the time (the aim is 90%).",
   "ranges": [
    {
@@ -119,7 +114,7 @@
     ]
    }
   ],
-  "track_record": "Holding less when it swings more than usual, since Dec 2017: the worst fall was \u221235% instead of \u221245% for just holding, and it grew 11.0% a year instead of 14.4%. It saved money in the big falls but cost some growth (insurance, not extra return)."
+  "track_record": "Holding less when it swings more than usual, since Dec 2017: the worst fall was −35% instead of −45% for just holding, and it grew 11.0% a year instead of 14.4%. It saved money in the big falls but cost some growth (insurance, not extra return)."
  },
  "lean": {
   "action": "buy_now",

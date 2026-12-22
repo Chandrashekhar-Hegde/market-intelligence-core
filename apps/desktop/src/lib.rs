@@ -11,7 +11,6 @@ mod explore;
 mod fmt;
 mod futures;
 mod guide;
-mod home;
 mod instrument;
 mod news;
 mod numbers;
@@ -35,12 +34,9 @@ pub fn action_chip(action: Action, cx: &gpui_kit::App) -> gpui_kit::Div {
     let (bg, fg) = tokens::action_colors(action, cx);
     let label = match action {
         Action::Buy => "Buy",
-        Action::Sip => "SIP",
         Action::Keep => "Keep",
         Action::Sell => "Sell",
         Action::Trim => "Sell some",
-        Action::IndexInstead => "Index fund",
-        Action::Fd => "FD as good",
         Action::Watch => "Watch",
     };
     div()

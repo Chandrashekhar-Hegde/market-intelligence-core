@@ -77,8 +77,6 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `NEWS_EVIDENCE`, `STOCHASTIC_EVIDENCE` | text | Fitted (research) | Results of `news_next_day.py` and `stochastic_check.py` quoted in the scoreboard |
 | `DP_CHARGE` | ₹15.93 per stock sold | Market fact | Depository charge: ₹13.5 + 18% GST at the largest discount broker (Nov 2026); per stock per day sold |
 | `SHORT_TERM_EVIDENCE` | text | Fitted (research) | The short-term answer's evidence: `scripts/research/quant_study.py` and `news_next_day.py` on 10 years of NSE bhavcopy (28 Nov 2026) |
-| `MIN_PERIODS` | 3 | Statistical floor (#246) | Fewer separate 3-year periods and the 3+ year answer says "too little history": with 2, both beating an FD happens 25% of the time by chance; 3 keeps NIFTY's 10 years |
-| `FIRM`, `LEAN` | 80, 60% | Judgement (owner decision, 27 Nov 2026) | "Buy and hold" needs 80% of beating the FD over 3 years; 60 to 80 is a SIP |
 
 ## Trading rules (`signals.rs`)
 | Constant | Value | Kind | Basis |
@@ -364,7 +362,6 @@ The rule below was fixed before the test was run. Leaving out banks, lenders and
 ## The most probable value (`plain.rs`, 0.27)
 | Name | Value | Kind | Source |
 |---|---|---|---|
-| `LONG_HOLD` | `long_hold.json` | Estimated | `bin/long_hold`: ₹1 lakh in one NSE share vs the NIFTY 50 index fund (NIFTYBEES) over 1 and 3 years, monthly starts 2016–2023, delisted shares kept, after costs; four rules fixed in advance, none passed for 3 years (t ≥ 2.5 and both halves) |
 | `COIN_TOSS_LOW` | 45% | Convention | A few days' trade with under this chance of a profit after costs is "not worth it"; from it up, "a coin toss": no short-term rule passed on NSE (`bin/day_trade`, `bin/chart_vs_maths`) |
 | `PEAK_GRID` | 200 points | Numerical | Where the kernel density of a result is read to find its peak; the bandwidth is Silverman's rule of thumb (Silverman 1986, *Density Estimation*, eq. 3.31: 0.9 · min(sd, IQR/1.34) · n^(−1/5)) |
 
@@ -468,7 +465,6 @@ study reports how much each choice matters.
 | Planner seed (`plan.rs`) | from the data | Convention | Period, picks, last shared trading day and amount (`data_seed`): a fresh draw each day, the same answer within one |
 | `NSE_MATCHES` (`lib.rs`), `MAX_HITS` (`openfigi.rs`) | 15, 25 | Product | How many listings a backup search returns |
 | OpenFIGI exchange codes (`openfigi.rs`) | IS→.NS, IB→.BO, US, LN→.L, JT→.T, HK→.HK, … | Market fact | Bloomberg's exchange codes for the exchanges the app charts, mapped to Yahoo suffixes |
-| `MOVERS` (`exchange.rs`) | 10 | Product | Listings in each home-page list (rose most, fell most, most traded) |
 | Home cards (`home.rs` `CARDS`), `RECENT` (`settings.rs`), `HEADLINES` | NIFTY 50, Sensex, Bank Nifty, USD/INR, Gold BeES, Bitcoin, S&P 500; 8; 5 | Product | What an Indian investor checks first; instruments and headlines kept on the home |
 | `BATCH` (`llm.rs`) | 25 headlines | Judgement | One request reads up to 25; the background queue fills batches across callers |
 | `PACE`, `BATCHES_PER_KEY` (`llm.rs`) | 240 background batches a day per key: 6 min with one key, 3 min with two, 2 min with three | Fitted (quota) | About half of a free Gemini key's ~500 requests a day, leaving room for the brief and retries. A 5 s pace spent two keys by 12:09 IST on 30 Nov 2026 |
