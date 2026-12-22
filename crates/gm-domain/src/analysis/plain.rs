@@ -959,7 +959,10 @@ mod tests {
     fn never_a_bare_hold_and_every_answer_has_a_number_or_reason() {
         let r = report(1.0);
         let stock = plain(&r, None);
-        assert!(!stock.headline.trim().eq_ignore_ascii_case("hold"), "{stock:?}");
+        assert!(
+            !stock.headline.trim().eq_ignore_ascii_case("hold"),
+            "{stock:?}"
+        );
         assert_eq!(stock.answers.len(), 2);
         assert!(
             stock
@@ -969,7 +972,11 @@ mod tests {
         );
         // 0.39: no long-term answer, so no "buy the index fund" headline.
         assert_eq!(stock.action, Action::Watch);
-        assert!(stock.headline.starts_with("No proven call"), "{}", stock.headline);
+        assert!(
+            stock.headline.starts_with("No proven call"),
+            "{}",
+            stock.headline
+        );
         assert!(!stock.headline.contains("index fund"), "{}", stock.headline);
         assert_eq!(stock.answers[1].verdict, "Don't trade it short term");
         assert_eq!(stock.ranges.len(), 5);

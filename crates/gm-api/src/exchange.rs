@@ -687,7 +687,6 @@ pub async fn warnings(
     }))
 }
 
-
 pub type Shared = std::sync::Arc<std::sync::RwLock<(Store, Vec<Screened>)>>;
 
 #[derive(Debug, Deserialize)]
