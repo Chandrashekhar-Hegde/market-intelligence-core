@@ -297,6 +297,28 @@ else:
 PY
   done
 
+  # The self-learner's shadow run (§27): it says it failed, and while live every prediction is
+  # for one of its 100 shares at a half-hour mark.
+  learner="$(curl -fsS "$BASE_URL/api/v1/learner")"
+  python3 - "$learner" <<'PY'
+import json
+import sys
+
+v = json.loads(sys.argv[1])
+assert "Not a proven edge" in v["warning"], v["warning"]
+assert v["status"] in ("waiting", "live", "paused", "off"), v["status"]
+assert v["backtest"]["edge"] is False and v["backtest"]["all"]["n"] > 900000, v["backtest"]["all"]["n"]
+if v["status"] != "live":
+    assert v["today"] == [], v["today"]
+for p in v["today"]:
+    assert p["symbol"].endswith(".NS") and p["call"] in ("up", "down", "no trade"), p
+    assert p["mark"] in [f"{m // 60:02}:{m % 60:02}" for m in range(615, 886, 30)], p
+if v["live"]:
+    c = v["live"]["card"]
+    assert 0 <= c["hit"]["low"] <= c["hit"]["rate"] <= c["hit"]["high"] <= 1, c["hit"]
+print(f"  learner: {v['status']}, {len(v['today'])} predictions now, {len(v['skipped'])} skipped")
+PY
+
   code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/quote?symbol=NOTAREALTICKER.NS")"
   [ "$code" = "404" ] || { echo "unknown symbol returned $code, expected 404" >&2; exit 1; }
 
