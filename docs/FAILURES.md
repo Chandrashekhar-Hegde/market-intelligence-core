@@ -47,6 +47,15 @@ Add an entry in the same PR as the fix.
 - **Fix:** check again for "behind" just before merging; update and wait.
 - **Guard:** `scripts/merge_chain.sh` (the recheck just before merging).
 
+### 1d. The local gate passed, the Docker build didn't (22 Dec 2026, #393)
+- **What happened:** the tries ledger (`docs/tries.json`) is compiled into the server. CI's Docker
+  build failed with "couldn't read docs/tries.json" after the full local gate had passed.
+- **Root cause:** the Dockerfile copies `crates/` and one named doc; the local gate doesn't build
+  the image.
+- **Found by:** CI's `quality` job, before merging; the strict merge stopped.
+- **Fix:** the Dockerfile copies `docs/tries.json`.
+- **Guard:** `every_doc_the_server_embeds_is_copied_into_the_docker_build`.
+
 ## 2. The screen looked right but wasn't
 
 ### 2a. Explore's sort changed the label, not the rows (17 Dec 2026, #371)

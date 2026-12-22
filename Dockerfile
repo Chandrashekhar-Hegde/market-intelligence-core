@@ -16,6 +16,8 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # The explainer gives Gemini the house writing rules (explain.rs embeds them).
 COPY docs/WRITING.md ./docs/
+# The bar for a new result counts every try in the ledger (tries.rs embeds it).
+COPY docs/tries.json ./docs/
 RUN cargo build --locked --release -p gm-api
 
 FROM debian:bookworm-slim AS runtime
