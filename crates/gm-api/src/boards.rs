@@ -21,7 +21,7 @@ use crate::AppState;
 /// Code, name, index and the member file. Beijing's exchange is left out: Yahoo doesn't carry it.
 /// The NYSE and NASDAQ boards (0.29) have no member file: their members are every common stock
 /// in Nasdaq Trader's daily directory (`us_listings`).
-pub const MARKETS: [(&str, &str, &str, &str); 12] = [
+pub const MARKETS: [(&str, &str, &str, &str); 5] = [
     (
         "nyse",
         "US (NYSE)",
@@ -34,48 +34,6 @@ pub const MARKETS: [(&str, &str, &str, &str); 12] = [
         "US (S&P 500)",
         "S&P 500",
         include_str!("index_members/us.txt"),
-    ),
-    (
-        "uk",
-        "UK (London)",
-        "FTSE 100",
-        include_str!("index_members/uk.txt"),
-    ),
-    (
-        "de",
-        "Germany (Xetra)",
-        "DAX 40",
-        include_str!("index_members/de.txt"),
-    ),
-    (
-        "eu",
-        "Europe",
-        "Euro Stoxx 50 and CAC 40",
-        include_str!("index_members/eu.txt"),
-    ),
-    (
-        "jp",
-        "Japan (Tokyo)",
-        "Nikkei 225",
-        include_str!("index_members/jp.txt"),
-    ),
-    (
-        "hk",
-        "Hong Kong",
-        "Hang Seng",
-        include_str!("index_members/hk.txt"),
-    ),
-    (
-        "cn",
-        "China (Shanghai, Shenzhen)",
-        "CSI 300",
-        include_str!("index_members/cn.txt"),
-    ),
-    (
-        "sg",
-        "Singapore",
-        "Straits Times Index",
-        include_str!("index_members/sg.txt"),
     ),
     // Not exchanges: curated lists screened without a traded-value rule (0.18).
     (
@@ -537,18 +495,6 @@ mod tests {
     fn every_member_file_parses_with_the_market_s_own_suffixes() {
         let suffixes: HashMap<&str, &[&str]> = HashMap::from([
             ("us", &[""][..]),
-            ("uk", &[".L"][..]),
-            ("de", &[".DE", ".PA"][..]),
-            (
-                "eu",
-                &[
-                    ".PA", ".DE", ".AS", ".MI", ".MC", ".BR", ".HE", ".IR", ".LS", ".VI",
-                ][..],
-            ),
-            ("jp", &[".T"][..]),
-            ("hk", &[".HK"][..]),
-            ("cn", &[".SS", ".SZ"][..]),
-            ("sg", &[".SI"][..]),
             ("fx", &["=X", ".NYB"][..]),
             ("cmd", &["=F"][..]),
         ]);

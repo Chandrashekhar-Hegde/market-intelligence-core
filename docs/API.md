@@ -179,8 +179,9 @@ the setup's numbers.
 
 Since 0.14 (#192) `market=` picks the exchange: `nse` (default), `bse` (the BSE listings of NSE's
 screened shares: `suffix` is `.BO`; BSE's own file isn't fetched because its terms couldn't be
-confirmed), or `us` (S&P 500), `uk` (FTSE 100), `de` (DAX 40), `eu` (Euro Stoxx 50 and CAC 40), `jp`
-(Nikkei 225), `hk` (Hang Seng), `cn` (CSI 300), `sg` (STI). Members come from
+confirmed), `nyse` and `nasdaq` (every US common stock), `us` (S&P 500), `fx` and `cmd`. The UK,
+German, European, Japanese, Hong Kong, Chinese and Singapore boards were removed in 0.39: untested and
+not traded here (docs/plans/phase-0.37.md §6). The S&P 500's members come from
 `crates/gm-api/src/index_members/*.txt` (written by `scripts/index_members.py`, each with its
 Wikipedia source and date) and are screened on five years of Yahoo daily bars, refreshed once a day
 at one symbol a second; `median_value` is in rupees at the day's rate, `last_close` in the market's
@@ -207,10 +208,7 @@ firings, hit rates in both halves, the base rates, the share that reversed, the 
 p-values and `proven`; also `as_of`, `days`, `days_with_delivery`, `split_date`, `n_flagged`,
 `note`. Computed when new daily files arrive; never a buy or sell.
 
-`GET /api/v1/funds?use=parking|index|active&q=&limit=` (Phase 0.12): AMFI's direct-growth schemes
-with `return_1m`, `return_3m`, `return_1y`, `category`, `index` (for index funds and ETFs, incl.
-factor versions), and a `note` on how to read them. Since 0.23 each scheme also has `spark`: its NAV
-every 4 weeks over the past year (12 of AMFI's dated files), oldest first, ending today.
+`GET /api/v1/funds` was removed in 0.39 with Explore's Park cash, Index funds and Active funds tabs (docs/plans/phase-0.37.md §6). AMFI's fund list is still read, only for the planner's cash choice, until the trade planner replaces Plan.
 
 `GET /api/v1/plan?amount=10000&days=3&max_loss=500&picks=RELIANCE,ITC` (Phase 0.12): the
 time-bound planner. `amount` ₹1,000 to ₹100 crore, `days` 1 to 750 trading days, `max_loss` ₹
@@ -485,27 +483,6 @@ an identical request within 60 s is answered from memory, since the prices under
 
 Formulas, sources and verification: [METHODOLOGY.md](METHODOLOGY.md).
 
-## Compare Endpoint
-
-`GET /api/v1/compare?symbols=A,B,C&range=5y` compares 2–10 distinct symbols (any exchange) on
-their common trading days. A symbol that can't be loaded is left out and listed in `skipped`
-(and in `notes`), rather than failing the rest (0.22); fewer than two left is a 400 naming them.
-The response has three parts:
-- `comparison`:
-  - correlations: `correlation_daily`, `spearman_daily`, `correlation_weekly`;
-  - `covariance_shrinkage` and `covariance_annual` (Ledoit–Wolf);
-  - `pca`;
-  - `pairs`, each with correlation and Engle–Granger cointegration (hedge ratio, half-life, spread
-    z-score);
-  - `rolling_correlation`, `performance`, `rebased` (normalised to 100, sampled to at most about
-    400 points) and `findings`. Since 0.23 (#243) `findings` are plain sentences with no statistic
-    names; the statistics are in the other fields.
-- `instruments`: provenance and currency for each symbol.
-- `notes`: currency and time-zone caveats.
-
-Duplicates are dropped. Fewer than 2 or more than 10 symbols, invalid input, or fewer than 120
-common days returns `400`. An unknown symbol returns `404`, and the message names it.
-
 ## Access Gate
 
 When `GM_ACCESS_TOKEN` is set, every route except `GET /health` and `POST /access`
@@ -556,7 +533,7 @@ the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mea
 
 `/api/v1/universe` for NSE and BSE also returns `leans` (0.20, #276): per listed symbol
 `{action, headline, spark, impact_10l}`, on every view including `five_star` and `momentum`
-(0.22). The world boards (`market=us`, `jp`, `fx`, `cmd`, ...) return `leans` as
+(0.22). The index and curated boards (`market=us`, `fx`, `cmd`) return `leans` as
 `{action, spark}`, the spark coming from the bars each board was screened on. `impact_10l` is how far a ₹10 lakh order moves the
 price (square-root law). The lean is null under a year of the store's days. Each NSE/BSE item
 also carries `lean` (the action alone), worked out once a day when the store is screened, and
@@ -592,7 +569,7 @@ currency (not a currency pair):
 - `pair` (`USDINR=X`, etc.), `rate_from` and `rate_to` (`{date, rate}`), and a plain `note`;
 - `plain.ranges` (behind every ₹ figure) are then built from the price in rupees.
 
-`/api/v1/goal` and `/api/v1/portfolio/analyze` use the same rupee prices.
+`/api/v1/goal` uses the same rupee prices.
 
 `GET /api/v1/quote` returns `behind_secs` (0.18): seconds since the last trade while the market
 is open, `null` when it is closed. `delayed` is now true only when that is over 60 s (a delayed
@@ -608,19 +585,7 @@ feed such as BSE or CME, or no trades). Before, it meant "not from the stream".
 
 `GET /api/v1/plan` also returns `choices_why` (0.14, #175). Single stocks (the momentum lean) are offered only from 126 trading days. Their number is set by the amount, so selling charges stay within 0.5% of it (₹10k: 3 stocks, ₹1 lakh: 10).
 
-`POST /api/v1/portfolio/analyze` (0.14, #91), body `{"holdings": [{"symbol": "RELIANCE.NS", "quantity": 10}, …]}` (1–10):
-- **`portfolio`:** `value`, `n_common_days`, the dates, `vol_annual` (shrunk covariance),
-  `vol_annual_history`, `risk` (VaR/ES, worst fall, Sharpe as for one instrument),
-  `contributions[]` (`symbol`, `value`, `weight`, `risk_share`, `vol_annual`),
-  `first_factor_share` and `covariance_shrinkage`; since 0.23 also `correlation` (the holdings'
-  daily-return correlations, in holding order) and `index` (`[date, level]`, the holdings as one
-  line from 100).
-- **`hedge`** (0.23, #251; `null` without NIFTY history): `benchmark` (`^NSEI`), `beta`,
-  `r_squared`, `notional` (β × value: NIFTY futures to sell) and `own_vol_annual` (what is left).
-- **`holdings[]`:** each holding's price, currency and `value_inr`. (The app takes each one's
-  lean and when to sell from `/api/v1/summary`, as on every other screen.)
-- **`stored`:** always `false`. **`note`:** says so when currencies differ.
-- **Errors:** 400 with the reason.
+`GET /api/v1/compare` and `POST /api/v1/portfolio/analyze` were removed in 0.39 with the Compare, Your mix and Holdings screens (the app's new focus is intraday and swing, docs/plans/phase-0.37.md §6).
 
 `GET /api/v1/quote` (since 0.14): a symbol asked for is kept on Yahoo's live stream for 2
 minutes after its last request.

@@ -64,10 +64,11 @@ pub struct Prefs {
     pub chart_style: String,
     /// What the price chart draws over the prices: avg50, avg200, volume, log (0.23).
     pub chart_layers: Vec<String>,
-    /// What Compare had on screen last (empty: its starting three).
-    pub compare: Vec<String>,
-    /// Your mix's holdings last time (empty: its starting five).
-    pub mix: Vec<String>,
+    /// The risk level and the money it applies to (0.39, #384).
+    pub level: crate::trades::Level,
+    pub money: f64,
+    /// My trades, kept on this computer only (0.39, #383).
+    pub trades: Vec<crate::trades::Trade>,
 }
 
 impl Default for Prefs {
@@ -87,8 +88,9 @@ impl Default for Prefs {
             layout: None,
             chart_style: "candles".into(),
             chart_layers: Vec::new(),
-            compare: Vec::new(),
-            mix: Vec::new(),
+            level: crate::trades::Level::Safe,
+            money: 50_000.0,
+            trades: Vec::new(),
         }
     }
 }

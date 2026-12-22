@@ -1,5 +1,6 @@
-"""Regenerate crates/gm-api/src/index_members/*.txt: each exchange's main index members
-as Yahoo symbols, from Wikipedia's public API (standard library only).
+"""Regenerate crates/gm-api/src/index_members/us.txt: the S&P 500's members as Yahoo symbols,
+from Wikipedia's public API (standard library only). The other exchanges' boards were removed in
+0.39 (docs/plans/phase-0.37.md section 6).
 
     python3 -I scripts/index_members.py
 
@@ -88,48 +89,9 @@ def market(code, title_note, sources):
     print(code, len(lines))
 
 
-def after(prefix, suffix, pad=0):
-    def f(cell):
-        m = re.search(rf"{prefix}:?\s*([0-9A-Z]+)", cell)
-        return m and m.group(1).zfill(pad) + suffix
-    return f
-
-
-def cn(cell):
-    m = re.search(r"(SSE|SZSE):\s*(\d{6})", cell)
-    return m and m.group(2) + (".SS" if m.group(1) == "SSE" else ".SZ")
-
-
-def as_is(cell):
-    return cell if re.fullmatch(r"[0-9A-Z.\-]+\.[A-Z]{1,3}", cell) else None
-
-
-def uk(cell):
-    return re.fullmatch(r"[A-Z0-9.]+", cell) and cell.rstrip(".").replace(".", "-") + ".L"
-
-
 def us(cell):
     return re.fullmatch(r"[A-Z.]+", cell) and cell.replace(".", "-")
 
 
-def jp(cell):
-    return re.fullmatch(r"\d{3}[0-9A-Z]", cell) and cell + ".T"
-
-
-market("sg", "Singapore: Straits Times Index (STI)",
-       [("en", "Straits_Times_Index", "Stock symbol", "Stock symbol", "Company", after("SGX", ".SI"))])
-market("hk", "Hong Kong: Hang Seng Index",
-       [("en", "Hang_Seng_Index", "Ticker", "Ticker", "Name", after("SEHK", ".HK", 4))])
-market("cn", "China: CSI 300 (Shanghai and Shenzhen)",
-       [("en", "CSI_300_Index", "Ticker", "Ticker", "Company", cn)])
-market("jp", "Japan: Nikkei 225",
-       [("ja", "日経平均株価", "証券コード", "証券コード", "銘柄", jp)])
-market("de", "Germany: DAX 40",
-       [("en", "DAX", "Ticker", "Ticker", "Company", as_is)])
-market("eu", "Europe: Euro Stoxx 50 and CAC 40",
-       [("en", "EURO_STOXX_50", "Ticker", "Ticker", "Name", as_is),
-        ("en", "CAC_40", "Ticker", "Ticker", "Company", as_is)])
-market("uk", "UK: FTSE 100",
-       [("en", "FTSE_100_Index", "Ticker", "Ticker", "Company", uk)])
 market("us", "US: S&P 500 (NYSE and NASDAQ)",
        [("en", "List_of_S&P_500_companies", "Symbol", "Symbol", "Security", us)])

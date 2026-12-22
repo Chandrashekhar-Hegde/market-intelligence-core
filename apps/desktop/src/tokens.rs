@@ -103,7 +103,6 @@ pub const CARD_W: Pixels = px(300.);
 
 // Inputs.
 pub const INPUT_S: Pixels = px(130.);
-pub const INPUT_M: Pixels = px(200.);
 pub const INPUT_L: Pixels = px(300.);
 pub const INPUT_SEARCH: Pixels = px(520.);
 pub const GAP: Pixels = px(16.);
@@ -207,16 +206,6 @@ pub fn series(i: usize, cx: &App) -> Hsla {
         t.green,
     ];
     all[i % all.len()]
-}
-
-/// Strongest tint of a correlation cell (at ±1); weaker correlations are lighter.
-const HEAT_OPACITY: f32 = 0.5;
-
-/// A correlation cell: green for moving together, red for opposite, faint near zero.
-pub fn heat(rho: f64, cx: &App) -> Hsla {
-    let t = cx.theme();
-    let base = if rho >= 0.0 { t.success } else { t.danger };
-    base.opacity(rho.abs().min(1.0) as f32 * HEAT_OPACITY)
 }
 
 /// A label's background and text for each action, from the theme's meaning colours.

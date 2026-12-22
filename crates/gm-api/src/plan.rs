@@ -161,7 +161,7 @@ pub(crate) async fn plan_route(
     // The cash-like choice (0.29): "an overnight fund", grown at the typical (median) overnight
     // fund's 3-month yield. They all lend for one day and earn almost the same, so naming the one
     // with the best last 3 months made an arbitrary fund house look like advice. Three examples
-    // are named beside it; Explore → Park cash lists them all.
+    // are named beside it.
     let cash_funds = {
         let funds = state.funds.read().expect("funds lock");
         let mut overnight: Vec<&crate::funds::Fund> = funds
@@ -194,10 +194,10 @@ pub(crate) async fn plan_route(
             "count": overnight.len(),
             "examples": overnight.iter().take(3).map(|f| serde_json::json!({"name": f.name, "yearly": yearly(f)})).collect::<Vec<_>>(),
             "words": format!(
-                "Overnight funds lend for one day and earn almost the same: the typical one about {:.1}% a year now. For example {}. Explore → Park cash lists all {}.",
+                "Overnight funds lend for one day and earn almost the same: the typical one of {} about {:.1}% a year now. For example {}.",
+                overnight.len(),
                 yearly(typical) * 100.0,
-                overnight.iter().take(3).map(|f| format!("{} ({:.1}%)", f.name, yearly(f) * 100.0)).collect::<Vec<_>>().join(", "),
-                overnight.len()
+                overnight.iter().take(3).map(|f| format!("{} ({:.1}%)", f.name, yearly(f) * 100.0)).collect::<Vec<_>>().join(", ")
             ),
         })
     };

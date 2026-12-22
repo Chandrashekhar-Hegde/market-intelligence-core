@@ -25,7 +25,7 @@ use gpui_kit::{
 };
 
 use crate::settings::{self, ThemePref};
-use crate::{api, explore, instrument, mix, news, plan, today};
+use crate::{api, explore, instrument, news, plan, today};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
@@ -35,9 +35,7 @@ pub enum Screen {
     Explore,
     Plan,
     DayTrading,
-    Mix,
-    Holdings,
-    Compare,
+    MyTrades,
     News,
     Experimental,
     Guide,
@@ -48,16 +46,14 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 14] = [
+    pub const ALL: [Screen; 12] = [
         Screen::Today,
         Screen::Markets,
         Screen::Instrument,
         Screen::Explore,
         Screen::Plan,
         Screen::DayTrading,
-        Screen::Mix,
-        Screen::Holdings,
-        Screen::Compare,
+        Screen::MyTrades,
         Screen::News,
         Screen::Experimental,
         Screen::Guide,
@@ -74,9 +70,7 @@ impl Screen {
             Screen::Explore => "explore",
             Screen::Plan => "plan",
             Screen::DayTrading => "daytrading",
-            Screen::Mix => "mix",
-            Screen::Holdings => "holdings",
-            Screen::Compare => "compare",
+            Screen::MyTrades => "trades",
             Screen::News => "news",
             Screen::Experimental => "experimental",
             Screen::Guide => "guide",
@@ -93,9 +87,7 @@ impl Screen {
             Screen::Explore => "Explore",
             Screen::Plan => "Plan",
             Screen::DayTrading => "Day trading",
-            Screen::Mix => "Your mix",
-            Screen::Holdings => "Holdings",
-            Screen::Compare => "Compare",
+            Screen::MyTrades => "My trades",
             Screen::News => "News",
             Screen::Experimental => "Experimental",
             Screen::Guide => "How it works",
@@ -109,14 +101,12 @@ impl Screen {
             // From the bundled set: the full set's icons load over HTTP and stay blank on the
             // desktop.
             Screen::Markets => IconName::Map.into(),
-            Screen::Holdings => IconName::FolderOpen.into(),
             Screen::Today => IconName::LayoutDashboard.into(),
             Screen::Instrument => IconName::Search.into(),
             Screen::Explore => IconName::Globe.into(),
             Screen::Plan => IconName::Calendar.into(),
             Screen::DayTrading => IconName::ChartPie.into(),
-            Screen::Mix => IconName::ChartPie.into(),
-            Screen::Compare => IconName::Network.into(),
+            Screen::MyTrades => IconName::FolderOpen.into(),
             Screen::News | Screen::Headlines => IconName::Inbox.into(),
             Screen::Guide => IconName::BookOpen.into(),
             Screen::Experimental => IconName::Info.into(),
@@ -254,7 +244,6 @@ impl Shell {
         let instrument = cx.new(|cx| instrument::InstrumentView::new(window, cx));
         let explore = cx.new(|cx| explore::ExploreView::new(window, cx));
         let plan = cx.new(|cx| plan::PlanView::new(window, cx));
-        let mix = cx.new(|cx| mix::MixView::new(window, cx));
         let news = cx.new(news::NewsView::new);
         let headlines = cx.new(news::NewsView::compact);
         // A company named in a headline opens like any other.
@@ -264,7 +253,6 @@ impl Shell {
             })
             .detach();
         }
-        let compare = cx.new(|cx| crate::compare::CompareView::new(window, cx));
         let guide = cx.new(|_| crate::guide::GuideView);
         let experimental = cx.new(crate::experimental::ExperimentalView::new);
         let shell = cx.weak_entity();
@@ -301,18 +289,16 @@ impl Shell {
         )
         .detach();
 
-        let holdings = cx.new(|cx| crate::holdings::HoldingsView::new(window, cx));
         let daytrading = cx.new(crate::daytrading::DayTradingView::new);
-        let views: [AnyView; 14] = [
+        let my_trades = cx.new(|cx| crate::trades::MyTradesView::new(window, cx));
+        let views: [AnyView; 12] = [
             today.into(),
             markets.into(),
             instrument.clone().into(),
             explore.into(),
             plan.into(),
             daytrading.into(),
-            mix.into(),
-            holdings.into(),
-            compare.into(),
+            my_trades.into(),
             news.into(),
             experimental.into(),
             guide.into(),
@@ -983,7 +969,46 @@ impl Render for SettingsView {
             }
         }
         let status = SettingPage::new("Is it working?").group(working);
-        let mut pages = vec![look, planner, status];
+        let levels: Vec<(SharedString, SharedString)> = crate::trades::Level::ALL
+            .iter()
+            .map(|l| (l.label().into(), l.label().into()))
+            .collect();
+        let trading = SettingPage::new("Trading").group(
+            SettingGroup::new()
+                .title("Your level and your money")
+                .description("My trades sizes trades and sets the day's limit from these.")
+                .item(
+                    SettingItem::new(
+                        "Level",
+                        SettingField::dropdown(
+                            levels,
+                            |cx| settings::get(cx).level.label().into(),
+                            |v, cx| {
+                                let l = crate::trades::Level::ALL
+                                    .into_iter()
+                                    .find(|l| l.label() == v.as_ref())
+                                    .unwrap_or_default();
+                                settings::update(cx, |p| p.level = l);
+                            },
+                        ),
+                    )
+                    .description(SharedString::from(format!(
+                        "Safe: {} Medium: {} Aggressive: {}",
+                        crate::trades::Level::Safe.explain(),
+                        crate::trades::Level::Medium.explain(),
+                        crate::trades::Level::Aggressive.explain()
+                    ))),
+                )
+                .item(SettingItem::new(
+                    "Your trading money (₹)",
+                    SettingField::number_input(
+                        money(1000.),
+                        |cx| settings::get(cx).money,
+                        |v, cx| settings::update(cx, |p| p.money = v),
+                    ),
+                )),
+        );
+        let mut pages = vec![look, trading, planner, status];
         if !cfg!(target_family = "wasm") {
             pages.push(
                 SettingPage::new("Server").group(
@@ -1114,8 +1139,8 @@ mod tests {
                     Screen::Markets,
                     Screen::Explore,
                     Screen::Plan,
-                    Screen::Mix,
-                    Screen::Compare,
+                    Screen::DayTrading,
+                    Screen::Experimental,
                     Screen::Settings,
                 ] {
                     s.open(screen, window, cx);
@@ -1132,7 +1157,12 @@ mod tests {
                     .collect();
                 assert_eq!(
                     middle,
-                    [Screen::Plan, Screen::Mix, Screen::Compare, Screen::Settings],
+                    [
+                        Screen::Plan,
+                        Screen::DayTrading,
+                        Screen::Experimental,
+                        Screen::Settings
+                    ],
                     "the four opened last"
                 );
                 assert_eq!(s.current, Screen::Settings);

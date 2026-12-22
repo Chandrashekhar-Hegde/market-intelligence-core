@@ -114,7 +114,6 @@ Market data and analysis (behind the access gate):
 - `GET /api/v1/bars?symbol=&range=`
 - `GET /api/v1/quote?symbol=`
 - `GET /api/v1/analyze?symbol=&range=&benchmark=`
-- `GET /api/v1/compare?symbols=&range=`
 
 Operational:
 

@@ -99,7 +99,7 @@ crates/
     src/{bhavcopy,news,amfi,openfigi,llm}.rs   NSE files, news feeds, funds, search backup, the model
     src/us_listings.rs  every US common stock by exchange (Nasdaq Trader's directory), for the NYSE and NASDAQ boards
     tests/fixtures/     recorded Yahoo responses and stream frames
-  gm-api/             Axum HTTP: /api/v1/{instruments/search,bars,quote,live,analyze,compare,why,...},
+  gm-api/             Axum HTTP: /api/v1/{instruments/search,bars,quote,live,analyze,why,...},
                       access gate, CORS
     src/setup.rs        /api/v1/setup: the 5-Star check on one share (record: five_star.json)
     src/explain.rs      /api/v1/explain: Gemini words an answer; numbers checked, template fallback
@@ -116,7 +116,7 @@ apps/desktop/         THE app; the browser is the product (owner, 21 Dec 2026). 
   src/settings.rs     saved choices (a file on the desktop, localStorage in the browser)
   src/tokens.rs       every size and colour (a test bans bare ones in screens)
   src/api.rs          the API client (GPUI's HTTP client: fetch on the web, ureq on the desktop)
-  src/{today,instrument,explore,plan,mix,compare,news,guide}.rs   the screens
+  src/{today,instrument,explore,plan,daytrading,experimental,news,guide}.rs   the screens
   src/{futures,chart,numbers}.rs   futures chart, price chart, every number behind an answer
 tests/browser/        browser smoke: loads the web app in Chromium and WebKit (Playwright)
 scripts/
