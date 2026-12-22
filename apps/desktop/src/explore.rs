@@ -362,15 +362,10 @@ impl Render for ExploreView {
             )
             .children(self.markets.iter().find(|m| m.code == self.market).map(|m| {
                 div().text_xs().text_color(muted).child(format!(
-                    "{}: {}{}.{}",
+                    "{}: {}{}.",
                     m.name,
                     m.index,
                     m.as_of.as_ref().map(|d| format!(", prices as of {d}")).unwrap_or_default(),
-                    if m.code == "cn" {
-                        " Beijing's exchange isn't carried by our price source, so it isn't offered."
-                    } else {
-                        ""
-                    }
                 ))
             }))
             .child({
@@ -1210,7 +1205,7 @@ mod tests {
         let u: api::Universe = serde_json::from_value(serde_json::json!({
             "markets": [
                 {"code": "nse", "name": "India (NSE)", "index": "every share and ETF", "as_of": "2026-11-27"},
-                {"code": "jp", "name": "Japan (Tokyo)", "index": "Nikkei 225", "as_of": null},
+                {"code": "cmd", "name": "World metals & energy (US$)", "index": "gold, silver, copper, oil and gas futures", "as_of": null},
             ],
             "suffix": ".NS", "currency": "INR", "names": {}, "as_of": "2026-11-27",
             "days_of_history": 500, "n_listings": 0, "n_consider": 0, "n_avoid": 0, "items": [],
@@ -1226,10 +1221,10 @@ mod tests {
             window.render_frame(cx);
             assert!(window.find("v-momentum").visible());
             assert!(window.find("v-five-star").visible());
-            window.click("m-jp", cx);
+            window.click("m-cmd", cx);
             let v = view.read(cx);
-            assert_eq!(v.market, "jp");
-            assert!(v.loading, "the Japanese list is being loaded");
+            assert_eq!(v.market, "cmd");
+            assert!(v.loading, "the metals list is being loaded");
             assert!(
                 v.data.is_some(),
                 "the old list stays on screen (dimmed) so the page doesn't jump"

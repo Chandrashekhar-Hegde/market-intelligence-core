@@ -3467,9 +3467,9 @@ async fn openapi() -> Json<serde_json::Value> {
             },
             "/api/v1/universe": {
                 "get": {
-                    "summary": "An exchange screened: NSE whole, BSE as the BSE listings of NSE's shares, elsewhere the main index's members. What to consider and what to avoid, each with its reason",
+                    "summary": "An exchange screened: NSE whole, BSE as the BSE listings of NSE's shares, the US through NYSE, NASDAQ and the S&P 500's members, and the currency and metals boards. What to consider and what to avoid, each with its reason",
                     "parameters": [
-                        { "name": "market", "in": "query", "required": false, "schema": { "type": "string", "enum": ["nse", "bse", "nyse", "nasdaq", "us", "uk", "de", "eu", "jp", "hk", "cn", "sg", "fx", "cmd"], "default": "nse" } },
+                        { "name": "market", "in": "query", "required": false, "schema": { "type": "string", "enum": ["nse", "bse", "nyse", "nasdaq", "us", "fx", "cmd"], "default": "nse" } },
                         { "name": "view", "in": "query", "required": false, "schema": { "type": "string", "enum": ["consider", "avoid", "buy_now", "momentum", "five_star", "all"], "default": "consider" } },
                         { "name": "kind", "in": "query", "required": false, "schema": { "type": "string", "enum": ["stock", "etf", "all"], "default": "all" } },
                         { "name": "q", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Part of a symbol or company name." },
@@ -5044,12 +5044,12 @@ mod tests {
                 "vol_annual": 0.25, "return_1y": 0.1, "worst_fall_1y": -0.2, "last_close": 3000.0,
                 "momentum_12_1": null, "verdict": verdict, "reasons": []})
         };
-        let boards = serde_json::json!({ "jp": {
-            "as_of": "2026-11-28", "refreshed": "2026-11-28T20:00:00Z", "currency": "JPY",
-            "inr_rate": 0.56, "names": { "7203.T": "Toyota Motor Corp", "9999.T": "Thin Co" },
-            "failed": ["1111.T"],
-            "items": [listing("7203.T", "consider"), listing("9999.T", "avoid")],
-            "sparks": { "7203.T": [2900.0, 2950.0, 3000.0] },
+        let boards = serde_json::json!({ "us": {
+            "as_of": "2026-11-28", "refreshed": "2026-11-28T20:00:00Z", "currency": "USD",
+            "inr_rate": 84.0, "names": { "AAPL": "Apple Inc.", "THIN": "Thin Co" },
+            "failed": ["FAILD"],
+            "items": [listing("AAPL", "consider"), listing("THIN", "avoid")],
+            "sparks": { "AAPL": [2900.0, 2950.0, 3000.0] },
         }, "nasdaq": {
             "as_of": "2026-11-28", "refreshed": "2026-11-28T20:00:00Z", "currency": "USD",
             "inr_rate": 84.0, "names": {}, "failed": [],
@@ -5078,9 +5078,9 @@ mod tests {
         })
         .await
         .unwrap();
-        let (status, jp) = get_json(app.clone(), "/api/v1/universe?market=jp").await;
+        let (status, jp) = get_json(app.clone(), "/api/v1/universe?market=us").await;
         assert_eq!(status, StatusCode::OK, "{jp}");
-        assert_eq!(jp["markets"].as_array().unwrap().len(), 14, "{jp}");
+        assert_eq!(jp["markets"].as_array().unwrap().len(), 7, "{jp}");
         // 0.29: the NYSE and NASDAQ boards. No Buy now / Avoid outside NSE (the lean showed no
         // edge in the US); the row's lights are facts in its reasons. Momentum: strongest first,
         // with the US result.
@@ -5145,17 +5145,17 @@ mod tests {
             "{health}"
         );
         assert_eq!(jp["suffix"], "", "members carry their own suffix");
-        assert_eq!(jp["currency"], "JPY");
+        assert_eq!(jp["currency"], "USD");
         assert_eq!(
             jp["items"].as_array().unwrap().len(),
             1,
             "only the one fit to consider"
         );
-        assert_eq!(jp["items"][0]["symbol"], "7203.T");
-        assert_eq!(jp["names"]["7203.T"], "Toyota Motor Corp");
+        assert_eq!(jp["items"][0]["symbol"], "AAPL");
+        assert_eq!(jp["names"]["AAPL"], "Apple Inc.");
         // World boards carry sparklines too (0.22), from the bars they were screened on.
         assert_eq!(
-            jp["leans"]["7203.T"]["spark"].as_array().unwrap().len(),
+            jp["leans"]["AAPL"]["spark"].as_array().unwrap().len(),
             3,
             "{jp}"
         );
@@ -5164,11 +5164,11 @@ mod tests {
             "{jp}"
         );
         // Searching by name works on other markets too.
-        let (_, toyota) =
-            get_json(app.clone(), "/api/v1/universe?market=jp&view=all&q=toyota").await;
-        assert_eq!(toyota["items"].as_array().unwrap().len(), 1, "{toyota}");
+        let (_, apple) =
+            get_json(app.clone(), "/api/v1/universe?market=us&view=all&q=apple").await;
+        assert_eq!(apple["items"].as_array().unwrap().len(), 1, "{apple}");
         // A market not yet fetched says so instead of looking empty.
-        let (_, sg) = get_json(app.clone(), "/api/v1/universe?market=sg").await;
+        let (_, sg) = get_json(app.clone(), "/api/v1/universe?market=cmd").await;
         assert!(
             sg["note"].as_str().unwrap().contains("being fetched"),
             "{sg}"

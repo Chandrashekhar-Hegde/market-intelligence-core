@@ -179,8 +179,9 @@ the setup's numbers.
 
 Since 0.14 (#192) `market=` picks the exchange: `nse` (default), `bse` (the BSE listings of NSE's
 screened shares: `suffix` is `.BO`; BSE's own file isn't fetched because its terms couldn't be
-confirmed), or `us` (S&P 500), `uk` (FTSE 100), `de` (DAX 40), `eu` (Euro Stoxx 50 and CAC 40), `jp`
-(Nikkei 225), `hk` (Hang Seng), `cn` (CSI 300), `sg` (STI). Members come from
+confirmed), `nyse` and `nasdaq` (every US common stock), `us` (S&P 500), `fx` and `cmd`. The UK,
+German, European, Japanese, Hong Kong, Chinese and Singapore boards were removed in 0.39: untested and
+not traded here (docs/plans/phase-0.37.md §6). The S&P 500's members come from
 `crates/gm-api/src/index_members/*.txt` (written by `scripts/index_members.py`, each with its
 Wikipedia source and date) and are screened on five years of Yahoo daily bars, refreshed once a day
 at one symbol a second; `median_value` is in rupees at the day's rate, `last_close` in the market's
@@ -535,7 +536,7 @@ the request, with `days`, `limit`, `n`, `mean`, `mean_third`, `mean_nifty`, `mea
 
 `/api/v1/universe` for NSE and BSE also returns `leans` (0.20, #276): per listed symbol
 `{action, headline, spark, impact_10l}`, on every view including `five_star` and `momentum`
-(0.22). The world boards (`market=us`, `jp`, `fx`, `cmd`, ...) return `leans` as
+(0.22). The index and curated boards (`market=us`, `fx`, `cmd`) return `leans` as
 `{action, spark}`, the spark coming from the bars each board was screened on. `impact_10l` is how far a ₹10 lakh order moves the
 price (square-root law). The lean is null under a year of the store's days. Each NSE/BSE item
 also carries `lean` (the action alone), worked out once a day when the store is screened, and
