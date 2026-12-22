@@ -56,6 +56,17 @@ Add an entry in the same PR as the fix.
 - **Fix:** the Dockerfile copies `docs/tries.json`.
 - **Guard:** `every_doc_the_server_embeds_is_copied_into_the_docker_build`.
 
+### 1e. The production smoke still expected the removed 3-year answer (22 Dec 2026, #395)
+- **What happened:** after #395 deployed, `scripts/smoke_api.sh` against production failed: it
+  still expected 3 plain answers, but #395 had removed the 3-year answer, leaving 2.
+- **Root cause:** the smoke's market-data checks run only against a live server (production, or
+  by hand), never in the gate or in a PR's CI, so a change to a response passes every pre-merge
+  check while the smoke goes stale.
+- **Found by:** the production smoke run after the deploy (AGENTS.md step 6).
+- **Fix:** the smoke expects 2 answers; rerun against production, it passes.
+- **Guard:** `AGENTS.md` (workflow step 3: a changed route or response field updates
+  `scripts/smoke_api.sh` in the same change).
+
 ## 2. The screen looked right but wasn't
 
 ### 2a. Explore's sort changed the label, not the rows (17 Dec 2026, #371)

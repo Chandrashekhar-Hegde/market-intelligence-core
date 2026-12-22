@@ -281,7 +281,7 @@ assert lr[1]["drift_from"] == expected_from, (symbol, lr[1]["drift_from"])
 # The range from past stretches has been tested on past dates; plain words never say a bare "Hold".
 assert all(0.6 < c["range_held"] <= 1.0 and c["range_now"][0] < c["range_now"][4] for c in v["chance_of_gain"]), v["chance_of_gain"]
 pl = payload["plain"]
-assert len(pl["answers"]) == 3 and pl["headline"].strip().lower() != "hold" and len(pl["ranges"]) == 5, pl
+assert len(pl["answers"]) == 2 and pl["headline"].strip().lower() != "hold" and len(pl["ranges"]) == 5, pl
 assert all(len(r["percentiles"]) == 101 and len(r["dip_percentiles"]) == 101 for r in pl["ranges"]), "percentiles"
 sb = payload["scoreboard"]
 assert len(sb) >= 6 and all(c["verdict"] in ("real", "not_real", "too_little_data") for c in sb), sb
