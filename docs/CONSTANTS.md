@@ -125,6 +125,7 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `MIN_TRADED_VALUE` | ₹1 crore a day (median, past year) | Judgement / market practice | Below it, selling moves the price against you; the usual liquidity floor in Indian index rules |
 | `MIN_DAYS` | 500 trading days | Convention | About two years: enough to judge swings |
 | `MOMENTUM_TOP`, `MOMENTUM_EVIDENCE` | 30 stocks, text | Fitted (research) | The momentum lean as tested in `universe_study.py`: top 30 by 12-1 month return among liquid stocks; +0.67%/month vs the market after costs, deflated 63% |
+| `BAD_DAY_MIN_RETURNS` | 100 daily returns | Convention | Five days in the worst-5% tail before the screen quotes a "bad day"; recent listings gave a meaningless, even negative, figure (0.37) |
 | `MAX_VOL` | 60% a year | Judgement | A bad day (the worst 5%) then costs about 6% of the holding, over three times the NIFTY 50's |
 
 ## Regime (`regime.rs`)

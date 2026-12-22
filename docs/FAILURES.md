@@ -77,6 +77,17 @@ Add an entry in the same PR as the fix.
 - **Fix:** reload with the cache bypassed, and confirm the served build contains a new string.
 - **Guard:** `docs/TESTING.md` ("Checking the browser app by hand").
 
+### 2e. "A bad day costs about −3%" (22 Dec 2026, #387)
+- **What happened:** after #387 the screen quoted recent listings' "bad day" as −3% (PRISMOYO)
+  or 2% at 423% swings a year (ATOMBERG).
+- **Root cause:** the new empirical 5th percentile was taken from a few days of history. A share
+  mostly up since listing has a *positive* 5th-percentile day. The tests used long histories
+  only.
+- **Found by:** reading the live screen right after the deploy.
+- **Fix:** quote a bad day only from 100 or more returns, and only when it's a loss; otherwise
+  say there are too few days.
+- **Guard:** `illiquid_new_or_wild_listings_are_avoided_with_their_reason` (now with a recent-listing case).
+
 ## 3. A model's words weren't checked against the facts
 
 ### 3a. Gemini put figures against the wrong market (14 Dec 2026, #361 and #367)
@@ -94,9 +105,16 @@ Add an entry in the same PR as the fix.
   - its market left the facts when that market's headline lean went flat;
   - the model wrote a direction word next to a token that already says "up".
 - **Found by:** watching production.
-- **Fix:** 0.37's Brief-lead change (#378).
-- **Guard:** `a_passed_lead_is_refilled_by_market_not_position`. For the share of model leads
-  passing, see the alarm in `crates/gm-api/src/lib.rs` (the Brief row warns below half).
+- **Fix (#378):**
+  - the markets a standing lead names stay in today's moves; their symbols are stored with the
+    lead;
+  - a direction word next to a token gives the size only, and a contradicting one rejects the
+    lead;
+  - the note says when a market has gone.
+- **Guard:** `a_lead_remembers_the_symbols_of_the_markets_it_names`,
+  `a_direction_word_next_to_a_token_is_not_doubled` and
+  `a_passed_lead_is_refilled_by_market_not_position`. For the share of model leads passing, see
+  the alarm in `crates/gm-api/src/lib.rs` (the Brief row warns below half).
 
 ## 4. Two numbers for the same thing
 

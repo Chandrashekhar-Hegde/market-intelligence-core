@@ -1747,6 +1747,8 @@ Wilder (1978) New Concepts in Technical Trading Systems; Wilson (1927) JASA 22. 
 
 ## The formulas in one place (with sources)
 
+The full derivations, step by step from first principles, are in [FORMULAS.md](FORMULAS.md) (0.37, #377).
+
 Sources in square brackets are numbered in [REFERENCES.md](REFERENCES.md). What recent research
 says about each method, and why we adopt or reject it, is in [RESEARCH.md](RESEARCH.md).
 
