@@ -77,8 +77,6 @@ The owner asked for no unexplained hardcoded numbers (27 Nov 2026). Each constan
 | `NEWS_EVIDENCE`, `STOCHASTIC_EVIDENCE` | text | Fitted (research) | Results of `news_next_day.py` and `stochastic_check.py` quoted in the scoreboard |
 | `DP_CHARGE` | ₹15.93 per stock sold | Market fact | Depository charge: ₹13.5 + 18% GST at the largest discount broker (Nov 2026); per stock per day sold |
 | `SHORT_TERM_EVIDENCE` | text | Fitted (research) | The short-term answer's evidence: `scripts/research/quant_study.py` and `news_next_day.py` on 10 years of NSE bhavcopy (28 Nov 2026) |
-| `MIN_PERIODS` | 3 | Statistical floor (#246) | Fewer separate 3-year periods and the 3+ year answer says "too little history": with 2, both beating an FD happens 25% of the time by chance; 3 keeps NIFTY's 10 years |
-| `FIRM`, `LEAN` | 80, 60% | Judgement (owner decision, 27 Nov 2026) | "Buy and hold" needs 80% of beating the FD over 3 years; 60 to 80 is a SIP |
 
 ## Trading rules (`signals.rs`)
 | Constant | Value | Kind | Basis |
@@ -364,7 +362,6 @@ The rule below was fixed before the test was run. Leaving out banks, lenders and
 ## The most probable value (`plain.rs`, 0.27)
 | Name | Value | Kind | Source |
 |---|---|---|---|
-| `LONG_HOLD` | `long_hold.json` | Estimated | `bin/long_hold`: ₹1 lakh in one NSE share vs the NIFTY 50 index fund (NIFTYBEES) over 1 and 3 years, monthly starts 2016–2023, delisted shares kept, after costs; four rules fixed in advance, none passed for 3 years (t ≥ 2.5 and both halves) |
 | `COIN_TOSS_LOW` | 45% | Convention | A few days' trade with under this chance of a profit after costs is "not worth it"; from it up, "a coin toss": no short-term rule passed on NSE (`bin/day_trade`, `bin/chart_vs_maths`) |
 | `PEAK_GRID` | 200 points | Numerical | Where the kernel density of a result is read to find its peak; the bandwidth is Silverman's rule of thumb (Silverman 1986, *Density Estimation*, eq. 3.31: 0.9 · min(sd, IQR/1.34) · n^(−1/5)) |
 

@@ -390,9 +390,9 @@ pub async fn spark(symbol: &str) -> Result<Vec<f64>, String> {
         .unwrap_or_default())
 }
 
-pub async fn instrument(symbol: &str, range: &str, fd: f64) -> Result<Instrument, String> {
+pub async fn instrument(symbol: &str, range: &str) -> Result<Instrument, String> {
     let s = enc(symbol);
-    let a = get(&format!("/api/v1/analyze?symbol={s}&range=10y&fd={fd}")).await?;
+    let a = get(&format!("/api/v1/analyze?symbol={s}&range=10y")).await?;
     let bars = get(&format!("/api/v1/bars?symbol={s}&range={range}")).await?;
     let plain: Plain =
         serde_json::from_value(a["plain"].clone()).map_err(|e| format!("plain: {e}"))?;

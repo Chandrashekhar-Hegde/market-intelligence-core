@@ -96,7 +96,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
         "What this app does",
         &[
             "Pick any stock, index, ETF, fund, cryptocurrency or currency pair, on any exchange. The app fetches its price history and latest price, checks the data, and turns ten years of it into plain answers: what to do if you own it, what to do if you don't, and what ₹10,000 could become over a day, a week, a month and longer, after costs.",
-            "It gives a Buy or Sell call only when a rule has proven itself on that instrument's own past, judged fairly: each day's signal uses only what was known that day, after trading costs, in both halves of the history, allowing for having tried many rules. Otherwise it says what to do instead (keep, trim, buy the index fund, a deposit is as good). It never places orders and is not personal financial advice.",
+            "It gives a Buy or Sell call only when a rule has proven itself on that instrument's own past, judged fairly: each day's signal uses only what was known that day, after trading costs, in both halves of the history, allowing for having tried many rules. Otherwise it says so, and what to do if you already own it (keep it, or sell some when it swings more than usual). It never places orders and is not personal financial advice.",
         ],
     ),
     (

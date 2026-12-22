@@ -1,7 +1,7 @@
 //! What ₹1 lakh in one NSE share did over 1 and 3 years, against the index fund (0.27). `cargo
 //! run --release -p gm-api --bin long_hold` (reads `target/five_star/days`; writes
-//! `target/long_hold/results.md` and `results.json`; copy the JSON to
-//! `crates/gm-domain/src/analysis/long_hold.json` for the app).
+//! `target/long_hold/results.md` and `results.json`). A study record: the app's 3-year answer
+//! that read it was removed in 0.39.
 //!
 //! - **Starts:** every month from 2016; the shares (no ETFs) that traded ₹1 crore or more on a
 //!   median day of the 20 before; delisted and renamed shares kept, sold at their last trade.

@@ -1,7 +1,6 @@
 //! One instrument: what to do (from `gm_domain::analysis::plain`), where ₹10,000 could be, the
 //! candles, and the maths behind it on request.
 use gm_domain::analysis::{
-    DEPOSIT_RATE,
     plain::{Bin, Pnl, RangeRow, Verdict, mountain, pct_of, pnl},
     warnings::StudyRow,
 };
@@ -548,7 +547,7 @@ impl InstrumentView {
         let t = text.clone();
         if let Some((i, at)) = api::from_disk(|| async {
             let s = api::resolve(&t).await?;
-            api::instrument(&s, "10y", DEPOSIT_RATE).await
+            api::instrument(&s, "10y").await
         }) {
             let bars = i.bars.clone();
             let n = sessions(self.range);
@@ -570,7 +569,7 @@ impl InstrumentView {
             // Ten years once; the range tabs only move the chart's window.
             let result = async {
                 let s = api::resolve(&text).await?;
-                api::instrument(&s, "10y", DEPOSIT_RATE).await
+                api::instrument(&s, "10y").await
             }
             .await;
             this.update(cx, |view, cx| {
@@ -1830,13 +1829,13 @@ impl Render for InstrumentView {
                     }))
                     .children(self.story.as_ref().filter(|(s, _)| *s == i.symbol && self.is_share()).and_then(|(_, r)| r.as_ref().ok()).map(|v| company_says(v, cx)))
                     .children(self.signals.as_ref().filter(|(s, _)| *s == i.symbol).and_then(|(_, r)| r.as_ref().ok()).map(|v| charts_vs_maths(v, cx)))
-                    // The trade above answers "should I buy now?"; this is the slower question.
+                    // The trade above answers "should I buy now?"; this is for someone who owns it.
                     .child(
                         div()
                             .mt_6()
                             .text_lg()
                             .font_weight(FontWeight::BOLD)
-                            .child("Investing for 3+ years, or already own it"),
+                            .child("If you already own it"),
                     )
                     .child(
                         h_flex()
@@ -1952,7 +1951,7 @@ impl Render for InstrumentView {
                                 .text_color(muted)
                                 .child(n.to_string())
                         }))
-                        // A few days, a month or 3 years, in rupees (0.27).
+                        // A few days or a month, in rupees (0.27; the 3-year one went in 0.39).
                         .children(
                             self.is_share()
                                 .then(|| horizons_card(i, amount.max(1.0), cx)),
@@ -2397,7 +2396,7 @@ fn why_card(v: &serde_json::Value, cx: &App) -> gpui_kit::Div {
         )
 }
 
-/// "A few days, a month or 3 years?" (0.27): each horizon's plain answer and its numbers, for
+/// "A few days or a month?" (0.27): each horizon's plain answer and its numbers, for
 /// the amount entered under "Profit or loss".
 fn horizons_card(i: &crate::api::Instrument, amount: f64, cx: &App) -> gpui_kit::Div {
     let muted = cx.theme().muted_foreground;
@@ -2408,7 +2407,7 @@ fn horizons_card(i: &crate::api::Instrument, amount: f64, cx: &App) -> gpui_kit:
         .mt_4()
         .gap_2()
         .child(div().font_weight(FontWeight::BOLD).child(format!(
-            "A few days, a month or 3 years? For ₹{}",
+            "A few days or a month? For ₹{}",
             fmt::count(amount.round() as usize)
         )))
         .children(rows.into_iter().map(|h| {

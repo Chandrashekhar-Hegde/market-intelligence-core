@@ -1066,8 +1066,6 @@ struct AnalyzeQuery {
     /// A number, "random", or nothing for a seed taken from the data (see `seed_for`).
     seed: Option<String>,
     paths: Option<usize>,
-    /// Fixed-deposit rate a year the long-term answer compares with (default `DEPOSIT_RATE`).
-    fd: Option<f64>,
 }
 
 /// What the instrument is and what a round trip through its Indian route costs.
@@ -1134,21 +1132,6 @@ pub(crate) async fn rupee_view(
     })
 }
 
-/// How the plain-words module should treat an instrument.
-fn plain_kind(
-    instrument_type: Option<&str>,
-    name: Option<&str>,
-) -> gm_domain::analysis::plain::Kind {
-    use gm_domain::analysis::plain::Kind;
-    if instrument_type == Some("CURRENCY") {
-        Kind::Currency
-    } else if is_single_stock(instrument_type, name) {
-        Kind::SingleStock
-    } else {
-        Kind::Other
-    }
-}
-
 /// Full single-instrument analysis for any symbol Yahoo knows: distribution, predictability,
 /// volatility (EWMA, GARCH-t), Monte Carlo fan charts, VaR/ES, drawdown, and benchmark
 /// exposure when a benchmark applies.
@@ -1166,13 +1149,12 @@ async fn analyze_instrument(
     // "random" asks for a fresh draw every time: never from memory.
     let key = (query.seed.as_deref() != Some("random")).then(|| {
         format!(
-            "{}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            "{}|{:?}|{:?}|{:?}|{:?}",
             query.symbol.to_ascii_uppercase(),
             query.range,
             query.benchmark,
             query.seed,
-            query.paths,
-            query.fd
+            query.paths
         )
     });
     if let Some(k) = &key
@@ -1358,16 +1340,7 @@ async fn analyze_fresh(
         )),
         _ => None,
     };
-    let fd = query
-        .fd
-        .filter(|r| (0.0..0.5).contains(r))
-        .unwrap_or(gm_domain::analysis::DEPOSIT_RATE);
-    let mut plain = gm_domain::analysis::plain::plain(
-        &report,
-        advice.as_ref(),
-        fd,
-        plain_kind(meta.instrument_type.as_deref(), meta.name.as_deref()),
-    );
+    let mut plain = gm_domain::analysis::plain::plain(&report, advice.as_ref());
     // In rupees: what an Indian holding it gets back includes the currency's own move, so the
     // rows behind every ₹ figure are rebuilt from the price in rupees.
     let rupees = match rupee_view(&state, &chart, range).await {
@@ -3591,7 +3564,6 @@ async fn openapi() -> Json<serde_json::Value> {
                         { "name": "benchmark", "in": "query", "required": false, "description": "auto (home-market index, S&P 500 for US, MSCI ACWI otherwise), none, or a symbol", "schema": { "type": "string", "default": "auto" } },
                         { "name": "seed", "in": "query", "required": false, "description": "A number, \"random\", or omitted: a seed from the data (symbol, last close date, last close)", "schema": { "type": "string" } },
                         { "name": "paths", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 100, "maximum": 20000, "default": 2000 } },
-                        { "name": "fd", "in": "query", "required": false, "description": "Fixed-deposit rate a year that plain.answers compares with", "schema": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0.07 } }
                     ],
                     "responses": {
                         "200": { "description": "report (distribution, predictability, volatility, projections, risk, benchmark exposure, findings), data provenance and quality, benchmark choice; lean (Buy now / Wait / Avoid with its record and what to do; news_driven and driver when today's news changed it) and spark (the last 30 closes); news_move (today's news and market moves for this instrument: stance, driver, parts, and ties to copper, crude, banks and the other news assets)" },
@@ -6314,10 +6286,11 @@ mod tests {
         assert!(report["distribution"]["vol_annual"].as_f64().unwrap() > 0.0);
         assert!(report["predictability"]["ljung_box_returns"]["p_value"].is_number());
         assert!(!report["findings"].as_array().unwrap().is_empty());
-        // Plain words: three answers and an action, never a bare "Hold".
+        // Plain words: two answers (owning it, trading it; 0.39 dropped the 3-year one) and an
+        // action, never a bare "Hold".
         assert_eq!(
             body["plain"]["answers"].as_array().unwrap().len(),
-            3,
+            2,
             "{body}"
         );
         assert_ne!(body["plain"]["headline"], "Hold");

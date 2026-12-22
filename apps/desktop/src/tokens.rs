@@ -212,11 +212,10 @@ pub fn series(i: usize, cx: &App) -> Hsla {
 pub fn action_colors(action: Action, cx: &App) -> (Hsla, Hsla) {
     let t = cx.theme();
     let bg = match action {
-        Action::Buy | Action::Sip | Action::Keep => t.success,
+        Action::Buy | Action::Keep => t.success,
         Action::Sell => t.danger,
         Action::Trim => t.warning,
-        Action::IndexInstead => t.info,
-        Action::Fd | Action::Watch => t.secondary,
+        Action::Watch => t.secondary,
     };
     (bg, text_on(bg, cx))
 }
@@ -299,7 +298,7 @@ mod tests {
                     Action::Buy,
                     Action::Sell,
                     Action::Trim,
-                    Action::IndexInstead,
+                    Action::Keep,
                     Action::Watch,
                 ];
                 for (bg, fg) in actions

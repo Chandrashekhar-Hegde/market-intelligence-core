@@ -412,16 +412,16 @@ instead).
 `GM_LLM_API_KEY` may list several keys separated by commas: when one is refused for its daily
 limit, the reader moves to the next.
 
-`GET /api/v1/analyze?symbol=&range=10y&benchmark=auto&seed=&paths=2000&fd=0.07` analyses any symbol (default `10y` since 27 Nov 2026; the app offers 5 or 10 years):
+`GET /api/v1/analyze?symbol=&range=10y&benchmark=auto&seed=&paths=2000` analyses any symbol (default `10y` since 27 Nov 2026; the app offers 5 or 10 years):
 an identical request within 60 s is answered from memory, since the prices under it are cached for about a minute anyway; `seed=random` never is (#239).
 
 - `plain` (Phase 0.11) is the analysis in plain words, from `gm_domain::analysis::plain` and shared
-  with the desktop app: `action` (`buy`, `sell`, `trim`, `keep`, `sip`, `index_instead`, `fd`,
-  `watch`), `headline` (one line; never a bare "Hold"), `answers` (buying for 3+ years against an
-  FD at `fd`, default 7%; if you own it; trading in the next days), `ranges` (1 week, 1 month and
+  with the desktop app: `action` (`buy`, `sell`, `trim`, `keep`, `watch`), `headline` (one line;
+  never a bare "Hold"), `answers` (if you own it; trading in the next days; the 3-year answer and
+  its `fd` parameter were removed in 0.39), `ranges` (1 week, 1 month and
   3 months: 5/25/50/75/95th percentiles of the instrument's own past stretches, with `held`, how
   often that range held on past dates), `direction`, `how` and `track_record`.
-  `/api/v1/today` items carry the same `action`, `headline` and `answers` (FD at 7%).
+  `/api/v1/today` items carry the same `action`, `headline` and `answers`.
 - `scoreboard` (0.12): `[{claim, result, verdict: real | not_real | too_little_data}]`, "Is the maths real?".
 - `lean` (0.20, #276): Buy now, Wait or Avoid, from `gm_domain::analysis::lean`. Null under about
   a year of history.
