@@ -387,8 +387,8 @@ waits for it. Fields:
   latest streamed price is at or under their lean's stop, or that today's news turned to Avoid.
   Each is listed there only.
 - `sections`, each with a `title` and `bullets`, written by rule from the facts: "Sell or trim (if
-  you own it)", "Buy now", "Watch", "What's moving now", "Invest in (3+ years)" and "1 day · 3
-  days · day trading".
+  you own it)", "Buy now", "Watch", "What's moving now" and "1 day · 3 days · day
+  trading" (the 3-year "Invest in" section went in 0.40, #382).
 - `facts.sell`, `facts.buy` and `facts.watch`: the lines behind the first three sections. Each has
   `name`, `symbol`, `line`, `news` (today's news decided it) and `url` (the story).
   - The Today list's leans are refreshed with the latest news overlay every time.

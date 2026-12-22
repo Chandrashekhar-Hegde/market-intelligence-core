@@ -329,19 +329,6 @@ pub fn facts(
         names(Action::Wait),
     );
 
-    let invest_in: Vec<Value> = ok
-        .iter()
-        .filter(|i| i["single_stock"] != true)
-        // A futures contract expires (Gold Feb 27): nobody can buy it monthly for 3+ years.
-        .filter(|i| !s(i, "symbol").ends_with("=F"))
-        .filter_map(|i| {
-            let long = &i["answers"][0];
-            let verdict = s(long, "verdict");
-            (verdict.starts_with("Buy")).then(|| serde_json::json!({ "name": name(i), "verdict": verdict, "why": s(long, "why") }))
-        })
-        .take(MAX_LINES)
-        .collect();
-    let index_instead = ok.iter().filter(|i| action(i) == "index_instead").count();
     let leans: Vec<String> = desk["leans"]
         .as_array()
         .into_iter()
@@ -373,8 +360,6 @@ pub fn facts(
             "buy_now_examples": to_buy.iter().take(MAX_LINES).collect::<Vec<_>>(),
             "avoid_examples": to_avoid.iter().take(MAX_LINES).collect::<Vec<_>>(),
         },
-        "invest_in": invest_in,
-        "index_instead_count": index_instead,
         "short_term": gm_domain::analysis::plain::SHORT_TERM_EVIDENCE,
         "news_leans": leans,
         "news_reader": desk["reader"],
@@ -417,14 +402,6 @@ pub fn template(f: &Value) -> Vec<Section> {
     if moving.is_empty() {
         moving.push("No story is moving a market right now.".into());
     }
-    let mut invest: Vec<String> = list("invest_in")
-        .iter()
-        .map(|d| format!("{}: {}. {}", s(d, "name"), s(d, "verdict"), s(d, "why")))
-        .collect();
-    let n = f["index_instead_count"].as_u64().unwrap_or(0);
-    if n > 0 {
-        invest.push(format!("{n} single stocks: a NIFTY 50 or S&P 500 index fund has the same expected growth with less risk."));
-    }
     vec![
         Section {
             title: "Sell now (if you own it)".into(),
@@ -451,10 +428,6 @@ pub fn template(f: &Value) -> Vec<Section> {
         Section {
             title: "What's moving now".into(),
             bullets: moving,
-        },
-        Section {
-            title: "Invest in (3+ years)".into(),
-            bullets: invest,
         },
         Section {
             title: "1 day · 3 days · day trading".into(),
@@ -680,7 +653,7 @@ fn tally(
 #[cfg(test)]
 pub fn numbers_traceable(sections: &[Section], facts_text: &str) -> bool {
     // Names with numbers in them are not figures: NIFTY 50, S&P 500, Nasdaq 100.
-    let allowed = format!("{facts_text} 1 day 3 days 3+ years 6 NIFTY 50 S&P 500 Nasdaq 100");
+    let allowed = format!("{facts_text} 1 day 3 days 6 NIFTY 50 S&P 500 Nasdaq 100");
     sections
         .iter()
         .flat_map(|s| &s.bullets)
@@ -1333,6 +1306,20 @@ mod tests {
         );
         assert!(f["watch"].to_string().find("\"G.NS\"").is_none(), "{f}");
         let t = template(&f);
+        // The sections the production smoke expects, none of them empty (FAILURES 1f).
+        let titles: Vec<&str> = t.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Sell now (if you own it)",
+                "Sell or trim (if you own it)",
+                "Buy now",
+                "Watch",
+                "What's moving now",
+                "1 day · 3 days · day trading"
+            ]
+        );
+        assert!(t.iter().all(|s| !s.bullets.is_empty()), "{t:?}");
         assert_eq!(t[0].title, "Sell now (if you own it)");
         assert!(template_lead(&f).starts_with("1 to sell now if you own them"));
         assert_eq!(rupees(12_345_678.996), "₹1,23,45,679.00");

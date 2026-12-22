@@ -67,6 +67,17 @@ Add an entry in the same PR as the fix.
 - **Guard:** `AGENTS.md` (workflow step 3: a changed route or response field updates
   `scripts/smoke_api.sh` in the same change).
 
+### 1f. The brief kept an empty 3-year section (22 Dec 2026, #382)
+- **What happened:** the production smoke failed: the brief's "Invest in (3+ years)" section had
+  no lines.
+- **Root cause:** #395 removed the 3-year answers that section was built from, but left the
+  section, so it went quiet instead of failing a test.
+- **Found by:** the production smoke during the live check on 22 Dec.
+- **Fix:** the section, its facts (`invest_in`, `index_instead_count`) and the smoke's title are
+  gone.
+- **Guard:** `the_brief_says_what_to_sell_buy_and_watch_with_todays_news_first` (the exact
+  titles, and no section without a line).
+
 ## 2. The screen looked right but wasn't
 
 ### 2a. Explore's sort changed the label, not the rows (17 Dec 2026, #371)

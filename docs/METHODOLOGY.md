@@ -1052,7 +1052,7 @@ low volatility, reversals, 52-week highs and the pooled 200-day trend are all in
     NIFTY's "88%" 3-year windows rest on only 3 separate periods; resampled, it's
     about 65–70%.
   - With fewer than 3 separate 3-year periods (`plain::MIN_PERIODS`), the 3+ year answer is
-    "Too little history to tell", and the brief leaves it out of "Invest in" (#246). With 2
+    "Too little history to tell" (#246; the brief's "Invest in" section went in 0.40). With 2
     periods, both beating an FD happens 25% of the time by chance alone.
 - **Growth for single stocks is their market's.** Fitted on the NIFTY 50, 2016–2026: the
   spread of the stocks' 10-year average returns (8% a year) is smaller than sampling noise alone
