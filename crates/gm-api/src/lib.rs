@@ -5068,8 +5068,7 @@ mod tests {
             "{jp}"
         );
         // Searching by name works on other markets too.
-        let (_, apple) =
-            get_json(app.clone(), "/api/v1/universe?market=us&view=all&q=apple").await;
+        let (_, apple) = get_json(app.clone(), "/api/v1/universe?market=us&view=all&q=apple").await;
         assert_eq!(apple["items"].as_array().unwrap().len(), 1, "{apple}");
         // A market not yet fetched says so instead of looking empty.
         let (_, sg) = get_json(app.clone(), "/api/v1/universe?market=cmd").await;
@@ -6598,5 +6597,4 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
-
 }
