@@ -314,7 +314,6 @@ fn a(dir: &Path, step: u32, name: &str) -> anyhow::Result<()> {
 
 use gm_domain::analysis::replay::{self, Candle, Entry, Order, Side, Strategy};
 
-
 /// One share's session minutes as candles, with each minute's volume beside it.
 fn load(dir: &Path) -> anyhow::Result<(Vec<Candle>, Vec<f64>)> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
@@ -1069,7 +1068,10 @@ fn learner(dir: &Path) -> anyhow::Result<()> {
     shares.sort();
     let names: Vec<String> = shares
         .iter()
-        .map(|p| p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()))
+        .map(|p| {
+            p.file_name()
+                .map_or(String::new(), |n| n.to_string_lossy().into_owned())
+        })
         .collect();
     let (mut rows, mut resets) = (Vec::new(), 0);
     for (k, share) in shares.iter().enumerate() {
@@ -1111,12 +1113,19 @@ fn learner(dir: &Path) -> anyhow::Result<()> {
         |r| format!("decile {:02}", decile_of[&(r.day, r.mark, r.share)]),
         |r| hhmm(r.mark),
     );
-    let heat_share_year = scorecard::heat(&rows, |r| names[r.share].clone(), |r| r.year.to_string());
+    let heat_share_year =
+        scorecard::heat(&rows, |r| names[r.share].clone(), |r| r.year.to_string());
     // The drift alarm's constants (§27, fixed before the shadow run): per-prediction log loss
     // minus the base rate's, its mean and standard deviation on 2023–26; h = 5 sd.
     let base = pooled.up.rate;
     let clip = |p: f64| p.clamp(1e-15, 1.0 - 1e-15);
-    let ll = |p: f64, up: bool| -(if up { clip(p).ln() } else { (1.0 - clip(p)).ln() });
+    let ll = |p: f64, up: bool| {
+        -(if up {
+            clip(p).ln()
+        } else {
+            (1.0 - clip(p)).ln()
+        })
+    };
     let diffs: Vec<f64> = rows
         .iter()
         .filter_map(|r| r.p_up.map(|p| ll(p, r.up()) - ll(base, r.up())))
@@ -1132,7 +1141,13 @@ fn learner(dir: &Path) -> anyhow::Result<()> {
     let edge = pooled.t_clustered.is_some_and(|t| t >= bar) && years_above >= 3;
     let pct = |x: f64| format!("{:.2}%", x * 100.0);
     let ci = |r: &scorecard::Rate| {
-        format!("{:.2}% ({:.2}–{:.2}%, n {})", r.rate * 100.0, r.low * 100.0, r.high * 100.0, r.n)
+        format!(
+            "{:.2}% ({:.2}–{:.2}%, n {})",
+            r.rate * 100.0,
+            r.low * 100.0,
+            r.high * 100.0,
+            r.n
+        )
     };
     let mut md = format!(
         "# §27: the learner's scorecard (λ 0.995, 2023–26, every prediction)\n\n{} predictions on {} shares; the guard reset the model {resets} times.\n\n",
@@ -1153,23 +1168,38 @@ fn learner(dir: &Path) -> anyhow::Result<()> {
     md += &line("P(called up | up)", &|c| ci(&c.called_up_given_up));
     md += &line("Hit rate", &|c| ci(&c.hit));
     md += &line("Always the commoner side", &|c| pct(c.majority));
-    md += &line("p (hit rate vs that)", &|c| format!("{:.3}", c.hit_p_vs_majority));
+    md += &line("p (hit rate vs that)", &|c| {
+        format!("{:.3}", c.hit_p_vs_majority)
+    });
     md += &line("Balanced accuracy", &|c| pct(c.balanced_accuracy));
     md += &line("Matthews correlation", &|c| format!("{:+.4}", c.mcc));
     md += &line("Precision / recall / specificity / F1", &|c| {
-        format!("{:.3} / {:.3} / {:.3} / {:.3}", c.precision, c.recall, c.specificity, c.f1)
+        format!(
+            "{:.3} / {:.3} / {:.3} / {:.3}",
+            c.precision, c.recall, c.specificity, c.f1
+        )
     });
-    md += &line("Brier (base rate's)", &|c| format!("{:.5} ({:.5})", c.brier, c.brier_base));
+    md += &line("Brier (base rate's)", &|c| {
+        format!("{:.5} ({:.5})", c.brier, c.brier_base)
+    });
     md += &line("Brier skill", &|c| format!("{:+.4}", c.brier_skill));
-    md += &line("Log loss (base rate's)", &|c| format!("{:.5} ({:.5})", c.log_loss, c.log_loss_base));
+    md += &line("Log loss (base rate's)", &|c| {
+        format!("{:.5} ({:.5})", c.log_loss, c.log_loss_base)
+    });
     md += &line("ROC AUC", &|c| format!("{:.4}", c.auc));
     md += &line("Information coefficient", &|c| format!("{:+.4}", c.ic));
     md += &line("Out-of-sample R²", &|c| format!("{:+.5}", c.r2_oos));
     md += &line("Traded calls", &|c| c.trades.to_string());
     md += &line("Traded hit rate", &|c| ci(&c.traded_hit));
-    md += &line("Average traded after 0.126%", &|c| format!("{:+.3}%", c.mean_after_cost * 100.0));
-    md += &line("t (clustered by day)", &|c| c.t_clustered.map_or("–".into(), |t| format!("{t:.1}")));
-    md += &line("Placebo p", &|c| c.placebo_p.map_or("–".into(), |p| format!("{p:.3}")));
+    md += &line("Average traded after 0.126%", &|c| {
+        format!("{:+.3}%", c.mean_after_cost * 100.0)
+    });
+    md += &line("t (clustered by day)", &|c| {
+        c.t_clustered.map_or("–".into(), |t| format!("{t:.1}"))
+    });
+    md += &line("Placebo p", &|c| {
+        c.placebo_p.map_or("–".into(), |p| format!("{p:.3}"))
+    });
     let t = &pooled.truth;
     md += &format!(
         "\n## The truth table (pooled)\n\n| | Rose | Fell |\n|---|---|---|\n| Called up (traded) | {} | {} |\n| Called down (traded) | {} | {} |\n| No trade (within the cost) | {} | {} |\n",
@@ -1189,7 +1219,11 @@ fn learner(dir: &Path) -> anyhow::Result<()> {
         let mut rows_k: Vec<String> = cells.iter().map(|c| c.row.clone()).collect();
         rows_k.sort();
         rows_k.dedup();
-        let mut s = format!("\n## Heat map: {title} (hit rate; traded average after costs)\n\n|  | {} |\n|---|{}\n", cols.join(" | "), "---|".repeat(cols.len()));
+        let mut s = format!(
+            "\n## Heat map: {title} (hit rate; traded average after costs)\n\n|  | {} |\n|---|{}\n",
+            cols.join(" | "),
+            "---|".repeat(cols.len())
+        );
         for r in &rows_k {
             s += &format!("| {r} |");
             for c in &cols {
@@ -1198,7 +1232,8 @@ fn learner(dir: &Path) -> anyhow::Result<()> {
                         s += &format!(
                             " {:.1}%; {} |",
                             x.hit.rate * 100.0,
-                            x.mean_after_cost.map_or("–".into(), |m| format!("{:+.3}%", m * 100.0))
+                            x.mean_after_cost
+                                .map_or("–".into(), |m| format!("{:+.3}%", m * 100.0))
                         )
                     }
                     None => s += " – |",
@@ -1247,7 +1282,9 @@ fn main() -> anyhow::Result<()> {
         Some("swing") => swing(&dir),
         Some("learner") => learner(&dir),
         _ => {
-            anyhow::bail!("usage: s26 a|a2|a3|intraday|learner [minutes dir] | swing [NSE daily files dir]")
+            anyhow::bail!(
+                "usage: s26 a|a2|a3|intraday|learner [minutes dir] | swing [NSE daily files dir]"
+            )
         }
     }
 }

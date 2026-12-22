@@ -403,6 +403,38 @@ def evaluate_reference():
             "pbo_perf": perf.tolist(), "pbo_groups": 6, "pbo": float(np.mean(np.array(lam) <= 0))}
 
 
+def learner_reference():
+    """§27: the learner and its scorecard against independent implementations.
+    RLS with forgetting λ from w₀ = 0, P₀ = δI has a closed form (exponentially weighted ridge):
+    w_n = (λⁿ I/δ + Σ λ^(n−i) xᵢxᵢᵀ)⁻¹ Σ λ^(n−i) xᵢyᵢ, solved here with numpy. The scorecard's
+    Brier, log loss, ROC AUC and Matthews correlation come from scikit-learn, the Wilson interval
+    from statsmodels and Spearman's correlation from scipy."""
+    from numpy.random import default_rng
+    from sklearn.metrics import brier_score_loss, log_loss, matthews_corrcoef, roc_auc_score
+    from statsmodels.stats.proportion import proportion_confint
+    rng = default_rng(27)
+    n, delta = 300, 1e4
+    x = np.column_stack([np.ones(n), rng.standard_normal((n, 3)) * [0.01, 0.02, 0.5]])
+    y = x @ np.array([0.0002, -0.05, 0.03, 0.001]) + rng.standard_normal(n) * 0.004
+    rls = []
+    for lam in (1.0, 0.995):
+        w = lam ** np.arange(n - 1, -1, -1)
+        a = (x.T * w) @ x + lam ** n * np.eye(4) / delta
+        rls.append({"lambda": lam, "w": np.linalg.solve(a, (x.T * w) @ y).tolist()})
+    pred = rng.normal(0, 0.002, 400)
+    ret = 0.3 * pred + rng.normal(0, 0.004, 400)
+    p = stats.norm.cdf(pred / 0.004)
+    up, called = ret > 0, pred > 0
+    hits = int((up == called).sum())
+    low, high = proportion_confint(hits, len(up), alpha=0.05, method="wilson")
+    return {"x": x.tolist(), "y": y.tolist(), "delta": delta, "rls": rls,
+            "pred": pred.tolist(), "ret": ret.tolist(), "p": p.tolist(),
+            "brier": float(brier_score_loss(up, p)), "log_loss": float(log_loss(up, p)),
+            "auc": float(roc_auc_score(up, p)), "mcc": float(matthews_corrcoef(up, called)),
+            "hits": hits, "wilson": [float(low), float(high)],
+            "spearman": float(stats.spearmanr(pred, ret).statistic)}
+
+
 def checks_reference():
     """Independent values for formulas that had no library check (0.37, #376): the deflated
     Sharpe (Bailey & Lopez de Prado 2014), the chance of a target before a stop (scale function of
@@ -457,7 +489,7 @@ def checks_reference():
     atr[period - 1] = tr.iloc[:period].mean()
     for i in range(period, n):
         atr[i] = (atr[i - 1] * (period - 1) + tr.iloc[i]) / period
-    return {"evaluate": evaluate_reference(), "deflated_sharpe": dsr, "target_first": tf, "chance_of_fall": fall,
+    return {"learner": learner_reference(), "evaluate": evaluate_reference(), "deflated_sharpe": dsr, "target_first": tf, "chance_of_fall": fall,
             "atr_wilder": {"period": period, "high": high.tolist(), "low": low.tolist(), "close": close.tolist(),
                            "atr": [None if math.isnan(v) else v for v in atr]}}
 

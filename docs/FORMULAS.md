@@ -384,6 +384,58 @@ nothing later (§6.5).
 - **Why higher than 2:** with hundreds of factors tried across the field, t ≥ 2 lets too many
   false discoveries through, so a new rule needs t ≥ 3 (Harvey, Liu & Zhu 2016).
 
+### 6.7 The self-learner: recursive least squares with forgetting
+- **The idea:** a regression that updates itself after each outcome. Each new result counts
+  fully, and older ones fade by a factor λ per step, so the model follows a market that changes.
+- **The formula:** with input x and outcome y,
+  - k = P·x / (λ + xᵀ·P·x);
+  - w ← w + k·(y − wᵀx);
+  - P ← (P − k·xᵀ·P) / λ.
+  - Started at w = 0 and P = δ·I, it is exactly the exponentially weighted ridge regression
+    w = (λⁿ·I/δ + Σ λⁿ⁻ⁱ·xᵢxᵢᵀ)⁻¹ · Σ λⁿ⁻ⁱ·xᵢyᵢ.
+- **Its failure mode:** when the inputs carry no new information, P grows as λ⁻ⁿ ("wind-up")
+  and the next update can be huge. The guard resets P when ‖w‖ or trace(P) passes `BLOW_UP`.
+- **Used:** §26-E and §27 (`analysis::learner`).
+- **Checked:** against the weighted-ridge closed form solved by numpy, to 1e-9, for λ = 1 and
+  λ = 0.995 (`the_learner_and_its_scorecard_match_independent_implementations`).
+- **References:** Haykin, *Adaptive Filter Theory* (the RLS algorithm).
+
+### 6.8 Scoring a direction forecast
+- **Rates and their intervals:** the hit rate, and P(up | called up) = rises after up calls ÷ up
+  calls, each with a Wilson 95% interval:
+  - (p̂ + z²/2n ± z·√(p̂(1 − p̂)/n + z²/4n²)) / (1 + z²/n), with z = 1.96.
+  - It stays inside [0, 1] and is right for small n, where p̂ ± 1.96·√(p̂(1 − p̂)/n) is not.
+- **The bar for a hit rate** is the commoner outcome's share (always guessing it), not 50%.
+- **Matthews correlation:** (TP·TN − FP·FN) / √((TP+FP)(TP+FN)(TN+FP)(TN+FN)). It is 0 for
+  guessing and 1 for perfect, whatever the base rate.
+- **Brier score:** the mean of (p − y)². Its skill is 1 − Brier ÷ the Brier of always forecasting
+  the base rate; below 0 means worse than knowing nothing.
+- **Log loss:** the mean of −(y·ln p + (1 − y)·ln(1 − p)).
+- **ROC AUC:** the chance that a random rise got a higher forecast than a random fall
+  (Mann–Whitney, ties counted half). 0.5 is no skill.
+- **Information coefficient:** Spearman's correlation of the forecast with the outcome.
+- **Out-of-sample R²:** 1 − Σ(y − ŷ)² / Σy², against a forecast of zero (Campbell & Thompson
+  2008).
+- **Used:** §27 (`analysis::scorecard`).
+- **Checked:** Brier, log loss, AUC and MCC against scikit-learn, the Wilson interval against
+  statsmodels and Spearman against scipy, to 1e-12
+  (`the_learner_and_its_scorecard_match_independent_implementations`).
+- **References:**
+  - Wilson (1927), *J. American Statistical Association* 22;
+  - Brier (1950), *Monthly Weather Review* 78;
+  - Matthews (1975), *Biochimica et Biophysica Acta* 405;
+  - Campbell & Thompson (2008), *Review of Financial Studies* 21.
+
+### 6.9 Drift: Page's CUSUM
+- **The idea:** add up how much worse the model did than a benchmark, one prediction at a
+  time, and sound the alarm when the running total passes a limit h. It never goes below zero,
+  so a good spell can't bank credit against a later bad one.
+- **The formula:** S₀ = 0; Sₜ = max(0, Sₜ₋₁ + dₜ − k), alarm when Sₜ > h. Here dₜ is the model's
+  log loss minus the base rate's on prediction t; k and h are fixed from the backtest before the
+  live run (§27).
+- **Used:** §27's pause.
+- **References:** Page (1954), *Biometrika* 41.
+
 ---
 
 ## 7. Sizing

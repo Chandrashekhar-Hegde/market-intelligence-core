@@ -90,7 +90,10 @@ impl Rls {
     pub fn healthy(&self) -> bool {
         let norm = self.w.iter().map(|v| v * v).sum::<f64>().sqrt();
         let trace: f64 = (0..4).map(|i| self.p[i][i]).sum();
-        self.w.iter().chain(self.p.iter().flatten()).all(|v| v.is_finite())
+        self.w
+            .iter()
+            .chain(self.p.iter().flatten())
+            .all(|v| v.is_finite())
             && norm <= BLOW_UP
             && trace <= BLOW_UP
     }
@@ -105,6 +108,9 @@ impl Rls {
         true
     }
 }
+
+/// A prediction waiting to be scored: (inputs, price at the mark, time, mark, prediction, P(up)).
+type Pending = ([f64; 4], f64, i64, u32, f64, Option<f64>);
 
 /// One prediction, scored once its 30 minutes ended.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -133,7 +139,7 @@ pub struct Learner<'a> {
     last_close: f64,
     r2: f64,
     n: f64,
-    pending: Option<([f64; 4], f64, i64, u32, f64, Option<f64>)>,
+    pending: Option<Pending>,
     at_mark: BTreeMap<u32, f64>,
     errors: VecDeque<f64>,
     /// Every prediction with its outcome, oldest first.
@@ -163,12 +169,18 @@ impl<'a> Learner<'a> {
         }
     }
 
+    /// The latest prediction, not yet scored: (made at, mark, prediction, P(up)).
+    pub fn pending(&self) -> Option<(i64, u32, f64, Option<f64>)> {
+        self.pending.map(|p| (p.2, p.3, p.4, p.5))
+    }
+
     /// P(up) for a prediction, from the errors seen so far.
     fn p_up(&self, pred: f64) -> Option<f64> {
         if self.errors.len() < ERRORS_MIN {
             return None;
         }
-        let rms = (self.errors.iter().map(|e| e * e).sum::<f64>() / self.errors.len() as f64).sqrt();
+        let rms =
+            (self.errors.iter().map(|e| e * e).sum::<f64>() / self.errors.len() as f64).sqrt();
         let z = Normal::new(0.0, 1.0).ok()?;
         (rms > 0.0).then(|| z.cdf(pred / rms))
     }
@@ -234,13 +246,100 @@ impl Strategy for Learner<'_> {
         }
         let side = if pred > 0.0 { Side::Long } else { Side::Short };
         // No protective stop (a level no price reaches), out 30 minutes later.
-        let stop = if side == Side::Long { 0.0 } else { c.close * 1e6 };
+        let stop = if side == Side::Long {
+            0.0
+        } else {
+            c.close * 1e6
+        };
         Some(Order {
             side,
             entry: Entry::NextOpen,
             stop,
             exit_by: c.t + 30 * 60,
         })
+    }
+}
+
+/// Sessions of live record before the hit-rate rule can pause it, and sessions a paused model
+/// waits after its CUSUM clears (§27, fixed before the run).
+pub const SESSIONS_TO_JUDGE: usize = 20;
+pub const SESSIONS_TO_RESUME: usize = 10;
+
+/// §27's drift alarm over the live record, rebuilt from the recorded predictions in order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Watch {
+    /// Page's CUSUM of (log loss − the base rate's), with its k and h.
+    pub cusum: f64,
+    pub k: f64,
+    pub h: f64,
+    /// The day the alarm paused it, and why.
+    pub paused_since: Option<i64>,
+    pub reason: Option<String>,
+    sessions: Vec<i64>,
+    cleared_at: Option<usize>,
+}
+
+impl Watch {
+    pub fn new(k: f64, h: f64) -> Self {
+        Watch {
+            cusum: 0.0,
+            k,
+            h,
+            paused_since: None,
+            reason: None,
+            sessions: Vec::new(),
+            cleared_at: None,
+        }
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused_since.is_some()
+    }
+
+    /// One scored prediction on `day`, `d` its log loss minus the base rate's.
+    pub fn add(&mut self, day: i64, d: f64) {
+        if self.sessions.last() != Some(&day) {
+            self.sessions.push(day);
+        }
+        self.cusum = (self.cusum + d - self.k).max(0.0);
+        if self.cusum > self.h && !self.paused() {
+            self.paused_since = Some(day);
+            self.reason = Some(
+                "its chances have been worse than always giving the usual share of rises, by more than its alarm allows"
+                    .to_string(),
+            );
+            self.cleared_at = None;
+        }
+        if self.paused() && self.cusum <= self.h && self.cleared_at.is_none() {
+            self.cleared_at = Some(self.sessions.len());
+        }
+        if let Some(at) = self.cleared_at
+            && self.sessions.len() >= at + SESSIONS_TO_RESUME
+            && self.cusum <= self.h
+        {
+            self.paused_since = None;
+            self.reason = None;
+            self.cleared_at = None;
+        }
+    }
+
+    /// The hit-rate rule, after `SESSIONS_TO_JUDGE` sessions: the live hit rate's upper bound
+    /// below the commoner outcome's share pauses it.
+    pub fn judge(&mut self, day: i64, hit_high: f64, majority: f64) {
+        if self.sessions.len() >= SESSIONS_TO_JUDGE && hit_high < majority && !self.paused() {
+            self.paused_since = Some(day);
+            self.reason = Some(format!(
+                "after {} sessions its hit rate is below always guessing the commoner side ({:.1}% at most, against {:.1}%)",
+                self.sessions.len(),
+                hit_high * 100.0,
+                majority * 100.0
+            ));
+            self.cleared_at = None;
+        }
+    }
+
+    pub fn sessions(&self) -> usize {
+        self.sessions.len()
     }
 }
 
@@ -258,7 +357,11 @@ mod tests {
             let x1 = (i as f64 * 0.37).sin();
             r.learn(&[1.0, x1, 0.0, 0.0], 2.0 + 3.0 * x1);
         }
-        assert!((r.w[0] - 2.0).abs() < 1e-5 && (r.w[1] - 3.0).abs() < 1e-5, "{:?}", r.w);
+        assert!(
+            (r.w[0] - 2.0).abs() < 1e-5 && (r.w[1] - 3.0).abs() < 1e-5,
+            "{:?}",
+            r.w
+        );
     }
 
     /// A weight pushed to infinity or a wound-up P is reset to the prior, and only then.
@@ -284,7 +387,10 @@ mod tests {
                 break;
             }
         }
-        assert!(reset_at.is_some_and(|i| (635..650).contains(&i)), "{reset_at:?}");
+        assert!(
+            reset_at.is_some_and(|i| (635..650).contains(&i)),
+            "{reset_at:?}"
+        );
     }
 
     /// Every prediction is scored once its 30 minutes end, with the return that followed.
@@ -315,8 +421,55 @@ mod tests {
         assert_eq!(l.scored.len(), 10, "{:?}", l.scored);
         let s = l.scored[0];
         assert_eq!(s.mark, 615);
-        assert!((s.ret - (1.0001f64.powi(30) - 1.0)).abs() < 1e-12, "{}", s.ret);
-        assert!(l.scored.iter().all(|s| s.p_up.is_none()), "no P(up) before 30 errors");
+        assert!(
+            (s.ret - (1.0001f64.powi(30) - 1.0)).abs() < 1e-12,
+            "{}",
+            s.ret
+        );
+        assert!(
+            l.scored.iter().all(|s| s.p_up.is_none()),
+            "no P(up) before 30 errors"
+        );
         assert_eq!(l.resets, 0);
+    }
+
+    /// A model worse than the base rate is paused; one that recovers resumes only after its
+    /// CUSUM clears and 10 more sessions pass. Steps of 1/16 are exact in floating point.
+    #[test]
+    fn the_drift_alarm_pauses_a_bad_model_and_resumes_only_after_it_recovers() {
+        let step = 0.0625;
+        let mut w = Watch::new(0.0, 1.0);
+        for i in 0..30 {
+            w.add(1, step); // worse than the base rate by 1/16 nat a prediction
+            assert_eq!(w.paused(), i >= 16, "{i}: {}", w.cusum); // 17 × 1/16 > 1
+        }
+        assert_eq!(w.paused_since, Some(1));
+        assert!(
+            w.reason
+                .as_deref()
+                .unwrap()
+                .contains("worse than always giving the usual share")
+        );
+        // Better from day 2: 1.875 → 1.25 on day 2, → 0.625 on day 3, cleared on the 3rd session.
+        for day in 2..=12 {
+            for _ in 0..10 {
+                w.add(day, -step);
+            }
+            assert!(w.paused(), "still paused on day {day}");
+        }
+        for _ in 0..10 {
+            w.add(13, -step);
+        }
+        assert!(!w.paused(), "resumed 10 sessions after clearing: {w:?}");
+        // The hit-rate rule needs 20 sessions.
+        let mut h = Watch::new(0.0, 1e9);
+        for day in 0..19 {
+            h.add(day, 0.0);
+        }
+        h.judge(18, 0.45, 0.53);
+        assert!(!h.paused());
+        h.add(19, 0.0);
+        h.judge(19, 0.45, 0.53);
+        assert!(h.paused() && h.reason.as_deref().unwrap().contains("20 sessions"));
     }
 }

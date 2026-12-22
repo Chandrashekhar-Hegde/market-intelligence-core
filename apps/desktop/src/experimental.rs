@@ -4,7 +4,7 @@
 use gpui_kit::component::{
     ActiveTheme as _,
     button::{Button, ButtonVariants as _},
-    v_flex,
+    h_flex, v_flex,
 };
 use gpui_kit::{
     AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
@@ -19,11 +19,12 @@ pub struct ExperimentalView {
     potential: Option<serde_json::Value>,
     intraday: Option<serde_json::Value>,
     structure: Option<serde_json::Value>,
+    learner: Option<serde_json::Value>,
     /// The study's request has answered (or failed); the news record can take longer.
     loaded: bool,
     /// The full test tables are shown (0.30: each card's verdict first, the tables on a click).
     show_tests: bool,
-    _tasks: [Task<()>; 4],
+    _tasks: [Task<()>; 5],
 }
 
 impl ExperimentalView {
@@ -34,6 +35,7 @@ impl ExperimentalView {
             potential: None,
             intraday: None,
             structure: None,
+            learner: None,
             loaded: false,
             show_tests: false,
             // Two requests, so the slow news record never holds up the study.
@@ -82,6 +84,24 @@ impl ExperimentalView {
                             .await;
                     }
                 }),
+                // The learner predicts each half hour: asked again every minute.
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        let v = api::learner().await.ok();
+                        if this
+                            .update(cx, |e, cx| {
+                                e.learner = v;
+                                cx.notify();
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(60))
+                            .await;
+                    }
+                }),
                 cx.spawn(async move |this, cx| {
                     let c = api::calibration().await.ok();
                     this.update(cx, |e, cx| {
@@ -93,6 +113,136 @@ impl ExperimentalView {
             ],
         }
     }
+}
+
+fn rate_words(r: &serde_json::Value) -> String {
+    if r["n"].as_u64() == Some(0) {
+        return "— (none yet)".to_string();
+    }
+    let f = |k: &str| r[k].as_f64().unwrap_or(0.0) * 100.0;
+    format!("{:.1}% ({:.1}–{:.1}%, 95%)", f("rate"), f("low"), f("high"))
+}
+
+/// The self-learner's state in a sentence (§27).
+pub fn learner_status(v: &serde_json::Value) -> String {
+    match v["status"].as_str().unwrap_or("") {
+        "live" => format!(
+            "Running in shadow on {} shares; it predicts at each half hour from 10:15 to 14:45 and is scored 30 minutes later.",
+            v["shares"]
+        ),
+        "paused" => format!(
+            "Paused since {}: {}. It keeps learning and being scored; its predictions are hidden until it recovers.",
+            v["paused_since"].as_str().unwrap_or("today"),
+            v["reason"].as_str().unwrap_or("its record turned bad")
+        ),
+        "off" => "Turned off.".to_string(),
+        _ => "Waiting for the next NSE half hour (10:15 to 14:45).".to_string(),
+    }
+}
+
+/// One of today's predictions in a sentence.
+pub fn learner_prediction(r: &serde_json::Value) -> String {
+    let sym = r["symbol"].as_str().unwrap_or("").trim_end_matches(".NS");
+    let p = r["p_up"]
+        .as_f64()
+        .map_or(String::new(), |p| format!(", chance up {:.0}%", p * 100.0));
+    format!(
+        "{sym}: {} from {} to {} ({} expected{p})",
+        match r["call"].as_str().unwrap_or("") {
+            "up" => "up",
+            "down" => "down",
+            _ => "too small to trade",
+        },
+        r["mark"].as_str().unwrap_or(""),
+        r["until"].as_str().unwrap_or(""),
+        crate::fmt::pct(r["pred"].as_f64().unwrap_or(0.0)),
+    )
+}
+
+/// A scorecard's key numbers in sentences: the chances, the hit rate against guessing, the
+/// forecasts' quality and the trades after costs.
+pub fn learner_card_lines(c: &serde_json::Value) -> Vec<String> {
+    let f = |k: &str| c[k].as_f64().unwrap_or(0.0);
+    vec![
+        format!(
+            "Out of {} predictions, the share rose {} of the time. After an up call it rose {}; after a down call, {}.",
+            crate::fmt::count(c["n"].as_u64().unwrap_or(0) as usize),
+            rate_words(&c["up"]),
+            rate_words(&c["up_given_called_up"]),
+            rate_words(&c["up_given_called_down"]),
+        ),
+        format!(
+            "It called the direction right {}; always guessing the commoner side was right {:.1}%.",
+            rate_words(&c["hit"]),
+            f("majority") * 100.0
+        ),
+        format!(
+            "Its chances were {} than always saying {:.0}%. Given a rise and a fall, it gave the rise the higher chance {:.1}% of the time (a coin: 50%).",
+            if f("brier_skill") < 0.0 {
+                "worse"
+            } else {
+                "better"
+            },
+            c["up"]["rate"].as_f64().unwrap_or(0.5) * 100.0,
+            f("auc") * 100.0,
+        ),
+        format!(
+            "Calls big enough to trade: {}, right {}, averaging {} each after 0.126% costs.",
+            crate::fmt::count(c["trades"].as_u64().unwrap_or(0) as usize),
+            rate_words(&c["traded_hit"]),
+            crate::fmt::pct(f("mean_after_cost")),
+        ),
+    ]
+}
+
+/// The truth table's rows: (label, rose, fell).
+pub fn learner_truth(c: &serde_json::Value) -> [(&'static str, u64, u64); 3] {
+    let t = &c["truth"];
+    let n = |k: &str| t[k].as_u64().unwrap_or(0);
+    [
+        ("Called up, traded", n("up_up"), n("up_down")),
+        ("Called down, traded", n("down_up"), n("down_down")),
+        ("No trade", n("none_up"), n("none_down")),
+    ]
+}
+
+/// A heat-map cell: (hit rate, tint in −1..1), or nothing.
+pub type HeatCell = Option<(f64, f64)>;
+
+/// The half hour × year heat map: rows, columns and each cell's (hit rate, tint in −1..1).
+/// The tint is the hit rate against always guessing the commoner side, full at 5 points.
+pub fn learner_heat(
+    cells: &serde_json::Value,
+    majority: f64,
+) -> (Vec<String>, Vec<String>, Vec<Vec<HeatCell>>) {
+    let cells = cells.as_array().cloned().unwrap_or_default();
+    let mut rows: Vec<String> = cells
+        .iter()
+        .filter_map(|c| c["row"].as_str().map(String::from))
+        .collect();
+    let mut cols: Vec<String> = cells
+        .iter()
+        .filter_map(|c| c["col"].as_str().map(String::from))
+        .collect();
+    rows.sort();
+    rows.dedup();
+    cols.sort();
+    cols.dedup();
+    let grid = rows
+        .iter()
+        .map(|r| {
+            cols.iter()
+                .map(|col| {
+                    cells
+                        .iter()
+                        .find(|c| c["row"] == r.as_str() && c["col"] == col.as_str())
+                        .and_then(|c| c["hit"]["rate"].as_f64())
+                        .map(|h| (h, (h - majority) / 0.05))
+                })
+                .collect()
+        })
+        .collect();
+    (rows, cols, grid)
 }
 
 /// The news-moved leans' live record in a sentence, from `/api/v1/calibration`'s `news_flips`.
@@ -385,6 +535,135 @@ pub fn candidates(rows: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+impl ExperimentalView {
+    /// §27: the self-learner's shadow run, its numbers, truth table and heat map.
+    fn learner_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let mut card = ui::card(cx).mt_3().child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::BOLD)
+                .child("The self-learner (every half hour): failed its test"),
+        );
+        let Some(v) = self.learner.as_ref() else {
+            return card.child(div().text_sm().child("Loading…"));
+        };
+        card = card
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(v["warning"].as_str().unwrap_or("").to_string()),
+            )
+            .child(div().text_sm().child(learner_status(v)))
+            .children(
+                v["today"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .take(12)
+                    .map(|r| div().text_sm().child(learner_prediction(r))),
+            );
+        if let Some(live) = v["live"].as_object() {
+            card = card.child(
+                div()
+                    .mt_2()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!(
+                        "Live record ({})",
+                        match live.get("sessions").and_then(|n| n.as_u64()).unwrap_or(0) {
+                            1 => "1 session".to_string(),
+                            n => format!("{n} sessions"),
+                        }
+                    )),
+            );
+            card = card.children(
+                learner_card_lines(&live["card"])
+                    .into_iter()
+                    .map(|l| div().text_sm().child(l)),
+            );
+        }
+        let b = &v["backtest"]["all"];
+        card = card
+            .child(
+                div()
+                    .mt_2()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Its test: NSE's 100 most traded shares, 2023–26"),
+            )
+            .children(
+                learner_card_lines(b)
+                    .into_iter()
+                    .map(|l| div().text_sm().child(l)),
+            );
+        // The truth table.
+        let cell = |s: String| div().w(tokens::HEAT_CELL_W).text_sm().child(s);
+        let mut table = v_flex().mt_2().child(
+            h_flex()
+                .child(
+                    div()
+                        .w(tokens::RANGE_BAR_W)
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("What followed"),
+                )
+                .child(cell("Rose".into()))
+                .child(cell("Fell".into())),
+        );
+        for (label, up, down) in learner_truth(b) {
+            table = table.child(
+                h_flex()
+                    .child(div().w(tokens::RANGE_BAR_W).text_sm().child(label))
+                    .child(cell(crate::fmt::count(up as usize)))
+                    .child(cell(crate::fmt::count(down as usize))),
+            );
+        }
+        card = card.child(table);
+        if !self.show_tests {
+            return card.child(
+                div().text_xs().text_color(muted).child(
+                    "The heat map by half hour and year is under \"How these were tested\".",
+                ),
+            );
+        }
+        // The heat map: hit rate by half hour × year, tinted against always guessing.
+        let (rows, cols, grid) = learner_heat(
+            &v["backtest"]["heat_mark_year"],
+            b["majority"].as_f64().unwrap_or(0.5),
+        );
+        let mut heat = v_flex().mt_2().child(
+            h_flex()
+                .child(div().w(tokens::HEAT_CELL_W).text_xs().child("Half hour"))
+                .children(cols.iter().map(|c| {
+                    div()
+                        .w(tokens::HEAT_CELL_W)
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(c.clone())
+                })),
+        );
+        for (r, line) in rows.iter().zip(grid) {
+            heat = heat.child(
+                h_flex()
+                    .child(div().w(tokens::HEAT_CELL_W).text_xs().child(r.clone()))
+                    .children(line.into_iter().map(|c| {
+                        let d = div().w(tokens::HEAT_CELL_W).text_xs();
+                        match c {
+                            Some((h, x)) => d
+                                .bg(tokens::heat(x, cx))
+                                .child(format!("{:.1}%", h * 100.0)),
+                            None => d.child("–"),
+                        }
+                    })),
+            );
+        }
+        card.child(div().mt_2().text_sm().font_weight(FontWeight::SEMIBOLD).child("Right calls by half hour and year (green beats always guessing, red loses to it)"))
+            .child(heat)
+    }
+}
+
 impl Render for ExperimentalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.loaded {
@@ -463,6 +742,7 @@ impl Render for ExperimentalView {
                         rows
                     })),
             )
+            .child(self.learner_card(cx))
             .child(div().mt_3().text_lg().font_weight(FontWeight::BOLD).child("Day trades"))
             .child(self.day.clone())
             .child(
@@ -623,5 +903,52 @@ mod tests {
         );
         let empty = serde_json::json!({"news_flips": {"recorded": 3, "after_1_session": {"n": 0}}});
         assert!(super::news_flips_line(&empty).ends_with("none scored yet."));
+    }
+
+    #[test]
+    fn the_learner_reads_as_sentences_with_its_truth_table_and_heat_map() {
+        use super::*;
+        let v: serde_json::Value = serde_json::json!({
+            "status": "paused", "paused_since": "2026-12-23", "shares": 100,
+            "reason": "its chances have been worse than always giving the usual share of rises, by more than its alarm allows",
+        });
+        assert!(learner_status(&v).starts_with("Paused since 2026-12-23: its chances"));
+        assert_eq!(
+            rate_words(&serde_json::json!({"n": 0, "rate": 0.0})),
+            "— (none yet)"
+        );
+        let r = serde_json::json!({"symbol": "RELIANCE.NS", "mark": "10:15", "until": "10:45", "pred": 0.0015, "p_up": 0.58, "call": "up"});
+        assert_eq!(
+            learner_prediction(&r),
+            "RELIANCE: up from 10:15 to 10:45 (+0.15% expected, chance up 58%)"
+        );
+        let rate = |x: f64| serde_json::json!({"rate": x, "low": x - 0.001, "high": x + 0.001});
+        let c = serde_json::json!({
+            "n": 956003, "up": rate(0.468), "up_given_called_up": rate(0.470), "up_given_called_down": rate(0.466),
+            "hit": rate(0.5037), "majority": 0.5319, "brier_skill": -0.013, "auc": 0.503,
+            "trades": 33642, "traded_hit": rate(0.496), "mean_after_cost": -0.00115, "t_clustered": -17.5,
+            "truth": {"up_up": 7957, "up_down": 9269, "down_up": 7689, "down_down": 8727, "none_up": 431824, "none_down": 490537},
+        });
+        let lines = learner_card_lines(&c);
+        assert!(
+            lines[0].contains("9,56,003") && lines[0].contains("47.0%"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[1].contains("50.4%") && lines[1].contains("53.2%"),
+            "{lines:?}"
+        );
+        assert!(lines[2].starts_with("Its chances were worse"), "{lines:?}");
+        assert!(lines[3].contains("−0.11%"), "{lines:?}");
+        assert_eq!(learner_truth(&c)[0], ("Called up, traded", 7957, 9269));
+        let cells = serde_json::json!([
+            {"row": "09:45", "col": "2023", "hit": {"rate": 0.58}},
+            {"row": "09:45", "col": "2024", "hit": {"rate": 0.48}},
+            {"row": "10:15", "col": "2023", "hit": {"rate": 0.53}},
+        ]);
+        let (rows, cols, grid) = learner_heat(&cells, 0.53);
+        assert_eq!((rows.len(), cols.len()), (2, 2));
+        assert!((grid[0][0].unwrap().1 - 1.0).abs() < 1e-9 && grid[0][1].unwrap().1 < -0.99);
+        assert_eq!(grid[1][1], None);
     }
 }

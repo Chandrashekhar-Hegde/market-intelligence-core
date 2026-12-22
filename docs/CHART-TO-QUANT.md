@@ -1358,6 +1358,9 @@ with numbers.
        - The mean is already positive (worse than the base rate), so with k = 0 the alarm will
          pause the shadow run within its first session. That is the remedy doing its job: the
          model keeps learning and being scored, and the app shows why it is paused.
+   - **The shadow run** starts on 23 Dec 2026 (`/api/v1/learner`, Experimental). On 22 Dec's
+     real minutes, replayed after the close, it predicted RELIANCE at 14:45 and scored that
+     prediction at 15:15; warmed on 60 sessions of Upstox minutes it gave P(up) 51.3%.
 
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be

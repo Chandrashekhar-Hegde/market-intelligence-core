@@ -1122,6 +1122,11 @@ pub async fn intraday_signals() -> Result<Value, String> {
     get("/api/v1/intraday_signals").await
 }
 
+/// The self-learner's shadow run, its live and backtest scorecards (§27).
+pub async fn learner() -> Result<Value, String> {
+    get("/api/v1/learner").await
+}
+
 /// Day trading in one answer: intraday and structure signals or the last session's, records,
 /// tests and the 09:20 day trade (0.31).
 pub async fn daytrading() -> Result<Value, String> {

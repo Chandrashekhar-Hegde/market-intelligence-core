@@ -277,3 +277,34 @@ Add an entry in the same PR as the fix.
 - **Found by:** CI.
 - **Fix:** wait, then retry the wheel once before failing.
 - **Guard:** `tests/browser/smoke.mjs` (the retried wheel).
+
+## 10. A live model goes wrong (runbook)
+
+### 10a. A self-learning model can go rogue while nobody watches (22 Dec 2026, §27)
+- **What happened:** nothing yet. The owner asked for a remedy before the self-learner's shadow
+  run started on 23 Dec. It failed its test (§27), so it can only be shown in Experimental, but a
+  live learner can still break in ways the backtest didn't.
+- **Root cause (the ways it can break):**
+  - bad input: a stale or gappy minute feed teaches it a move that didn't happen;
+  - wind-up: with no new information, P grows as λ⁻ⁿ until one update throws the weights far off;
+  - drift: the market changes and its forecasts become worse than knowing nothing.
+- **Found by:** the owner's request; the plan for 0.40.
+- **Fix: what the app does on its own:**
+  - stale (latest minute over 5 minutes old) or gappy (under 90% of the session's minutes) →
+    that share is skipped at that mark, with why, in `/api/v1/learner`'s `skipped`;
+  - ‖w‖ or trace(P) past 1e6, or anything non-finite → that model resets to its prior and is
+    counted (`resets`). The live model is rebuilt from the warm-up and today's minutes at every
+    mark, so a reset lasts one mark at most;
+  - Page's CUSUM of log loss against the base rate passes h (1.10, fixed from the backtest), or
+    after 20 sessions its hit rate's upper bound falls below always guessing → **Paused**. It
+    keeps learning and being scored, its predictions are hidden, and the screen says why. It
+    resumes 10 sessions after the CUSUM clears.
+- **What a person does:**
+  - Settings → "Is it working?" has its row: when it last ran, predictions recorded, skipped
+    shares, paused or not;
+  - to turn it off at once: set `GM_LEARNER_OFF=1` on Railway (it redeploys);
+  - its record is `/data/learner.jsonl`, one line per scored prediction; the live scorecard is
+    rebuilt from it, so deleting a bad line and reloading corrects it.
+- **Guard:** `a_mark_predicts_from_a_good_feed_and_skips_a_stale_or_gappy_one`,
+  `the_guard_resets_a_blown_up_model_and_leaves_a_healthy_one` and
+  `the_drift_alarm_pauses_a_bad_model_and_resumes_only_after_it_recovers`.

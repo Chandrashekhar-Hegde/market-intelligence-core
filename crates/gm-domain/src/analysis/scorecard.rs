@@ -191,7 +191,11 @@ pub fn auc(s: &[f64], y: &[bool]) -> f64 {
 /// Matthews correlation of a 2×2 table (tp, fp, fn, tn).
 pub fn mcc(tp: f64, fp: f64, fneg: f64, tn: f64) -> f64 {
     let d = ((tp + fp) * (tp + fneg) * (tn + fp) * (tn + fneg)).sqrt();
-    if d == 0.0 { 0.0 } else { (tp * tn - fp * fneg) / d }
+    if d == 0.0 {
+        0.0
+    } else {
+        (tp * tn - fp * fneg) / d
+    }
 }
 
 /// The scorecard of `rows`; None when empty.
@@ -233,12 +237,22 @@ pub fn card(rows: &[Row], seed: u64) -> Option<Card> {
     let specificity = tnf / (tnf + fpf);
     let f1 = 2.0 * precision * recall / (precision + recall);
     // Probabilities.
-    let probs: Vec<(f64, bool)> = rows.iter().filter_map(|r| r.p_up.map(|p| (p, r.up()))).collect();
+    let probs: Vec<(f64, bool)> = rows
+        .iter()
+        .filter_map(|r| r.p_up.map(|p| (p, r.up())))
+        .collect();
     let yv = |b: bool| if b { 1.0 } else { 0.0 };
     let pbase = probs.iter().filter(|p| p.1).count() as f64 / probs.len().max(1) as f64;
-    let mean_of = |f: &dyn Fn(&(f64, bool)) -> f64| probs.iter().map(f).sum::<f64>() / probs.len() as f64;
+    let mean_of =
+        |f: &dyn Fn(&(f64, bool)) -> f64| probs.iter().map(f).sum::<f64>() / probs.len() as f64;
     let clip = |p: f64| p.clamp(LOG_LOSS_EPS, 1.0 - LOG_LOSS_EPS);
-    let ll = |p: f64, y: bool| -(if y { clip(p).ln() } else { (1.0 - clip(p)).ln() });
+    let ll = |p: f64, y: bool| {
+        -(if y {
+            clip(p).ln()
+        } else {
+            (1.0 - clip(p)).ln()
+        })
+    };
     let (brier, brier_base, log_loss, log_loss_base, auc_v, reliability) = if probs.is_empty() {
         (f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, Vec::new())
     } else {
@@ -273,7 +287,10 @@ pub fn card(rows: &[Row], seed: u64) -> Option<Card> {
     let mean_after_cost = numeric::mean(&res);
     // Placebo: the same number of calls with a random side on any row, less the same cost.
     let cost = traded.first().map_or(0.0, |r| r.cost);
-    let pool: Vec<f64> = rows.iter().flat_map(|r| [r.ret - cost, -r.ret - cost]).collect();
+    let pool: Vec<f64> = rows
+        .iter()
+        .flat_map(|r| [r.ret - cost, -r.ret - cost])
+        .collect();
     Some(Card {
         n,
         up: rate(ups, n),
@@ -301,7 +318,10 @@ pub fn card(rows: &[Row], seed: u64) -> Option<Card> {
         ic: spearman(&pred, &ret),
         r2_oos: 1.0 - sse / sst,
         trades: traded.len(),
-        traded_hit: rate(traded.iter().filter(|r| r.called_up() == r.up()).count(), traded.len()),
+        traded_hit: rate(
+            traded.iter().filter(|r| r.called_up() == r.up()).count(),
+            traded.len(),
+        ),
         mean_after_cost,
         t_clustered: evaluate::clustered_t(&res, &days),
         placebo_p: evaluate::placebo_p(mean_after_cost, &pool, traded.len(), PLACEBO_DRAWS, seed),
@@ -320,18 +340,29 @@ pub struct Cell {
 }
 
 /// Hit rate and traded average after costs for each (row, column) key.
-pub fn heat(rows: &[Row], row_key: impl Fn(&Row) -> String, col_key: impl Fn(&Row) -> String) -> Vec<Cell> {
+pub fn heat(
+    rows: &[Row],
+    row_key: impl Fn(&Row) -> String,
+    col_key: impl Fn(&Row) -> String,
+) -> Vec<Cell> {
     let mut by: BTreeMap<(String, String), Vec<&Row>> = BTreeMap::new();
     for r in rows {
         by.entry((row_key(r), col_key(r))).or_default().push(r);
     }
     by.into_iter()
         .map(|((row, col), v)| {
-            let res: Vec<f64> = v.iter().filter(|r| r.traded()).map(|r| r.result()).collect();
+            let res: Vec<f64> = v
+                .iter()
+                .filter(|r| r.traded())
+                .map(|r| r.result())
+                .collect();
             Cell {
                 row,
                 col,
-                hit: rate(v.iter().filter(|r| r.called_up() == r.up()).count(), v.len()),
+                hit: rate(
+                    v.iter().filter(|r| r.called_up() == r.up()).count(),
+                    v.len(),
+                ),
                 mean_after_cost: (!res.is_empty()).then(|| numeric::mean(&res)),
                 trades: res.len(),
             }
@@ -344,7 +375,9 @@ pub fn strength_deciles(rows: &[Row]) -> Vec<usize> {
     let size: Vec<f64> = rows.iter().map(|r| r.pred.abs()).collect();
     let r = ranks(&size);
     let n = rows.len() as f64;
-    r.iter().map(|x| ((x - 1.0) / n * 10.0).floor() as usize + 1).collect()
+    r.iter()
+        .map(|x| ((x - 1.0) / n * 10.0).floor() as usize + 1)
+        .collect()
 }
 
 #[cfg(test)]
@@ -378,7 +411,14 @@ mod tests {
         let c = card(&rows, 1).unwrap();
         assert_eq!(
             c.truth,
-            Truth { up_up: 1, up_down: 1, down_up: 1, down_down: 1, none_up: 1, none_down: 0 }
+            Truth {
+                up_up: 1,
+                up_down: 1,
+                down_up: 1,
+                down_down: 1,
+                none_up: 1,
+                none_down: 0
+            }
         );
         // Direction by sign: tp 2 (rows 0, 4), fp 1, fn 1, tn 1.
         assert_eq!((c.hit.hits, c.hit.n), (3, 5));
@@ -396,7 +436,11 @@ mod tests {
         // Traded, after the 0.1% cost: up then up +1.9%, up then down −1.1%, down then down
         // +1.9%, down then up −1.1%.
         assert_eq!(c.trades, 4);
-        assert!((c.mean_after_cost - 0.004).abs() < 1e-12, "{}", c.mean_after_cost);
+        assert!(
+            (c.mean_after_cost - 0.004).abs() < 1e-12,
+            "{}",
+            c.mean_after_cost
+        );
         assert_eq!((c.traded_hit.hits, c.traded_hit.n), (2, 4));
     }
 
@@ -413,7 +457,13 @@ mod tests {
         assert_eq!(c.hit.rate, 1.0);
         assert!((c.mcc - 1.0).abs() < 1e-12 && (c.auc - 1.0).abs() < 1e-12);
         assert!(c.brier < 1e-20 && (c.r2_oos - 1.0).abs() < 1e-12);
-        let flat: Vec<Row> = perfect.iter().map(|r| Row { p_up: Some(0.34), ..*r }).collect();
+        let flat: Vec<Row> = perfect
+            .iter()
+            .map(|r| Row {
+                p_up: Some(0.34),
+                ..*r
+            })
+            .collect();
         let f = card(&flat, 1).unwrap();
         assert!(f.brier_skill.abs() < 1e-12, "{}", f.brier_skill);
     }
