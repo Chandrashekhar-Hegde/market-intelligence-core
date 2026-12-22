@@ -197,6 +197,8 @@ Production-like (gated): add `GM_ACCESS_TOKEN=...` to the server.
    - `docs/STATUS.md` when what works changes;
    - `docs/METHODOLOGY.md` for any new statistic;
    - `docs/API.md` and the `/openapi.json` handler for any route;
+   - `scripts/smoke_api.sh` for any route or response field changed (the gate never runs its
+     market-data checks; they first run against production, FAILURES 1e);
    - `docs/CHART-TO-QUANT.md` and `docs/REFERENCES.md` for any trading idea (principle 9);
    - `docs/CONSTANTS.md` for any constant.
 4. `git push` runs the full gate through the pre-push hook. **While the gate runs, the checkout is
