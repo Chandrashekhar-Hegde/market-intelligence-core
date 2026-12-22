@@ -35,6 +35,7 @@ pub enum Screen {
     Explore,
     Plan,
     DayTrading,
+    MyTrades,
     News,
     Experimental,
     Guide,
@@ -45,13 +46,14 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 11] = [
+    pub const ALL: [Screen; 12] = [
         Screen::Today,
         Screen::Markets,
         Screen::Instrument,
         Screen::Explore,
         Screen::Plan,
         Screen::DayTrading,
+        Screen::MyTrades,
         Screen::News,
         Screen::Experimental,
         Screen::Guide,
@@ -68,6 +70,7 @@ impl Screen {
             Screen::Explore => "explore",
             Screen::Plan => "plan",
             Screen::DayTrading => "daytrading",
+            Screen::MyTrades => "trades",
             Screen::News => "news",
             Screen::Experimental => "experimental",
             Screen::Guide => "guide",
@@ -84,6 +87,7 @@ impl Screen {
             Screen::Explore => "Explore",
             Screen::Plan => "Plan",
             Screen::DayTrading => "Day trading",
+            Screen::MyTrades => "My trades",
             Screen::News => "News",
             Screen::Experimental => "Experimental",
             Screen::Guide => "How it works",
@@ -102,6 +106,7 @@ impl Screen {
             Screen::Explore => IconName::Globe.into(),
             Screen::Plan => IconName::Calendar.into(),
             Screen::DayTrading => IconName::ChartPie.into(),
+            Screen::MyTrades => IconName::FolderOpen.into(),
             Screen::News | Screen::Headlines => IconName::Inbox.into(),
             Screen::Guide => IconName::BookOpen.into(),
             Screen::Experimental => IconName::Info.into(),
@@ -285,13 +290,15 @@ impl Shell {
         .detach();
 
         let daytrading = cx.new(crate::daytrading::DayTradingView::new);
-        let views: [AnyView; 11] = [
+        let my_trades = cx.new(|cx| crate::trades::MyTradesView::new(window, cx));
+        let views: [AnyView; 12] = [
             today.into(),
             markets.into(),
             instrument.clone().into(),
             explore.into(),
             plan.into(),
             daytrading.into(),
+            my_trades.into(),
             news.into(),
             experimental.into(),
             guide.into(),
@@ -962,7 +969,46 @@ impl Render for SettingsView {
             }
         }
         let status = SettingPage::new("Is it working?").group(working);
-        let mut pages = vec![look, planner, status];
+        let levels: Vec<(SharedString, SharedString)> = crate::trades::Level::ALL
+            .iter()
+            .map(|l| (l.label().into(), l.label().into()))
+            .collect();
+        let trading = SettingPage::new("Trading").group(
+            SettingGroup::new()
+                .title("Your level and your money")
+                .description("My trades sizes trades and sets the day's limit from these.")
+                .item(
+                    SettingItem::new(
+                        "Level",
+                        SettingField::dropdown(
+                            levels,
+                            |cx| settings::get(cx).level.label().into(),
+                            |v, cx| {
+                                let l = crate::trades::Level::ALL
+                                    .into_iter()
+                                    .find(|l| l.label() == v.as_ref())
+                                    .unwrap_or_default();
+                                settings::update(cx, |p| p.level = l);
+                            },
+                        ),
+                    )
+                    .description(SharedString::from(format!(
+                        "Safe: {} Medium: {} Aggressive: {}",
+                        crate::trades::Level::Safe.explain(),
+                        crate::trades::Level::Medium.explain(),
+                        crate::trades::Level::Aggressive.explain()
+                    ))),
+                )
+                .item(SettingItem::new(
+                    "Your trading money (₹)",
+                    SettingField::number_input(
+                        money(1000.),
+                        |cx| settings::get(cx).money,
+                        |v, cx| settings::update(cx, |p| p.money = v),
+                    ),
+                )),
+        );
+        let mut pages = vec![look, trading, planner, status];
         if !cfg!(target_family = "wasm") {
             pages.push(
                 SettingPage::new("Server").group(

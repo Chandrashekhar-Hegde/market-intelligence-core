@@ -20,6 +20,7 @@ mod settings;
 mod shell;
 mod today;
 mod tokens;
+mod trades;
 mod ui;
 
 use gpui_kit::{
