@@ -1222,6 +1222,96 @@ with numbers.
      - **The swing stop stays as it is.**
      - **Phase F goes back to the owner** with these results (docs/plans/phase-0.37.md).
 
+## 27. "The self-learning model: how accurate is it, in numbers, and what happens if it goes wrong"
+1. **Original idea.** The owner, 22 Dec 2026: test and validate the self-learning algorithm
+   before the market opens. The owner asked for:
+   - its probability, conditional probability and confidence intervals;
+   - how accurate it is;
+   - a truth table and a heat map;
+   - a remedy if it goes rogue or becomes inaccurate.
+2. **What we did.** Fixed here on 22 Dec 2026, **before any of it ran.**
+   - **The model is §26-E as it was tested:** recursive least squares with forgetting.
+     - **Same inputs:** the last 30 minutes' return, the day's return so far, and the distance from
+       VWAP.
+     - **Same marks:** each half hour from 09:45; out 30 minutes later.
+     - **Same trading rule:** trade when the prediction's size exceeds 0.126%.
+     - **λ 0.995** was chosen on 2022 in §26 and stays frozen; nothing is tuned here.
+     - Its weights move to `analysis/learner.rs`, so the study and the app run one model. Re-running
+       `bin/s26 intraday` must reproduce §26-E's table exactly.
+   - **Data:** the same 100 NSE shares in `target/upstox/1m`. Scored on **2023–26 only**: 2022 chose
+     λ, so it is left out.
+   - **Every prediction is scored,** traded or not. Its outcome is the sign of the next 30 minutes'
+     return; a zero move counts as down.
+     - **Its probability of a rise:** P(up) = Φ(prediction ÷ the root mean square of its own
+       last 500 errors on that share, as
+       §26-E keeps one model per share; none before 30 errors). Only errors already seen are used.
+   - **The scorecard, in `analysis/scorecard.rs`.** Each item is reported by year and pooled, and
+     every rate comes with a Wilson 95% interval.
+     - **Probabilities:**
+       - P(up);
+       - P(up | predicted up) and P(up | predicted down);
+       - P(predicted up | up).
+     - **Accuracy:**
+       - the hit rate, with a binomial p against always guessing the more common direction (not
+         against 50%);
+       - balanced accuracy;
+       - the Matthews correlation.
+     - **The truth table:** predicted up / predicted down / no trade (the prediction within the
+       cost) against what happened (up, down). From it: precision, recall, specificity and F1.
+     - **Probability quality:**
+       - Brier score, and its skill against always forecasting the base rate;
+       - log loss;
+       - a reliability table: ten bins of P(up), each bin's forecast against what was seen, with
+         its interval;
+       - the area under the ROC curve.
+     - **Size of the edge:**
+       - the information coefficient (Spearman, prediction against outcome);
+       - out-of-sample R² against a zero forecast (Campbell & Thompson);
+       - the average trade after costs, its t clustered by day, and the placebo p.
+     - **Heat maps:**
+       - hit rate and average after costs by half-hour mark × year;
+       - by prediction-strength decile × mark;
+       - by share × year.
+   - **The bar for any part of it to count as an edge:** a clustered t of at least
+     `evaluate::bonferroni_t` over the tries ledger when it runs (3.98 at 722 tries; this section
+     adds 1). The hit rate's Wilson lower bound must also be above the base rate in at least 3 of
+     the 4 years.
+   - **The shadow run.** From 23 Dec 2026 the app runs the same model live on these shares at
+     the same marks.
+     - **Bars and warm start:** Yahoo 1-minute bars; the weights are warmed on the last 60
+       sessions of Upstox minutes.
+     - **Shown only in Experimental,** marked "Not a proven edge: failed §26-E". It is never a
+       call.
+     - Every prediction is recorded and scored 30 minutes later with the same scorecard.
+     - **It leaves Experimental only by passing the same bar on at least 20 live sessions.**
+   - **The remedy if it goes wrong, fixed now.** Each rule is a tested function.
+     - **Bad data:** bars stale over 5 minutes, or a gap in the session → that mark is skipped and
+       the reason shown.
+     - **Blow-up:** a weight that is not finite, or ‖w‖ or trace(P) past 10⁶ → P goes back to its
+       prior and the weights are re-warmed on the last 60 sessions. The status shows "Reset" with
+       the date. λ is never re-tuned on reported data.
+     - **Drift, read from its log loss against always forecasting the base rate:**
+       - **Page's CUSUM:** k = 0 and h = 5 × the backtest's standard deviation of the per-prediction
+         difference, both fixed from 2023–26 before the shadow run starts.
+       - **After 20 sessions:** the live hit rate's Wilson upper bound falls below the base rate.
+       - **Either one gives "Paused":** the model still predicts and is still scored, but nothing is
+         shown except why it is paused, since when, n and the interval. It resumes only once the
+         CUSUM is back under h and 10 more sessions have passed.
+     - **By hand:** `GM_LEARNER_OFF=1` turns it off.
+3. **The maths.** docs/FORMULAS.md:
+   - recursive least squares (added with this section);
+   - Wilson intervals, the binomial test, Brier and log loss, ROC AUC and the Matthews correlation;
+   - clustered t, the placebo and Bonferroni (chapter 6);
+   - Page's CUSUM (added).
+4. **Who it comes from.**
+   - The owner's request.
+   - The learner itself is §26-E.
+   - The scores are the forecast-evaluation standards: Wilson 1927, Brier 1950, Matthews 1975,
+     Campbell & Thompson 2008.
+   - The drift alarm is Page 1954.
+5. **References.** Added to docs/REFERENCES.md once each source is checked.
+6. **Result.** Added as each part runs, with every number, including the ones that fail.
+
 ## Not covered yet
 - **The IPO Base and "Big B" setups.** The book's summary gave only their titles. They can be
   added once the partner sends the rules in words.

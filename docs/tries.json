@@ -133,6 +133,13 @@
       "variants": 1,
       "date": "2026-12-22",
       "count": "one calibration, added after A2, before A3 ran"
+    },
+    {
+      "section": "27",
+      "name": "The self-learner's accuracy (§26-E, λ 0.995 frozen) and its shadow run",
+      "variants": 1,
+      "date": "2026-12-22",
+      "count": "one model, already counted in §26 as a trading rule; its direction call is the one new hypothesis"
     }
   ]
 }
