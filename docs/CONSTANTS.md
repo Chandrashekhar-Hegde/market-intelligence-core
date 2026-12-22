@@ -528,6 +528,14 @@ another value. Rows elsewhere in this register that name the file count too.
 | `MIN_DAYS` (gm-api `bin/holder_band`) | 500 | Convention | About two years before a share is replayed |
 | `T_PASS` (gm-api `bin/indicators`) | 3.0 | Convention | t ≥ 3 for a rule chosen among many (Harvey, Liu & Zhu 2016) |
 | `YAHOO_VARIANTS` (gm-api `bin/indicators`) | 270 | Judgement | Variants the Yahoo run tried (13 Dec 2026), counted again when the Upstox run is deflated |
+| `IST` (gm-api `bin/s26`) | 19,800 s | Market fact | India Standard Time is UTC+5:30, for minutes of the NSE day |
+| `FROM` (gm-api `bin/s26`) | 615 (10:15) | Judgement | §26-A's entry time, fixed before the run: an hour in, past the opening's widest swings |
+| `TO` (gm-api `bin/s26`) | 915 (15:15) | Market fact | Brokers' intraday square-off on NSE |
+| `MIN_FIT` (gm-api `bin/s26`) | 60 days | Judgement | HAR is fitted on at least this many days before it forecasts (§26-A, fixed before the run) |
+| `PROFILE_DAYS` (gm-api `bin/s26`) | 60 days | Judgement | The time-of-day profile's look-back (§26-A, fixed before the run) |
+| `BGK` (gm-api `bin/s26`) | 0.5826 | Typed statistic | −ζ(½)/√(2π), Broadie, Glasserman & Kou (1997): the barrier shift for closes-only monitoring |
+| `MARKS` (gm-api `bin/s26`) | 09:45 to 14:45, every 30 min | Judgement | §26's half-hour decision points, fixed before the run |
+| `SQUARE_OFF_BAR` (gm-api `bin/s26`) | 914 (the 15:14 bar) | Market fact | The last minute bar before the 15:15 square-off |
 | `TOP` (gm-api `bin/indicators`) | 100 | Convention | NSE's 100 most traded shares, as the Upstox minute history covers |
 | `FIRST` (gm-api `bin/indicators`) | (2022, 1) | Data | The Upstox minute history starts in January 2022 |
 | `MIN_VALUE` (gm-api `bin/lean_study`) | 1e7 | Judgement | The screen's liquidity bar: ₹1 crore traded on a typical day |
