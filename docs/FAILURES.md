@@ -353,8 +353,7 @@ Add an entry in the same PR as the fix.
     five minutes), four at a time (5.9 s for both sources);
   - the scan starts at 09:20:30, after Yahoo's 30 s cache;
   - a fill on the first price seen is left untimed, so it is never measured.
-- **Guard:**
-  - `a_board_row_times_the_fill_and_tells_a_same_minute_stop`, which covers the untimed
-    first-price fill;
-  - `live_flow_board_scan`, run before a session; it prints both sources' opening volumes.
+- **Guard:** `a_board_row_times_the_fill_and_tells_a_same_minute_stop` (the untimed first-price
+  fill), and `live_flow_board_scan` run before a session (it prints both sources' opening
+  volumes).
 
