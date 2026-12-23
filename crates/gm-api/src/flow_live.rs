@@ -323,22 +323,25 @@ fn summary(rows: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// `GET /api/v1/flow`: today's share in play, its trades at each level, and the record.
-pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
-    let l = state.flow.read().expect("flow lock").clone();
-    let rows = recorded(&state);
-    let cost = gm_domain::asset::EQUITY_INTRADAY.rate;
-    let status = if off() {
-        "off"
-    } else if l.day.is_none() {
+/// Where the day stands: closed once squared off or once every level's trade has exited.
+fn status(l: &Live) -> &'static str {
+    if l.day.is_none() {
         "waiting"
-    } else if l.closed {
+    } else if l.closed || (!l.rides.is_empty() && l.rides.iter().all(|r| r.exit.is_some())) {
         "closed"
     } else if l.rides.iter().any(|r| r.entry.is_some()) {
         "in"
     } else {
         "watching"
-    };
+    }
+}
+
+/// `GET /api/v1/flow`: today's share in play, its trades at each level, and the record.
+pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
+    let l = state.flow.read().expect("flow lock").clone();
+    let rows = recorded(&state);
+    let cost = gm_domain::asset::EQUITY_INTRADAY.rate;
+    let status = if off() { "off" } else { status(&l) };
     let levels: Vec<Value> = LEVELS
         .iter()
         .zip(&l.rides)
@@ -469,6 +472,29 @@ mod tests {
         );
         // 09:25 already fed: from 09:26 on.
         assert_eq!(mins(to_feed(&c, 565, Some(at(day, 8) + 40))), vec![566]);
+    }
+
+    /// 23 Dec 2026: WAAREEENER stopped out at every level and the record still said "in".
+    #[test]
+    fn the_day_is_closed_once_every_level_has_exited() {
+        let pick = Pick {
+            long: true,
+            level: 100.0,
+            multiple: 3.0,
+        };
+        let mut l = Live {
+            day: Some(1),
+            rides: LEVELS
+                .iter()
+                .map(|(_, lv)| Ride::new(&pick, 10.0, lv))
+                .collect(),
+            ..Live::default()
+        };
+        assert_eq!(status(&l), "watching");
+        l.rides.iter_mut().for_each(|r| r.tick(100.5));
+        assert_eq!(status(&l), "in");
+        l.rides.iter_mut().for_each(|r| r.tick(90.0));
+        assert_eq!(status(&l), "closed");
     }
 
     #[test]
