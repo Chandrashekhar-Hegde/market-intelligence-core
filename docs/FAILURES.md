@@ -319,3 +319,16 @@ Add an entry in the same PR as the fix.
 - **Guard:** `a_mark_predicts_from_a_good_feed_and_skips_a_stale_or_gappy_one`,
   `the_guard_resets_a_blown_up_model_and_leaves_a_healthy_one` and
   `the_drift_alarm_pauses_a_bad_model_and_resumes_only_after_it_recovers`.
+
+### 10b. The live stream never sends some NSE shares (23 Dec 2026, §28)
+- **What happened:** polling `/api/v1/live` every second for the three shares in play, OLAELEC and
+  GRSE had no streamed trade for minutes, while their chart quotes were 4 seconds old and
+  RELIANCE and NETWEB streamed normally.
+- **Root cause:** Yahoo's stream doesn't carry every NSE share. A record that waits only on the
+  stream would silently miss its breakout, stop or target.
+- **Found by:** the tick poller written to settle §28's breakout-minute question.
+- **Fix:** the forward record moves its trades on Yahoo's 1-minute bars (on the bar's path)
+  whenever the stream has been quiet for 2 minutes, and reports how many trades and minutes it
+  used (`fed`). It feeds only minutes after the last streamed trade's minute, never one twice.
+- **Guard:** `minutes_take_over_after_the_last_trade_and_never_twice`.
+

@@ -1122,6 +1122,11 @@ pub async fn intraday_signals() -> Result<Value, String> {
     get("/api/v1/intraday_signals").await
 }
 
+/// The opening-range breakout's forward record (§28).
+pub async fn flow() -> Result<Value, String> {
+    get("/api/v1/flow").await
+}
+
 /// The self-learner's shadow run, its live and backtest scorecards (§27).
 pub async fn learner() -> Result<Value, String> {
     get("/api/v1/learner").await

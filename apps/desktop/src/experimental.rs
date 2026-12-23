@@ -20,11 +20,12 @@ pub struct ExperimentalView {
     intraday: Option<serde_json::Value>,
     structure: Option<serde_json::Value>,
     learner: Option<serde_json::Value>,
+    flow: Option<serde_json::Value>,
     /// The study's request has answered (or failed); the news record can take longer.
     loaded: bool,
     /// The full test tables are shown (0.30: each card's verdict first, the tables on a click).
     show_tests: bool,
-    _tasks: [Task<()>; 5],
+    _tasks: [Task<()>; 6],
 }
 
 impl ExperimentalView {
@@ -36,6 +37,7 @@ impl ExperimentalView {
             intraday: None,
             structure: None,
             learner: None,
+            flow: None,
             loaded: false,
             show_tests: false,
             // Two requests, so the slow news record never holds up the study.
@@ -84,6 +86,24 @@ impl ExperimentalView {
                             .await;
                     }
                 }),
+                // The forward record moves with each trade: asked again every 15 seconds.
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        let v = api::flow().await.ok();
+                        if this
+                            .update(cx, |e, cx| {
+                                e.flow = v;
+                                cx.notify();
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(15))
+                            .await;
+                    }
+                }),
                 // The learner predicts each half hour: asked again every minute.
                 cx.spawn(async move |this, cx| {
                     loop {
@@ -121,6 +141,72 @@ fn rate_words(r: &serde_json::Value) -> String {
     }
     let f = |k: &str| r[k].as_f64().unwrap_or(0.0) * 100.0;
     format!("{:.1}% ({:.1}–{:.1}%, 95%)", f("rate"), f("low"), f("high"))
+}
+
+/// The opening-range breakout's forward record in sentences (§28): today's share, each level's
+/// trade, and the record so far.
+pub fn flow_lines(v: &serde_json::Value) -> Vec<String> {
+    let money = |x: f64| format!("{x:.2}");
+    let mut out = Vec::new();
+    let sym = v["symbol"].as_str().unwrap_or("").trim_end_matches(".NS");
+    out.push(match v["status"].as_str().unwrap_or("") {
+        "off" => "Turned off.".to_string(),
+        "waiting" => "Waiting for 09:20 on an NSE trading day.".to_string(),
+        _ if sym.is_empty() => v["note"].as_str().unwrap_or("").to_string(),
+        s => {
+            let p = &v["pick"];
+            let long = p["long"].as_bool().unwrap_or(true);
+            format!(
+                "Today: {sym}, opening trade {:.1}× its usual. {} if it trades {} {}{}",
+                p["multiple"].as_f64().unwrap_or(0.0),
+                if long { "Buy" } else { "Sell short" },
+                if long { "above" } else { "below" },
+                money(p["level"].as_f64().unwrap_or(0.0)),
+                match s {
+                    "watching" => "; it hasn't yet.",
+                    "closed" => "; the day is over.",
+                    _ => ".",
+                }
+            )
+        }
+    });
+    for l in v["levels"].as_array().into_iter().flatten() {
+        let Some(entry) = l["entry"].as_f64() else {
+            continue;
+        };
+        let result = l["result"].as_f64().map_or(String::new(), crate::fmt::pct);
+        let how = match l["exit"][1].as_str() {
+            Some("Stop") => format!("stopped at {}", money(l["exit"][0].as_f64().unwrap_or(0.0))),
+            Some("Target") => "reached its +10% target".to_string(),
+            Some("Close") => format!("closed at {}", money(l["exit"][0].as_f64().unwrap_or(0.0))),
+            _ => "open".to_string(),
+        };
+        out.push(format!(
+            "{}: in at {}, stop {}, target {}; {how}. Account {result}.",
+            l["level"].as_str().unwrap_or(""),
+            money(entry),
+            money(l["stop"].as_f64().unwrap_or(0.0)),
+            money(l["target"].as_f64().unwrap_or(0.0)),
+        ));
+    }
+    let days = v["record"].as_array().map_or(0, Vec::len);
+    if days == 0 {
+        out.push("No days recorded yet.".to_string());
+    } else {
+        for s in v["summary"].as_array().into_iter().flatten() {
+            let n = s["trades"].as_u64().unwrap_or(0);
+            out.push(format!(
+                "{}: {n} {} so far, {} won, {} at +10%, average {} a day, money now {:.2}× what it started with.",
+                s["level"].as_str().unwrap_or(""),
+                if n == 1 { "trade" } else { "trades" },
+                s["wins"],
+                s["tens"],
+                crate::fmt::pct(s["mean"].as_f64().unwrap_or(0.0)),
+                s["growth"].as_f64().unwrap_or(1.0),
+            ));
+        }
+    }
+    out
 }
 
 /// The self-learner's state in a sentence (§27).
@@ -536,6 +622,26 @@ pub fn candidates(rows: &serde_json::Value) -> Vec<String> {
 }
 
 impl ExperimentalView {
+    /// §28: the opening-range breakout, recorded on live trades.
+    fn flow_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let card = ui::card(cx).mt_3().child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::BOLD)
+                .child("The opening-range breakout (live record): not proven yet"),
+        );
+        let Some(v) = self.flow.as_ref() else {
+            return card.child(div().text_sm().child("Loading…"));
+        };
+        card.child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(v["warning"].as_str().unwrap_or("").to_string()),
+        )
+        .children(flow_lines(v).into_iter().map(|l| div().text_sm().child(l)))
+    }
+
     /// §27: the self-learner's shadow run, its numbers, truth table and heat map.
     fn learner_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
@@ -742,6 +848,7 @@ impl Render for ExperimentalView {
                         rows
                     })),
             )
+            .child(self.flow_card(cx))
             .child(self.learner_card(cx))
             .child(div().mt_3().text_lg().font_weight(FontWeight::BOLD).child("Day trades"))
             .child(self.day.clone())
@@ -903,6 +1010,37 @@ mod tests {
         );
         let empty = serde_json::json!({"news_flips": {"recorded": 3, "after_1_session": {"n": 0}}});
         assert!(super::news_flips_line(&empty).ends_with("none scored yet."));
+    }
+
+    #[test]
+    fn the_flow_record_reads_as_sentences() {
+        let v = serde_json::json!({
+            "status": "in", "symbol": "NETWEB.NS",
+            "pick": {"long": true, "level": 4425.2, "multiple": 3.7},
+            "levels": [
+                {"level": "Safe", "entry": null},
+                {"level": "Aggressive", "entry": 4426.0, "stop": 4411.6, "target": 4603.0,
+                 "exit": [4411.6, "Stop"], "result": -0.0131}
+            ],
+            "record": [], "summary": []
+        });
+        let l = super::flow_lines(&v);
+        assert_eq!(
+            l[0],
+            "Today: NETWEB, opening trade 3.7× its usual. Buy if it trades above 4425.20."
+        );
+        assert!(l[1].starts_with("Aggressive: in at 4426.00, stop 4411.60, target 4603.00; stopped at 4411.60. Account −1.3"), "{}", l[1]);
+        assert_eq!(l[2], "No days recorded yet.");
+        let w = super::flow_lines(
+            &serde_json::json!({"status": "waiting", "levels": [], "record": []}),
+        );
+        assert_eq!(
+            w,
+            [
+                "Waiting for 09:20 on an NSE trading day.",
+                "No days recorded yet."
+            ]
+        );
     }
 
     #[test]

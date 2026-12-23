@@ -673,3 +673,5 @@ Every size and colour on screen is named in one file; a test (`screens_use_no_ba
 | `ATR_STOP`, `ATR_SESSIONS` (`flow.rs`) | 10% of the ATR, 14 sessions | Cited | Zarattini, Barbon & Aziz (2024), SSRN 4729284; the live forward record's rule (§28) |
 | `TARGET` (`flow.rs`) | 10% of the account | Judgement | The owner's target (§28) |
 | `RANGE`, `VOLUME_FROM` (`flow.rs`) | 09:15–09:19, volume from 09:16 | Cited / Measured | The 5-minute opening range (the paper); Yahoo reports the 09:15 minute with no volume, so live and history count from 09:16 |
+| `EVERY` (`flow_live.rs`) | 1 second | Measured | The stream sends about 1 trade a second for an NSE share (measured 25 Nov 2026) |
+| `QUIET_SECS` (`flow_live.rs`) | 120 seconds | Judgement | With no streamed trade for 2 minutes, Yahoo's minutes move the trades (some NSE shares never stream, seen 23 Dec 2026) |
