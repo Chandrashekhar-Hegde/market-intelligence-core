@@ -281,6 +281,11 @@ its action and sparkline.
 - `levels`: Safe, Medium and Aggressive, each with `entry`, `stop`, `target`, `size`, `exit`
   (`[price, "Stop"|"Target"|"Close"]`) and `result` (marked at `last_price` while open);
 - `fed`: how many streamed trades and Yahoo minutes moved the trades today;
+- `board`: all 100 shares, in play first: `symbol`, `price`, `change_pct`, `at`, `source`
+  (Upstox's live feed or Yahoo's stream), and once 09:20 has set them `multiple`, `range`
+  (high, low), `long`, `level`, `stop`, `target`, `entry`, `exit`, `entered_at`, `exited_at`
+  (Unix seconds), `same_minute_stop` and `result` (a Medium trade); `board_on_time`: set by
+  09:21, so the day goes to `/data/flow_breaks.jsonl`. `fed.feed` counts Upstox trades;
 - `record`: the last 30 recorded days (`/data/flow.jsonl`); `summary`: per level `trades`,
   `mean`, `wins`, `tens` (days at +10%) and `growth`;
 - `rule` and `warning`: not a proven edge, never a call.

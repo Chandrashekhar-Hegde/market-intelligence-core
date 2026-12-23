@@ -210,6 +210,21 @@ impl YahooStream {
         *self.hub.received.lock().expect("received lock")
     }
 
+    /// A trade from another feed (Upstox, for the NSE shares Yahoo skips): kept as the latest
+    /// when it is newer than what is held, and sent to every subscriber.
+    pub fn offer(&self, tick: Tick) {
+        let mut last = self.hub.last.lock().expect("last lock");
+        if last
+            .get(&tick.symbol)
+            .is_some_and(|t| t.tick_time >= tick.tick_time)
+        {
+            return;
+        }
+        last.insert(tick.symbol.clone(), tick.clone());
+        drop(last);
+        let _ = self.hub.ticks.send(tick);
+    }
+
     /// Most recent tick seen for `symbol`, so a new client doesn't wait for the next trade.
     pub fn last(&self, symbol: &str) -> Option<Tick> {
         self.hub
@@ -333,6 +348,29 @@ mod tests {
     use super::*;
 
     const FRAMES: &str = include_str!("../tests/fixtures/yahoo_stream_frames.txt");
+
+    #[test]
+    fn an_offered_trade_is_kept_only_when_newer() {
+        let s = YahooStream::new("ws://127.0.0.1:9");
+        let tick = |price: f64, ms: i64| Tick {
+            symbol: "GRSE.NS".into(),
+            price,
+            change: 0.0,
+            change_pct: 0.0,
+            day_high: None,
+            day_low: None,
+            day_volume: None,
+            currency: None,
+            exchange: None,
+            tick_time: DateTime::from_timestamp_millis(ms).unwrap(),
+            source: "test".into(),
+        };
+        s.offer(tick(10.0, 2_000));
+        s.offer(tick(9.0, 1_000));
+        assert_eq!(s.last("GRSE.NS").unwrap().price, 10.0);
+        s.offer(tick(11.0, 3_000));
+        assert_eq!(s.last("GRSE.NS").unwrap().price, 11.0);
+    }
 
     #[test]
     fn decodes_recorded_frames() {

@@ -337,7 +337,9 @@ for l in v["levels"]:
         assert (l["stop"] < l["entry"] < l["target"]) if long else (l["target"] < l["entry"] < l["stop"]), l
         loss = l["size"] * abs(l["entry"] - l["stop"]) / l["entry"]
         assert loss <= risk[l["level"]] + 1e-9, (l, loss)
-print(f"  flow: {v['status']}, {v['symbol'] or 'no pick yet'}, {len(v['record'])} days recorded")
+assert len(v["board"]) == 100, len(v["board"])
+priced = sum(1 for r in v["board"] if r["price"])
+print(f"  flow: {v['status']}, {v['symbol'] or 'no pick yet'}, {len(v['record'])} days recorded, {priced} of 100 priced")
 PY
 
   code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/quote?symbol=NOTAREALTICKER.NS")"

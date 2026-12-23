@@ -330,5 +330,8 @@ Add an entry in the same PR as the fix.
 - **Fix:** the forward record moves its trades on Yahoo's 1-minute bars (on the bar's path)
   whenever the stream has been quiet for 2 minutes, and reports how many trades and minutes it
   used (`fed`). It feeds only minutes after the last streamed trade's minute, never one twice.
-- **Guard:** `minutes_take_over_after_the_last_trade_and_never_twice`.
+  - Since 0.42, Upstox's live feed streams all 100 shares' trades into the same store
+    (`upstox_feed.rs`). On 23 Dec it carried OLAELEC and GRSE, and Yahoo stays the fallback.
+- **Guard:** `minutes_take_over_after_the_last_trade_and_never_twice`,
+  `an_offered_trade_is_kept_only_when_newer`.
 

@@ -13,6 +13,10 @@ use gm_domain::analysis::plain::Action;
 pub const WINDOW_W: Pixels = px(1360.);
 pub const WINDOW_H: f32 = 900.;
 pub const NEWS_DOCK_W: Pixels = px(440.);
+/// Live's board of shares, beside the chart.
+pub const LIVE_BOARD_W: Pixels = px(420.);
+/// Live's board and chart height: room for about 20 rows.
+pub const LIVE_PANE_H: Pixels = px(560.);
 pub const SETTINGS_MIN_H: Pixels = px(560.);
 /// The "In plain words" box on Instrument keeps this height while Gemini's words load.
 pub const EXPLAIN_MIN_H: Pixels = px(96.);
