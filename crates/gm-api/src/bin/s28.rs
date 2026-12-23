@@ -155,6 +155,9 @@ fn main() -> anyhow::Result<()> {
     if std::env::args().any(|a| a == "minutes") {
         return minutes(holdout);
     }
+    if std::env::args().any(|a| a == "flow") {
+        return flow_check(holdout);
+    }
     if std::env::args().any(|a| a == "orb" || a == "orb4") {
         return orb(holdout);
     }
@@ -951,6 +954,115 @@ fn orb(holdout: bool) -> anyhow::Result<()> {
         format!("target/s28/{stem}.json"),
         serde_json::to_string_pretty(&out)?,
     )?;
+    println!("{md}");
+    Ok(())
+}
+
+/// Round 3 through the shared rule (`analysis::flow`, the live record's code) on the same minutes:
+/// it should land near the path reading (it counts opening volume from 09:16, as the live feed
+/// must, and a minute touching both the stop and the target follows the bar's path).
+fn flow_check(holdout: bool) -> anyhow::Result<()> {
+    use gm_domain::analysis::flow::{self, Ride};
+    use gm_domain::analysis::replay::Candle;
+    let open_year = |y: i32| {
+        if holdout {
+            y >= 2024
+        } else {
+            (2022..=2023).contains(&y)
+        }
+    };
+    let levels = [
+        ("Safe", SAFE),
+        ("Medium", MEDIUM),
+        ("Aggressive", AGGRESSIVE),
+    ];
+    // day → (multiple, result per level, without and with the +10% exit … the rule always has it)
+    let mut by_day: BTreeMap<i64, Vec<(f64, [Option<f64>; 3])>> = BTreeMap::new();
+    let mut shares: Vec<_> = std::fs::read_dir("target/upstox/1m")?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
+    shares.sort();
+    for share in shares {
+        let days = minute_days(&share)?;
+        let keys: Vec<i64> = days.keys().copied().collect();
+        for (i, &day) in keys.iter().enumerate() {
+            if !open_year(date_of(day).year()) || i < 20 {
+                continue;
+            }
+            let b = &days[&day];
+            if b.len() < 300 {
+                continue;
+            }
+            let candle = |x: &(u32, f64, f64, f64, f64, f64), d: i64| {
+                let t = d * 86_400 - 19_800 + x.0 as i64 * 60;
+                Candle {
+                    t,
+                    end: t + 60,
+                    open: x.1,
+                    high: x.2,
+                    low: x.3,
+                    close: x.4,
+                }
+            };
+            let (mut hc, mut hv) = (Vec::new(), Vec::new());
+            for &d in &keys[i.saturating_sub(flow::ATR_SESSIONS + 2)..i] {
+                for x in &days[&d] {
+                    hc.push(candle(x, d));
+                    hv.push(x.5);
+                }
+            }
+            let Some(setup) = flow::setup(&hc, &hv) else {
+                continue;
+            };
+            let first: Vec<_> = b.iter().take(5).map(|x| candle(x, day)).collect();
+            let fv: Vec<f64> = b.iter().take(5).map(|x| x.5).collect();
+            let Some(pick) = flow::in_play(&first, &fv, &setup) else {
+                continue;
+            };
+            let mut res = [None; 3];
+            for (li, (_, lv)) in levels.iter().enumerate() {
+                let mut r = Ride::new(&pick, setup.atr, lv);
+                for x in &b[5..] {
+                    r.minute(&candle(x, day));
+                }
+                r.close(b.last().expect("bars").4);
+                res[li] = r.result(EQUITY_INTRADAY.rate);
+            }
+            by_day.entry(day).or_default().push((pick.multiple, res));
+        }
+    }
+    let mut md = format!(
+        "# §28 round 3 through `analysis::flow` ({})\n\n| Level | Trades | Mean | t | Days ≥ +10% | Growth |\n|---|---|---|---|---|---|\n",
+        if holdout {
+            "holdout 2024–26"
+        } else {
+            "design 2022–23"
+        }
+    );
+    for (li, (lname, lv)) in levels.iter().enumerate() {
+        let a: Vec<f64> = by_day
+            .values()
+            .filter_map(|c| {
+                c.iter()
+                    .max_by(|x, y| x.0.total_cmp(&y.0))
+                    .and_then(|p| p.1[li])
+            })
+            .collect();
+        let m = a.len() as f64;
+        let mean = a.iter().sum::<f64>() / m;
+        let sd = (a.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (m - 1.0)).sqrt();
+        let tens = a
+            .iter()
+            .filter(|x| **x >= TARGET - lv.leverage * EQUITY_INTRADAY.rate - 1e-9)
+            .count();
+        let growth: f64 = a.iter().map(|x| 1.0 + x).product();
+        md += &format!(
+            "| {lname} | {} | {:+.3}% | {:.2} | {tens} | {growth:.2}× |\n",
+            a.len(),
+            100.0 * mean,
+            mean / (sd / m.sqrt())
+        );
+    }
     println!("{md}");
     Ok(())
 }

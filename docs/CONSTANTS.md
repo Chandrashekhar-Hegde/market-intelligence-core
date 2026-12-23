@@ -670,3 +670,6 @@ Every size and colour on screen is named in one file; a test (`screens_use_no_ba
 | `THIN_COST` (`bin/s28`) | 0.3% a round trip | Judgement | A thin share's wider spread; a sensitivity only, not a variant |
 | `CAPPED_COST` (`bin/s28`) | 0.065% a round trip | Derived | `EQUITY_INTRADAY` with brokerage at its ₹20 cap (orders ≥ ₹67,000); a sensitivity only |
 | `ATR_STOP`, `ATR_SESSIONS` (`bin/s28`) | 10% of the ATR, 14 sessions | Cited | Zarattini, Barbon & Aziz (2024), SSRN 4729284 |
+| `ATR_STOP`, `ATR_SESSIONS` (`flow.rs`) | 10% of the ATR, 14 sessions | Cited | Zarattini, Barbon & Aziz (2024), SSRN 4729284; the live forward record's rule (§28) |
+| `TARGET` (`flow.rs`) | 10% of the account | Judgement | The owner's target (§28) |
+| `RANGE`, `VOLUME_FROM` (`flow.rs`) | 09:15–09:19, volume from 09:16 | Cited / Measured | The 5-minute opening range (the paper); Yahoo reports the 09:15 minute with no volume, so live and history count from 09:16 |

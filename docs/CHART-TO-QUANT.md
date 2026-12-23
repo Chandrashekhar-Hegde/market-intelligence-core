@@ -1480,6 +1480,15 @@ with numbers.
      - **About zero over the five years.** Round 3's gain sits inside the breakout minute, so only
        a resting stop order at the range could take it.
      - **Across rounds 3 and 4,** 2024–26 was better than 2022–23 for every variant.
+   - **Round 3 through the live record's own code** (`analysis::flow`, `bin/s28 flow`).
+     - **The one change:** opening volume counted from 09:16, since Yahoo's 09:15 minute carries
+       no volume.
+     - **2022–23:** Safe +0.08% (t 1.3), Medium +0.17% (t 1.4), Aggressive +0.43% a day (t 2.0,
+       +10% on 50 days). Close to the path reading.
+     - **2024–26:** Safe +0.10% (t 1.8), Medium +0.11% (t 1.2), Aggressive +0.10% (t 0.6, +10% on
+       57 days).
+     - **A one-minute change in how the share in play is picked moved 2024–26's Aggressive result
+       from +0.26% to +0.10%.** The lead is fragile.
    - **What it means:**
      - +10% of the account in a day at a capped loss is reachable on about 1 day in 8 at
        Aggressive (12–14% of days, opening-range breakout), and on almost none at Safe or

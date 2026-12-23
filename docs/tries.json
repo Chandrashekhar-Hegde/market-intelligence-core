@@ -168,6 +168,13 @@
       "variants": 6,
       "date": "2026-12-23",
       "count": "2 exits × 3 levels, added after round 3 and its holdout, before round 4 ran; its 2024–26 run is the second look at those years"
+    },
+    {
+      "section": "28",
+      "name": "Ride the flow: round 3 as the live record runs it (analysis::flow, opening volume from 09:16 because Yahoo's 09:15 minute has none), three levels",
+      "variants": 3,
+      "date": "2026-12-23",
+      "count": "3 levels; a code check that changed the pick, so counted"
     }
   ]
 }
