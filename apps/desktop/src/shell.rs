@@ -61,6 +61,24 @@ impl Screen {
         Screen::Headlines,
     ];
 
+    /// The sidebar's screens (0.43: ten became six). The rest stay one click away under More,
+    /// and every address still opens its screen.
+    pub const MAIN: [Screen; 6] = [
+        Screen::Today,
+        Screen::Live,
+        Screen::Instrument,
+        Screen::Explore,
+        Screen::Experimental,
+        Screen::Settings,
+    ];
+    pub const MORE: [Screen; 5] = [
+        Screen::Plan,
+        Screen::DayTrading,
+        Screen::MyTrades,
+        Screen::News,
+        Screen::Guide,
+    ];
+
     /// The panel's name in saved layouts: never rename one.
     pub fn name(self) -> &'static str {
         match self {
@@ -83,8 +101,8 @@ impl Screen {
         match self {
             Screen::Today => "Today",
             Screen::Live => "Live",
-            Screen::Instrument => "Instrument",
-            Screen::Explore => "Explore",
+            Screen::Instrument => "Share",
+            Screen::Explore => "Markets",
             Screen::Plan => "Plan",
             Screen::DayTrading => "Day trading",
             Screen::MyTrades => "My trades",
@@ -677,11 +695,14 @@ impl Shell {
                 .active(self.current == s)
                 .on_click(cx.listener(move |this, _, window, cx| this.open(s, window, cx)))
         };
-        let screens: Vec<_> = Screen::ALL
-            .iter()
-            .filter(|s| **s != Screen::Headlines)
-            .map(|s| item(*s, cx))
-            .collect();
+        let mut screens: Vec<_> = Screen::MAIN.iter().map(|s| item(*s, cx)).collect();
+        screens.push(
+            SidebarMenuItem::new("More")
+                .icon(IconName::BookOpen)
+                .click_to_toggle(true)
+                .default_open(Screen::MORE.contains(&self.current))
+                .children(Screen::MORE.iter().map(|s| item(*s, cx))),
+        );
         Sidebar::new("sidebar")
             .collapsed(collapsed)
             .child(SidebarMenu::new().children(screens))

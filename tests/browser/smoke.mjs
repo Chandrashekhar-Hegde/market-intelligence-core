@@ -45,12 +45,10 @@ for (const [name, engine, args] of engines) {
   const loaderError = await page.locator('#loading.error').textContent().catch(() => null)
   await page.waitForTimeout(8_000)
   const canvases = await page.locator('canvas').count()
-  // (70, 383) is How it works, the sidebar's tenth item (rows 36 px apart; 0.39 removed Markets,
-  // Your mix, Holdings and Compare above it and added My trades; 0.42 added Live).
   // A plain wheel scrolls the page. How it works is static and always longer than the window, so
-  // the check doesn't depend on live data having arrived.
-  await page.mouse.click(70, 383)
-  await page.waitForTimeout(1500)
+  // the check doesn't depend on live data having arrived. Since 0.43 it sits under the sidebar's
+  // More, so its address opens it.
+  await navigate(() => page.goto(new URL('#/guide', url).href))
   await page.mouse.move(600, 600)
   const before = await page.screenshot()
   await page.mouse.wheel(0, 600)
@@ -83,10 +81,11 @@ for (const [name, engine, args] of engines) {
   await page.waitForTimeout(4_000)
   const reloaded = await hash()
   if (reloaded !== '#/plan') routes.push(`a reload on #/plan ended on "${reloaded}"`)
-  await page.mouse.click(70, 383)
+  // (70, 239) is Settings, the sidebar's sixth item (rows 36 px apart from Today at 59).
+  await page.mouse.click(70, 239)
   await page.waitForTimeout(2_500)
   const moved = await hash()
-  if (moved !== '#/guide') routes.push(`the sidebar didn't move the address to #/guide ("${moved}")`)
+  if (moved !== '#/settings') routes.push(`the sidebar didn't move the address to #/settings ("${moved}")`)
   await navigate(() => page.goBack())
   await page.waitForTimeout(3_000)
   const back = await hash()
