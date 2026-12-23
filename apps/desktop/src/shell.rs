@@ -301,6 +301,10 @@ impl Shell {
         let daytrading = cx.new(crate::daytrading::DayTradingView::new);
         let my_trades = cx.new(|cx| crate::trades::MyTradesView::new(window, cx));
         let live = cx.new(crate::live::LiveView::new);
+        cx.subscribe_in(&live, window, |this, _, open: &today::Open, window, cx| {
+            this.show_instrument(open.0.clone(), window, cx)
+        })
+        .detach();
         let views: [AnyView; 12] = [
             today.into(),
             live.into(),

@@ -15,6 +15,10 @@ pub const WINDOW_H: f32 = 900.;
 pub const NEWS_DOCK_W: Pixels = px(440.);
 /// Live's board of shares, beside the chart.
 pub const LIVE_BOARD_W: Pixels = px(420.);
+/// One line of status text that is there whether or not it says anything (the page never jumps).
+pub const STATUS_LINE_H: Pixels = px(20.);
+/// Live's table of the other rules' paper trades, above the chart: about five rows, so the chart stays in view.
+pub const LIVE_TRADES_H: Pixels = px(220.);
 /// Live's board and chart height: room for about 20 rows.
 pub const LIVE_PANE_H: Pixels = px(560.);
 pub const SETTINGS_MIN_H: Pixels = px(560.);
