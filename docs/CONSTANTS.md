@@ -676,3 +676,5 @@ Every size and colour on screen is named in one file; a test (`screens_use_no_ba
 | `EVERY` (`flow_live.rs`) | 1 second | Measured | The stream sends about 1 trade a second for an NSE share (measured 25 Nov 2026) |
 | `QUIET_SECS` (`flow_live.rs`) | 120 seconds | Judgement | With no streamed trade for 2 minutes, Yahoo's minutes move the trades (some NSE shares never stream, seen 23 Dec 2026) |
 | `FEED_SILENT` (`flow_live.rs`) | 60 seconds | Judgement | Upstox's feed sends a frame every few seconds in NSE hours (measured 23 Dec 2026: 2,434 trades for 100 shares in about 4 minutes); a minute without one means the socket is dead, so it reconnects |
+| `SCAN_AT_ONCE` (`flow_live.rs`) | 4 | Measured | The 09:20 scan's fetches in flight: 100 shares one at a time took 50 s on 23 Dec 2026, four at a time 5.9 s (Upstox and Yahoo together), short enough that few breaks come before the board is set |
+| `SCAN_FROM_SEC` (`flow_live.rs`) | 30 | Judgement | The scan starts at 09:20:30: Yahoo's intraday answers are cached 30 s (`yahoo.rs`), so the fallback's 09:19 bar is a settled one |

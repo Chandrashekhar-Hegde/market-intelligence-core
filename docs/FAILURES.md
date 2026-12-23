@@ -335,3 +335,26 @@ Add an entry in the same PR as the fix.
 - **Guard:** `minutes_take_over_after_the_last_trade_and_never_twice`,
   `an_offered_trade_is_kept_only_when_newer`.
 
+### 10c. The opening multiple mixed two sources, and the 09:20 scan was slow (23 Dec 2026, §28)
+- **What happened:** before the first full live session, the 09:20 scan was checked against
+  real answers:
+  - it took **50 s** fetching the 100 shares one at a time;
+  - it divided **Yahoo's** 09:16–09:19 volume by a 14-session average from **Upstox's** minutes;
+  - on 23 Dec, Yahoo's opening volume differed from Upstox's by up to **+32%** (INDUSTOWER),
+    +12% (TRENT) and −8% (APOLLOHOSP).
+- **Root cause:**
+  - §28's test used Upstox minutes throughout, but the live scan read Yahoo for today, so a
+    share's "opening multiple" could rank it in or out of play on a data difference.
+  - Separately, a share already past its level when the board was set filled at its first
+    seen price and was timed as if it had broken then.
+- **Found by:** `live_flow_board_scan`, run before the session.
+- **Fix:**
+  - today's minutes come from Upstox's intraday candles (Yahoo when Upstox lacks a share's first
+    five minutes), four at a time (5.9 s for both sources);
+  - the scan starts at 09:20:30, after Yahoo's 30 s cache;
+  - a fill on the first price seen is left untimed, so it is never measured.
+- **Guard:**
+  - `a_board_row_times_the_fill_and_tells_a_same_minute_stop`, which covers the untimed
+    first-price fill;
+  - `live_flow_board_scan`, run before a session; it prints both sources' opening volumes.
+
