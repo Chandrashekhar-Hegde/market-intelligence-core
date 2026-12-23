@@ -163,6 +163,7 @@ fn board_row(
     warm_v: &[f64],
     points: &[IntradayPoint],
     today: i64,
+    now_minute: u32,
 ) -> Option<Row> {
     let s = flow::setup(warm_c, warm_v)?;
     let (c, v) = session(points, today, flow::RANGE.end);
@@ -178,7 +179,7 @@ fn board_row(
         .map(|(_, v)| v)
         .sum();
     let pick = flow::in_play(&c, &v, &s);
-    Some(Row {
+    let mut row = Row {
         symbol: sym.to_string(),
         range: (hi, lo),
         multiple: vol / s.open_volume,
@@ -188,7 +189,18 @@ fn board_row(
         exited_at: None,
         last_tick: None,
         price: c.last().map(|k| k.close),
-    })
+    };
+    // A late start catches up on the day's finished minutes (on the bar's path; such fills are
+    // not timed, so they never count as measured).
+    let (later, _) = session(points, today, now_minute.min(SQUARE_OFF_BAR + 1));
+    for k in later.iter().filter(|k| minute_of(k.t) >= flow::RANGE.end) {
+        if let Some(r) = row.ride.as_mut() {
+            r.minute(k);
+        }
+        row.price = Some(k.close);
+        row.last_tick = Some(k.end - 1);
+    }
+    Some(row)
 }
 
 async fn choose(state: &AppState, today: i64) -> Result<(), String> {
@@ -204,7 +216,10 @@ async fn choose(state: &AppState, today: i64) -> Result<(), String> {
         };
         let sym = format!("{name}.NS");
         if let Ok(d) = state.yahoo.intraday(&sym, "1d").await {
-            board.extend(board_row(&sym, &warm_c, &warm_v, &d.points, today));
+            let now_minute = minute_of(Utc::now().timestamp());
+            board.extend(board_row(
+                &sym, &warm_c, &warm_v, &d.points, today, now_minute,
+            ));
             if let Some((p, s)) = share_pick(&warm_c, &warm_v, &d.points, today) {
                 found.push((sym, p, s));
             }
@@ -762,12 +777,38 @@ mod tests {
                 volume: if m == 0 { 0 } else { 12 },
             })
             .collect();
-        let r = board_row("X.NS", &wc, &wv, &pts, today).expect("a row");
+        let r = board_row("X.NS", &wc, &wv, &pts, today, 560).expect("a row");
         assert_eq!(r.range, (100.5, 99.5));
         assert!((r.multiple - 0.48).abs() < 1e-12);
         assert!(r.pick.is_none() && r.ride.is_none());
         // Four minutes only: no row.
-        assert!(board_row("X.NS", &wc, &wv, &pts[..4], today).is_none());
+        assert!(board_row("X.NS", &wc, &wv, &pts[..4], today, 560).is_none());
+        // Started at 09:40 on a day that broke up at 09:25 and fell through the stop at 09:30:
+        // the row catches up, filled and stopped, with neither timed.
+        let mut day = pts.clone();
+        day[4].close = 100.4; // a rise: in play, long above 100.5
+        for (m, (o, c)) in [(10, (100.4, 100.9)), (15, (100.9, 90.0))] {
+            day.push(IntradayPoint {
+                t: at(today, m),
+                open: o,
+                high: o.max(c),
+                low: o.min(c),
+                close: c,
+                volume: 50,
+            });
+        }
+        let late = |w: &[IntradayPoint]| {
+            let (mut wc2, mut wv2) = (wc.clone(), wv.clone());
+            // More opening volume in the warm-up's place is not needed: lift today's instead.
+            wv2.iter_mut().for_each(|v| *v = 10.0);
+            wc2.truncate(wc.len());
+            board_row("X.NS", &wc2, &wv2, w, today, 580)
+        };
+        let r = late(&day).expect("a row");
+        let ride = r.ride.expect("in play");
+        assert!(ride.entry.is_some() && ride.exit.is_some(), "{ride:?}");
+        assert_eq!((r.entered_at, r.same_minute_stop()), (None, None));
+        assert_eq!(r.price, Some(90.0));
     }
 
     /// FAILURES 10b: when the stream goes quiet, minutes take over without replaying prices from
