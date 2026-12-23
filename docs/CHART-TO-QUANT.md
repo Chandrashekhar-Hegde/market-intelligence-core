@@ -1424,6 +1424,14 @@ with numbers.
    - SEBI's 2026 order on 82 pumped SME shares [R28].
    - Locked circuits draw buyers who could not fill.
 5. **References.** R25, R28, R86, R87, R88.
+   - **Round 4,** fixed on 23 Dec 2026 after round 3 and its look at 2024–26, before it ran.
+     - **The change:** the same rule as round 3, entered at the **next minute's open** after a
+       minute **closes** past the opening range. Every minute after the entry is then known, so
+       no touch order is guessed: a later minute that touches both the stop and the target counts
+       as stopped.
+     - **Variants:** 2 exits × 3 levels = 6.
+     - **This is the second look at 2024–26.** It is counted in the tries ledger and said so in
+       the result.
 6. **Result** (23 Dec 2026, `bin/s28`, `target/s28/*.md`). **Nothing passes yet.** The
    opening-range breakout is the one lead, and its sign depends on what happens inside one
    minute.
@@ -1461,6 +1469,17 @@ with numbers.
      - **The bar:** none reaches 3.99.
      - **What would settle it:** the gap between the readings is what happens inside one
        minute. Ticks settle it.
+   - **Round 4, entered at the next minute's open after a close past the range** (no touch order
+     guessed):
+
+     | Round 4 | Safe, close | Medium, close | Aggressive, close | Aggressive, +10% |
+     |---|---|---|---|---|
+     | 2022–23 | −0.04%, t −0.8 | −0.09%, t −0.8 | −0.32%, t −1.5 | −0.30%, t −1.8 |
+     | 2024–26 (second look) | +0.05%, t 0.9 | +0.10%, t 0.9 | +0.19%, t 0.9 | −0.12%, t −0.8 |
+
+     - **About zero over the five years.** Round 3's gain sits inside the breakout minute, so only
+       a resting stop order at the range could take it.
+     - **Across rounds 3 and 4,** 2024–26 was better than 2022–23 for every variant.
    - **What it means:**
      - +10% of the account in a day at a capped loss is reachable on about 1 day in 8 at
        Aggressive (12–14% of days, opening-range breakout), and on almost none at Safe or

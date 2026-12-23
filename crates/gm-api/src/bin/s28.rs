@@ -155,7 +155,7 @@ fn main() -> anyhow::Result<()> {
     if std::env::args().any(|a| a == "minutes") {
         return minutes(holdout);
     }
-    if std::env::args().any(|a| a == "orb") {
+    if std::env::args().any(|a| a == "orb" || a == "orb4") {
         return orb(holdout);
     }
     let (dates, syms, bars) = load()?;
@@ -714,6 +714,11 @@ fn date_of(day: i64) -> NaiveDate {
 
 /// Round 3 (§28): the 5-minute opening-range breakout on the share in play.
 fn orb(holdout: bool) -> anyhow::Result<()> {
+    let round = if std::env::args().any(|a| a == "orb4") {
+        "round 4, entered after a minute closes past the range"
+    } else {
+        "round 3"
+    };
     /// The stop as a share of the 14-day ATR (Zarattini, Barbon & Aziz 2024).
     const ATR_STOP: f64 = 0.10;
     /// Sessions in the ATR and the average opening volume (the same paper).
@@ -764,14 +769,25 @@ fn orb(holdout: bool) -> anyhow::Result<()> {
                 if rel >= 1.0 && c5 != o5 {
                     let long = c5 > o5;
                     let level_px = if long { or_hi } else { or_lo };
-                    // The first later minute that trades past the range.
-                    let fill = b[5..]
-                        .iter()
-                        .position(|x| if long { x.2 > level_px } else { x.3 < level_px });
+                    // Round 3: the first later minute that trades past the range, filled there.
+                    // Round 4 (`orb4`): the next minute's open after a minute closes past it.
+                    let confirm = std::env::args().any(|a| a == "orb4");
+                    let fill = if confirm {
+                        b[5..b.len() - 1]
+                            .iter()
+                            .position(|x| if long { x.4 > level_px } else { x.4 < level_px })
+                            .map(|i| i + 1)
+                    } else {
+                        b[5..]
+                            .iter()
+                            .position(|x| if long { x.2 > level_px } else { x.3 < level_px })
+                    };
                     let mut res = [None; 6];
                     if let Some(i) = fill {
                         let i = i + 5;
-                        let entry = if long {
+                        let entry = if confirm {
+                            b[i].1
+                        } else if long {
                             b[i].1.max(level_px)
                         } else {
                             b[i].1.min(level_px)
@@ -826,7 +842,7 @@ fn orb(holdout: bool) -> anyhow::Result<()> {
                                             }
                                         }
                                     };
-                                    let hit_s = if j == 0 {
+                                    let hit_s = if j == 0 && !confirm {
                                         entry_stop
                                     } else if long {
                                         x.3 <= stop
@@ -860,7 +876,7 @@ fn orb(holdout: bool) -> anyhow::Result<()> {
         }
     }
     let mut md = format!(
-        "# §28 round 3: the opening-range breakout on the share in play ({})\n\nBar: |t| ≥ {:.2}. One trade a day: the share with the largest opening-volume multiple; a day whose pick never breaks out has no trade.\n\n\
+        "# §28 {round}: the opening-range breakout on the share in play ({})\n\nBar: |t| ≥ {:.2}. One trade a day: the share with the largest opening-volume multiple; a day whose pick never breaks out has no trade.\n\n\
          | Level | Exit | Days | Trades | Win rate | Mean (account) | t | Days ≥ +10% | Growth | Years up | Worst month | Mean at 0.065% cost |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n",
         if holdout {
             "holdout 2024–26"
@@ -920,7 +936,16 @@ fn orb(holdout: bool) -> anyhow::Result<()> {
         }
     }
     std::fs::create_dir_all("target/s28")?;
-    let stem = if holdout { "round3_holdout" } else { "round3" };
+    let file = if std::env::args().any(|a| a == "orb4") {
+        "round4"
+    } else {
+        "round3"
+    };
+    let stem = if holdout {
+        format!("{file}_holdout")
+    } else {
+        file.to_string()
+    };
     std::fs::write(format!("target/s28/{stem}.md"), &md)?;
     std::fs::write(
         format!("target/s28/{stem}.json"),
