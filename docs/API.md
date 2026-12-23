@@ -273,6 +273,18 @@ its action and sparkline.
 - `study`: `bin/intraday`'s 60-session test;
 - `warning`: SEBI's figures.
 
+**The opening-range breakout's forward record (§28):** `GET /api/v1/flow` returns:
+- `status`: `waiting` (before 09:20, or before the warm-up), `watching` (the pick has not broken
+  out), `in` (a trade is open at some level), `closed` (squared off, or no share in play), or
+  `off` (`GM_FLOW_OFF=1`);
+- `symbol`, `pick` (`long`, `level`, `multiple`), `candidates` (the top 5 in play), `note`;
+- `levels`: Safe, Medium and Aggressive, each with `entry`, `stop`, `target`, `size`, `exit`
+  (`[price, "Stop"|"Target"|"Close"]`) and `result` (marked at `last_price` while open);
+- `fed`: how many streamed trades and Yahoo minutes moved the trades today;
+- `record`: the last 30 recorded days (`/data/flow.jsonl`); `summary`: per level `trades`,
+  `mean`, `wins`, `tens` (days at +10%) and `growth`;
+- `rule` and `warning`: not a proven edge, never a call.
+
 **The self-learner's shadow run (§27):** `GET /api/v1/learner` returns:
 - `status`: `waiting`, `live`, `paused` (with `reason` and `paused_since`) or `off`
   (`GM_LEARNER_OFF=1`);

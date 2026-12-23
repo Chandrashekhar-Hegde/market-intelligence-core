@@ -1367,3 +1367,164 @@ with numbers.
   added once the partner sends the rules in words.
 - **Relative strength rank and improving earnings and sales.** These are in the book's checklist
   but not in the scan; they come with fundamentals (#86, #176).
+
+## 28. "Ride the flow: +10% with the loss capped by the risk level"
+1. **Original idea.** The owner, 22–23 Dec 2026:
+   - the goal is +10%, with the loss capped by the risk level (Safe, Medium, Aggressive; at most
+     1% of the account a trade);
+   - ride the market's flows, manipulation included, "like sailing: use the current, don't row";
+   - stay out in a storm;
+   - backtest everything and keep improving until the target is reached.
+2. **What we did.** Fixed here on 23 Dec 2026, **before any of it ran.** Stage 0 uses only NSE's
+   daily files (`target/five_star/days`) and opens **2015–2023 only**. 2024–26 is opened once, for
+   the final candidates.
+   - **Sizing at each level** (`replay::SAFE`, `MEDIUM`, `AGGRESSIVE`: risk R, leverage L, noise
+     chance q of 10%, 20% and 30%):
+     - **The stop distance** d = max(the share's noise dip, R ÷ L). The noise dip is the drop below
+       the open (above it, for a short) that only a share q of its last 60 sessions went past.
+     - **The size** is R ÷ d of the account.
+     - **The target** is the move g = 10% ÷ size, so a win is +10% of the account and a loss is −R.
+       Whatever is left is closed at the session's close.
+   - **Fills:** in at the session's open; one trade a day, the strongest candidate (the biggest
+     volume multiple).
+   - **Costs:** the round trip, 0.126% (`asset::EQUITY_INTRADAY`), times the size.
+   - **Capacity:** the position is at most 1% of the share's median daily traded value over 20
+     sessions. The account that allows is reported.
+   - **Touch order:** daily bars can't tell whether the target or the stop came first when a day
+     touched both. Each rule is run twice:
+     - **conservative:** the stop came first;
+     - **optimistic:** the target came first.
+     A rule whose optimistic run loses is dropped before minute data is fetched.
+   - **The rules** (yesterday's data decides; prices at or above ₹20; ETFs left out):
+     - **F1, the pump's continuation:**
+       - a mid-sized share, with a median traded value of ₹1–20 crore over 20 sessions;
+       - yesterday traded ≥ 5× its median volume and rose ≥ 3%;
+       - buy at the open.
+     - **F2, the locked upper circuit:**
+       - yesterday closed at its high, up 2%, 5%, 10% or 20% (within 0.1 point: a locked band);
+       - a median traded value of at least ₹50 lakh;
+       - buy at the open.
+     - **F3, the spike's reversal in large shares:**
+       - among the 200 most traded shares (by 20-session median value);
+       - yesterday rose ≥ 5% on ≥ 3× its median volume;
+       - sell short at the open.
+   - **The storm filter:** no trade when yesterday's median share fell 2% or more, or when the
+     median share fell 5% or more over the last 5 sessions. Each rule is run with and without it.
+   - **Variants:** 3 rules × 3 levels × filter on or off = 18.
+   - **The bar** is §26's: |t| at least the tries-ledger bar, positive in most design years,
+     and the optimistic and conservative runs must agree in sign.
+3. **The maths.**
+   - A win is +10% of the account; a loss is −R plus costs. Break-even, before costs, needs a win
+     rate of R ÷ (R + 10%): 2.4% at Safe, 4.8% at Medium, 9.1% at Aggressive.
+   - The account's day is size × (exit ÷ entry − 1) × side − size × cost.
+4. **Who.**
+   - The owner's sailing idea.
+   - The manipulation footprint (price spike, volume surge, short continuation, long reversal):
+     Chari & Inamdar's NSE–NYU paper [R25].
+   - SEBI's 2026 order on 82 pumped SME shares [R28].
+   - Locked circuits draw buyers who could not fill.
+5. **References.** R25, R28, R86, R87, R88.
+   - **Round 4,** fixed on 23 Dec 2026 after round 3 and its look at 2024–26, before it ran.
+     - **The change:** the same rule as round 3, entered at the **next minute's open** after a
+       minute **closes** past the opening range. Every minute after the entry is then known, so
+       no touch order is guessed: a later minute that touches both the stop and the target counts
+       as stopped.
+     - **Variants:** 2 exits × 3 levels = 6.
+     - **This is the second look at 2024–26.** It is counted in the tries ledger and said so in
+       the result.
+6. **Result** (23 Dec 2026, `bin/s28`, `target/s28/*.md`). **Nothing passes yet.** The
+   opening-range breakout is the one lead, and its sign depends on what happens inside one
+   minute.
+   - **Stage 0, daily bars, 2015–23:** the target almost never comes.
+     - **The best, F3 short at Safe:** +0.009% a trade, t 1.8.
+     - **F1 and F2** lose in every year at every level, optimistic or not: −0.03% to −0.28% a
+       trade, t −4.3 to −8.9. They are dropped.
+     - **The storm filter** never helped.
+   - **The ceiling:** across 1.56 million share-days, a move of 10, 20 or 40 times a noise-sized
+     stop came on 0.04–0.10% of days at Aggressive and 0.00–0.02% at Safe and Medium.
+     - The best of 30 buckets reached 0.23%, against the 9.1% break-even.
+     - **So no rule in this family can work:** with the levels' noise rule, the +10% move is
+       about 40 times too rare.
+   - **Round 2, the tightest stop, 2022–23,** one trade a day on the share with the biggest first
+     5 minutes:
+     - **Aggressive, flow:** +10% of the account on 14.2% of days, but −0.014% a day after
+       costs (0.66× in two years, worst month −34%). Before costs it made about +0.6% a day;
+       5 × 0.126% takes 0.63%.
+     - **Safe, flow:** +0.10% a day, t 1.3.
+     - **Fade** lost at every level.
+   - **Round 3, the opening-range breakout on the share in play:**
+     - **The touch order:** the breakout minute decides everything.
+       - **Conservative** (that minute can stop the trade): every level loses in every year.
+         - 2022–23: −0.09% to −0.42% a day.
+         - 2024–26: −0.07% to −0.52%.
+       - **Path reading** (a green minute goes open, low, high, close): every level gains in every
+         year.
+       - **Optimistic** (that minute can't stop the trade): about the same as the path reading.
+
+       | Path reading | Safe, close | Medium, close | Aggressive, close | Aggressive, +10% |
+       |---|---|---|---|---|
+       | 2022–23 | +0.12%, t 1.7 | +0.22%, t 1.7 | +0.46%, t 1.7 | +0.48%, t 2.3, +10% on 13.7% of days |
+       | 2024–26 (opened once) | +0.14%, t 2.4, 2.0× | +0.28%, t 2.4, 3.8× | +0.49%, t 2.1, 6.8× | +0.26%, t 1.6, +10% on 11.8% of days |
+
+     - **The bar:** none reaches 3.99.
+     - **What would settle it:** the gap between the readings is what happens inside one
+       minute. Ticks settle it.
+   - **Round 4, entered at the next minute's open after a close past the range** (no touch order
+     guessed):
+
+     | Round 4 | Safe, close | Medium, close | Aggressive, close | Aggressive, +10% |
+     |---|---|---|---|---|
+     | 2022–23 | −0.04%, t −0.8 | −0.09%, t −0.8 | −0.32%, t −1.5 | −0.30%, t −1.8 |
+     | 2024–26 (second look) | +0.05%, t 0.9 | +0.10%, t 0.9 | +0.19%, t 0.9 | −0.12%, t −0.8 |
+
+     - **About zero over the five years.** Round 3's gain sits inside the breakout minute, so only
+       a resting stop order at the range could take it.
+     - **Across rounds 3 and 4,** 2024–26 was better than 2022–23 for every variant.
+   - **Round 3 through the live record's own code** (`analysis::flow`, `bin/s28 flow`).
+     - **The one change:** opening volume counted from 09:16, since Yahoo's 09:15 minute carries
+       no volume.
+     - **2022–23:** Safe +0.08% (t 1.3), Medium +0.17% (t 1.4), Aggressive +0.43% a day (t 2.0,
+       +10% on 50 days). Close to the path reading.
+     - **2024–26:** Safe +0.10% (t 1.8), Medium +0.11% (t 1.2), Aggressive +0.10% (t 0.6, +10% on
+       57 days).
+     - **A one-minute change in how the share in play is picked moved 2024–26's Aggressive result
+       from +0.26% to +0.10%.** The lead is fragile.
+   - **What it means:**
+     - +10% of the account in a day at a capped loss is reachable on about 1 day in 8 at
+       Aggressive (12–14% of days, opening-range breakout), and on almost none at Safe or
+       Medium.
+     - Whether the other days cost more than those earn is unproven. It turns on the breakout
+       minute.
+     - The next step is a forward record scored on live ticks, not more variants on the same
+       minutes.
+   - **Round 2,** fixed on 23 Dec 2026 after Stage 0 and its ceiling, before it ran.
+     - **Why:** with the noise stop, the target never comes. The only lever left inside SEBI's 5×
+       is the tightest stop each level's leverage allows, d = R ÷ L: 0.25% at Safe and Medium,
+       0.2% at Aggressive. The target is then 10%, 5% or 2%.
+     - **The documented rule this breaks:** this stop breaks the levels' noise rule (a stop-out
+       chance of at most 30%). This round measures what the noise rule costs.
+     - **The data:** the 100 shares' 1-minute bars (`target/upstox/1m`), 2022–23 only.
+     - **The rule:** each share each day, after the 09:15–09:19 bars, trade with (flow) or against
+       (fade) their move.
+       - In at the 09:20 open.
+       - The first minute that touches the stop or the target ends the trade; a minute that touches
+         both counts as stopped, and a minute that opens past the stop fills at its open.
+       - Otherwise out at the 15:14 bar's close.
+     - **Costs:** L × 0.126%.
+     - **Variants:** 2 directions × 3 levels = 6. Reported per share-day, and for an account taking
+       one trade a day: the share with the biggest first-5-minute move.
+   - **Round 3,** fixed on 23 Dec 2026 after round 2, before it ran.
+     - **The idea:** round 2's losers were mostly stopped in the first minutes. Zarattini, Barbon &
+       Aziz (2024, SSRN 4729284) traded the 5-minute opening-range breakout on "stocks in play"
+       (heavy opening volume), with a stop at 10% of the 14-day ATR and out at the close. On US
+       shares, 2016–23, it made a net Sharpe of 2.81.
+     - **On NSE:**
+       - **The share in play:** each day, among the 100 shares, the one whose 09:15–09:19 volume is
+         the largest multiple of its average over the last 14 sessions (at least 1×).
+       - **Direction:** that of its first 5 minutes.
+       - **Entry:** when a later minute trades past the first 5 minutes' high (low, for a short),
+         filled at that level or at the minute's open if it gaps past.
+       - **Stop:** 10% of the 14-day ATR from the entry, or R ÷ L if that is wider. Size R ÷ stop,
+         capped at L.
+       - **Exit:** at the 15:14 close, or at the move worth +10% of the account.
+     - **Variants:** 2 exits × 3 levels = 6.

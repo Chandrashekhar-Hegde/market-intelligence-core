@@ -460,7 +460,7 @@ pub(crate) fn spawn(state: AppState) {
 }
 
 /// NSE is trading today: Yahoo's own session for RELIANCE (holidays show yesterday's session).
-async fn open_today(state: &AppState) -> bool {
+pub(crate) async fn open_today(state: &AppState) -> bool {
     let now = Utc::now().timestamp();
     state
         .yahoo

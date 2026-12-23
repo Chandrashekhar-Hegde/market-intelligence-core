@@ -319,6 +319,27 @@ if v["live"]:
 print(f"  learner: {v['status']}, {len(v['today'])} predictions now, {len(v['skipped'])} skipped")
 PY
 
+  # The opening-range breakout's forward record (§28): it says it is not proven, and any trade
+  # it holds sits on its own side of the level with a loss no bigger than the level's risk.
+  flow="$(curl -fsS "$BASE_URL/api/v1/flow")"
+  python3 - "$flow" <<'PY'
+import json
+import sys
+
+v = json.loads(sys.argv[1])
+assert "Not a proven edge" in v["warning"], v["warning"]
+assert v["status"] in ("waiting", "watching", "in", "closed", "off"), v["status"]
+assert [s["level"] for s in v["summary"]] == ["Safe", "Medium", "Aggressive"], v["summary"]
+risk = {"Safe": 0.0025, "Medium": 0.005, "Aggressive": 0.01}
+for l in v["levels"]:
+    if l["entry"]:
+        long = v["pick"]["long"]
+        assert (l["stop"] < l["entry"] < l["target"]) if long else (l["target"] < l["entry"] < l["stop"]), l
+        loss = l["size"] * abs(l["entry"] - l["stop"]) / l["entry"]
+        assert loss <= risk[l["level"]] + 1e-9, (l, loss)
+print(f"  flow: {v['status']}, {v['symbol'] or 'no pick yet'}, {len(v['record'])} days recorded")
+PY
+
   code="$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/api/v1/quote?symbol=NOTAREALTICKER.NS")"
   [ "$code" = "404" ] || { echo "unknown symbol returned $code, expected 404" >&2; exit 1; }
 

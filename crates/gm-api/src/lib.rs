@@ -64,6 +64,7 @@ mod exchange;
 mod explain;
 #[cfg(test)]
 mod failures_register;
+mod flow_live;
 mod funds;
 mod intraday;
 mod lean;
@@ -121,6 +122,7 @@ struct AppState {
     intraday: intraday::Shared,
     /// The self-learner's shadow run (`learner_live`, §27).
     learner: learner_live::Shared,
+    flow: flow_live::Shared,
     /// Today's multi-timeframe structure read (`structure`, 0.30).
     structure: structure::Shared,
     /// AMFI's mutual funds, grouped by use.
@@ -231,6 +233,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         penny: Arc::default(),
         intraday: Arc::default(),
         learner: Arc::default(),
+        flow: Arc::default(),
         structure: Arc::default(),
         warnings: Arc::default(),
         funds: Arc::default(),
@@ -318,6 +321,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         penny::spawn(state.clone());
         intraday::spawn(state.clone());
         learner_live::spawn(state.clone());
+        flow_live::spawn(state.clone());
         structure::spawn(state.clone());
         funds::spawn(state.clone());
         day_trade::spawn(state.clone());
@@ -439,6 +443,7 @@ pub async fn build_app(config: ApiConfig) -> anyhow::Result<Router> {
         .route("/api/v1/potential", get(potential))
         .route("/api/v1/intraday_signals", get(intraday::route))
         .route("/api/v1/learner", get(learner_live::route))
+        .route("/api/v1/flow", get(flow_live::route))
         .route("/api/v1/structure", get(structure::route))
         .route("/api/v1/daytrading", get(daytrading::route))
         .route("/api/v1/calibration/import", post(import_calibration))
@@ -1871,7 +1876,7 @@ const LIVE_WATCH: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Keeps `symbol` on the live stream while someone is asking for it, and drops the ones nobody
 /// asked for within `LIVE_WATCH`.
-fn watch(state: &AppState, symbol: &str) {
+pub(crate) fn watch(state: &AppState, symbol: &str) {
     let mut watched = state.live_watch.lock().expect("live watch lock");
     let now = std::time::Instant::now();
     watched.retain(|_, (_, at)| now.duration_since(*at) < LIVE_WATCH);
@@ -3260,6 +3265,14 @@ async fn health_detail(State(state): State<AppState>) -> Json<serde_json::Value>
         );
     }
     {
+        let (at, note) = flow_live::health(&state);
+        row(
+            "The opening-range breakout's forward record (live trades, Experimental)",
+            at,
+            note,
+        );
+    }
+    {
         let boards = state.markets.read().expect("markets lock");
         for (code, name) in [("nyse", "US board: NYSE"), ("nasdaq", "US board: NASDAQ")] {
             let b = boards.get(code);
@@ -3493,6 +3506,12 @@ async fn openapi() -> Json<serde_json::Value> {
                 "get": {
                     "summary": "The self-learner's shadow run (Experimental, CHART-TO-QUANT §27): §26-E's model on NSE's 100 most traded shares at each half-hour mark, today's predictions (hidden while paused), its live scorecard and drift alarm, and the 2023-26 backtest scorecard with heat maps. It failed its tests and is never a call.",
                     "responses": { "200": { "description": "Status, today's predictions, live and backtest scorecards" } }
+                }
+            },
+            "/api/v1/flow": {
+                "get": {
+                    "summary": "The opening-range breakout's forward record (Experimental, CHART-TO-QUANT §28): the share in play among NSE's 100 most traded shares at 09:20, its breakout level, one trade per risk level scored on the stream's trades (Yahoo's minutes when the stream is quiet), and the record. Not a proven edge and never a call.",
+                    "responses": { "200": { "description": "Status, today's pick and trades, the record and its summary" } }
                 }
             },
             "/api/v1/potential": {
@@ -3841,6 +3860,7 @@ mod tests {
             "/api/v1/potential",
             "/api/v1/intraday_signals",
             "/api/v1/learner",
+            "/api/v1/flow",
             "/api/v1/structure",
             "/api/v1/daytrading",
             "/api/v1/today",
@@ -4942,6 +4962,27 @@ mod tests {
         assert_eq!(v["backtest"]["all"]["n"], 956_003);
         assert!(v["backtest"]["heat_mark_year"].as_array().unwrap().len() >= 40);
         assert!(v["watch"]["h"].as_f64().unwrap() > 1.0);
+    }
+
+    /// §28: the forward record says it is not proven and holds nothing before its first day.
+    #[tokio::test]
+    async fn the_flow_record_says_it_is_not_proven_and_starts_empty() {
+        let app = build_app(ApiConfig {
+            yahoo_base_url: Some("http://127.0.0.1:9".into()),
+            ..ApiConfig::default()
+        })
+        .await
+        .unwrap();
+        let (status, v) = get_json(app, "/api/v1/flow").await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert!(
+            v["warning"].as_str().unwrap().contains("Not a proven edge"),
+            "{v}"
+        );
+        assert_eq!(v["status"], "waiting", "{v}");
+        assert!(v["record"].as_array().unwrap().is_empty());
+        assert_eq!(v["summary"].as_array().unwrap().len(), 3);
+        assert_eq!(v["summary"][2]["trades"], 0);
     }
 
     /// 0.29: the intraday route opens with SEBI's figures and carries the 60-session test;
@@ -6166,7 +6207,7 @@ mod tests {
             .collect();
         // Six sources, then the background jobs (0.29): penny and multibaggers, structure, the
         // lean's live record (0.32), intraday, the self-learner (§27), two US boards.
-        assert_eq!(names.len(), 13, "{names:?}");
+        assert_eq!(names.len(), 14, "{names:?}");
         assert!(
             names.contains(&"The lean's live record (daily)"),
             "{names:?}"

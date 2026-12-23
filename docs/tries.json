@@ -140,6 +140,41 @@
       "variants": 1,
       "date": "2026-12-22",
       "count": "one model, already counted in §26 as a trading rule; its direction call is the one new hypothesis"
+    },
+    {
+      "section": "28",
+      "name": "Ride the flow, Stage 0: F1 pump continuation, F2 locked upper circuit, F3 spike reversal, at three levels, storm filter on or off (daily bars, 2015–23)",
+      "variants": 18,
+      "date": "2026-12-23",
+      "count": "3 rules × 3 levels × filter on or off, fixed before the run"
+    },
+    {
+      "section": "28",
+      "name": "Ride the flow, round 2: the tightest stop each level's leverage allows (R ÷ L), target +10% of the account, with or against the first 5 minutes (1-minute bars, 2022–23)",
+      "variants": 6,
+      "date": "2026-12-23",
+      "count": "2 directions × 3 levels, added after Stage 0 and its ceiling, before round 2 ran"
+    },
+    {
+      "section": "28",
+      "name": "Ride the flow, round 3: the 5-minute opening-range breakout on the share in play (Zarattini, Barbon & Aziz 2024), stop 10% of the 14-day ATR, out at the close or at +10% of the account, at three levels (1-minute bars, 2022–23)",
+      "variants": 6,
+      "date": "2026-12-23",
+      "count": "2 exits × 3 levels, added after round 2, before round 3 ran"
+    },
+    {
+      "section": "28",
+      "name": "Ride the flow, round 4: round 3 entered at the next minute's open after a minute closes past the opening range (no touch order left to guess), two exits × three levels",
+      "variants": 6,
+      "date": "2026-12-23",
+      "count": "2 exits × 3 levels, added after round 3 and its holdout, before round 4 ran; its 2024–26 run is the second look at those years"
+    },
+    {
+      "section": "28",
+      "name": "Ride the flow: round 3 as the live record runs it (analysis::flow, opening volume from 09:16 because Yahoo's 09:15 minute has none), three levels",
+      "variants": 3,
+      "date": "2026-12-23",
+      "count": "3 levels; a code check that changed the pick, so counted"
     }
   ]
 }
