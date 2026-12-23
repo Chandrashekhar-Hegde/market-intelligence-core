@@ -169,9 +169,13 @@ impl Upstox {
             self.base,
             key.replace('|', "%7C")
         );
+        self.candles(&url).await
+    }
+
+    async fn candles(&self, url: &str) -> Result<Vec<Minute>, ProviderError> {
         let body = self
             .http
-            .get(&url)
+            .get(url)
             .bearer_auth(&self.token)
             .header("accept", "application/json")
             .send()
@@ -181,6 +185,17 @@ impl Upstox {
             .await
             .map_err(|e| ProviderError::Unavailable(format!("upstox: {e}")))?;
         parse_candles(&body)
+    }
+
+    /// Today's `n`-minute candles so far (`GET /v3/historical-candle/intraday/{key}/minutes/{n}`,
+    /// same answer shape as history).
+    pub async fn today(&self, key: &str, n: u32) -> Result<Vec<Minute>, ProviderError> {
+        let url = format!(
+            "{}/v3/historical-candle/intraday/{}/minutes/{n}",
+            self.base,
+            key.replace('|', "%7C")
+        );
+        self.candles(&url).await
     }
 }
 

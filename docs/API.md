@@ -284,8 +284,12 @@ its action and sparkline.
 - `board`: all 100 shares, in play first: `symbol`, `price`, `change_pct`, `at`, `source`
   (Upstox's live feed or Yahoo's stream), and once 09:20 has set them `multiple`, `range`
   (high, low), `long`, `level`, `stop`, `target`, `entry`, `exit`, `entered_at`, `exited_at`
-  (Unix seconds), `same_minute_stop` and `result` (a Medium trade); `board_on_time`: set by
-  09:21, so the day goes to `/data/flow_breaks.jsonl`. `fed.feed` counts Upstox trades;
+  (Unix seconds), `same_minute_stop` and `result` (a Medium trade), and `levels`: per risk
+  level `level`, `entry`, `stop`, `target`, `size`, `exit`, `result` (marked at `price` while
+  open), the same shape as the pick's `levels`; `board_on_time`: set by 09:21, so the day goes
+  to `/data/flow_breaks.jsonl`. A fill on the first price seen after 09:20:30 (the break came
+  before the board was set) has no `entered_at`, so it is never measured. `fed.feed` counts
+  Upstox trades;
 - `record`: the last 30 recorded days (`/data/flow.jsonl`); `summary`: per level `trades`,
   `mean`, `wins`, `tens` (days at +10%) and `growth`;
 - `rule` and `warning`: not a proven edge, never a call.

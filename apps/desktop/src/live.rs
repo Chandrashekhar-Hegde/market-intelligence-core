@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use serde_json::Value;
 
-use crate::{api, chart::PriceChart, fmt, ui};
+use crate::{api, chart::PriceChart, fmt, settings, trades::Level, ui};
 
 /// The board and the chosen share's trade are asked for this often.
 const EVERY: std::time::Duration = std::time::Duration::from_secs(2);
@@ -23,9 +23,100 @@ const REFETCH_POLLS: u32 = 30;
 /// Board rows shown.
 const ROWS: usize = 40;
 
+/// How the board is ordered.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sort {
+    /// In play first, by opening volume (the server's order).
+    InPlay,
+    /// The biggest moves today.
+    Movers,
+    /// Only shares whose breakout has filled.
+    Broke,
+}
+
+impl Sort {
+    const ALL: [(Sort, &'static str); 3] = [
+        (Sort::InPlay, "In play"),
+        (Sort::Movers, "Biggest moves"),
+        (Sort::Broke, "Broke out"),
+    ];
+}
+
+/// The board in the order asked for.
+pub fn sorted(board: &[Value], sort: Sort) -> Vec<&Value> {
+    let mut v: Vec<&Value> = board.iter().collect();
+    match sort {
+        Sort::InPlay => {}
+        Sort::Movers => v.sort_by(|a, b| {
+            let m = |r: &Value| r["change_pct"].as_f64().unwrap_or(0.0).abs();
+            m(b).total_cmp(&m(a))
+        }),
+        Sort::Broke => v.retain(|r| r["entry"].is_number()),
+    }
+    v
+}
+
+/// A board row with one level's trade in place of the Medium one (the stop, target, entry,
+/// exit and result the chart draws).
+pub fn at_level(r: &Value, level: Level) -> Value {
+    let mut out = r.clone();
+    if let Some(l) = r["levels"]
+        .as_array()
+        .and_then(|a| a.iter().find(|l| l["level"] == level.label()))
+    {
+        for k in ["stop", "target", "entry", "exit", "result"] {
+            out[k] = l[k].clone();
+        }
+    }
+    out
+}
+
+/// The day's paper trade at the chosen level against that level's day loss limit, in rupees on
+/// the trading money from Settings.
+pub fn day_line(levels: &Value, level: Level, money: f64) -> String {
+    let limit = level.limits().day_loss;
+    let head = format!(
+        "{} on {}: stop for the day at {} ({})",
+        level.label(),
+        fmt::money(money, "INR"),
+        fmt::money(-money * limit, "INR"),
+        fmt::pct(-limit)
+    );
+    let l = levels
+        .as_array()
+        .and_then(|a| a.iter().find(|l| l["level"] == level.label()));
+    match l.map(|l| (l["entry"].is_number(), l["result"].as_f64())) {
+        Some((true, Some(r))) => {
+            let used = (-r / limit).max(0.0);
+            format!(
+                "{head}. Paper result now {} ({}), {:.0}% of the limit used.",
+                fmt::money(money * r, "INR"),
+                fmt::pct(r),
+                used.min(1.0) * 100.0
+            )
+        }
+        Some((false, _)) => format!("{head}. Not in yet: nothing at risk."),
+        _ => format!("{head}. No trade today."),
+    }
+}
+
+/// The session's stages, with the minute (IST) each starts.
+pub const STAGES: [(&str, u32); 4] = [
+    ("Before the open", 0),
+    ("Opening range 09:15–09:19", 555),
+    ("Breakouts 09:20–15:14", 560),
+    ("Squared off 15:14", 915),
+];
+
+/// Which stage an IST minute is in.
+pub fn stage(minute: u32) -> usize {
+    STAGES.iter().rposition(|(_, m)| minute >= *m).unwrap_or(0)
+}
+
 pub struct LiveView {
     flow: Option<Value>,
     selected: Option<String>,
+    sort: Sort,
     chart: Entity<PriceChart>,
     /// The chosen share's last trade time fed to the chart.
     fed_at: Option<String>,
@@ -114,6 +205,7 @@ impl LiveView {
         Self {
             flow: None,
             selected: None,
+            sort: Sort::InPlay,
             chart,
             fed_at: None,
             polls: 0,
@@ -169,7 +261,7 @@ impl LiveView {
                 self.chart.update(cx, |c, cx| c.live(p, t.timestamp(), cx));
             }
             let pal = crate::tokens::palette(cx);
-            let lines = marks(&r)
+            let lines = marks(&at_level(&r, settings::get(cx).level))
                 .into_iter()
                 .map(|(p, kind, label)| {
                     let color = match kind {
@@ -230,14 +322,73 @@ impl Render for LiveView {
             return page.child(div().text_sm().child("Loading…"));
         };
         let selected = self.selected.clone();
+        let (level, money) = (settings::get(cx).level, settings::get(cx).money);
         let board = v["board"].as_array().cloned().unwrap_or_default();
+        // The session line: where the day is, from this computer's clock in India time.
+        let now = fmt::now().timestamp() + 19_800;
+        let weekend = matches!(
+            chrono::DateTime::from_timestamp(now, 0).map(|d| chrono::Datelike::weekday(&d)),
+            Some(chrono::Weekday::Sat | chrono::Weekday::Sun)
+        );
+        let at = stage(((now % 86_400) / 60) as u32);
+        let session = h_flex()
+            .gap_2()
+            .flex_wrap()
+            .text_sm()
+            .when(weekend, |d| d.child("Market closed today (weekend)."))
+            .when(!weekend, |d| {
+                d.children(STAGES.iter().enumerate().map(|(i, (name, _))| {
+                    div()
+                        .when(i == at, |d| d.font_weight(FontWeight::BOLD))
+                        .when(i != at, |d| d.text_color(muted))
+                        .child(name.to_string())
+                }))
+            })
+            .child(div().text_color(muted).child(format!(
+                "· live trades from Upstox today: {}",
+                v["fed"]["feed"].as_u64().unwrap_or(0)
+            )));
+        let levels = h_flex()
+            .gap_1()
+            .child(div().text_sm().child("Level:"))
+            .children(Level::ALL.iter().map(|&l| {
+                Button::new(("live-level", l as usize))
+                    .label(l.label())
+                    .when(l == level, |b| b.primary())
+                    .when(l != level, |b| b.ghost())
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        settings::update(cx, |p| p.level = l);
+                    }))
+            }));
+        let sorts = h_flex()
+            .gap_1()
+            .children(Sort::ALL.iter().map(|&(s, name)| {
+                Button::new(("live-sort", s as usize))
+                    .label(name)
+                    .when(s == self.sort, |b| b.primary())
+                    .when(s != self.sort, |b| b.ghost())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.sort = s;
+                        cx.notify();
+                    }))
+            }));
+        let shown = sorted(&board, self.sort);
         let list = v_flex()
             .id("live-board")
             .w(crate::tokens::LIVE_BOARD_W)
             .h(crate::tokens::LIVE_PANE_H)
             .overflow_y_scroll()
             .gap_1()
-            .children(board.iter().take(ROWS).enumerate().map(|(i, r)| {
+            .child(sorts)
+            .when(shown.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child("No breakout has filled yet today."),
+                )
+            })
+            .children(shown.into_iter().take(ROWS).enumerate().map(|(i, r)| {
                 let sym = r["symbol"].as_str().unwrap_or("").to_string();
                 let on = selected.as_deref() == Some(sym.as_str());
                 Button::new(("live-row", i))
@@ -249,7 +400,7 @@ impl Render for LiveView {
         let title = selected
             .as_deref()
             .and_then(|s| self.row(s))
-            .map(board_line)
+            .map(|r| board_line(&at_level(r, level)))
             .unwrap_or_default();
         let chart = v_flex()
             .flex_1()
@@ -262,9 +413,11 @@ impl Render for LiveView {
                 .child("Paper trades today (not proven)"),
         );
         trades = trades
+            .child(div().text_sm().child(day_line(&v["levels"], level, money)))
             .child(
                 div()
                     .text_sm()
+                    .text_color(muted)
                     .child(v["warning"].as_str().unwrap_or("").to_string()),
             )
             .children(
@@ -272,7 +425,9 @@ impl Render for LiveView {
                     .into_iter()
                     .map(|l| div().text_sm().child(l)),
             );
-        page.child(h_flex().gap_3().items_start().child(list).child(chart))
+        page.child(session)
+            .child(levels)
+            .child(h_flex().gap_3().items_start().child(list).child(chart))
             .child(trades)
     }
 }
@@ -296,6 +451,52 @@ mod tests {
         let stopped = serde_json::json!({"symbol": "WAAREEENER.NS", "price": 1948.0, "multiple": 4.5,
             "long": true, "level": 1960.0, "entry": 1960.0, "exit": [1951.9, "Stop"]});
         assert!(board_line(&stopped).ends_with("· stopped"));
+    }
+
+    #[test]
+    fn the_board_sorts_by_play_by_move_and_by_breakout() {
+        let b = vec![
+            serde_json::json!({"symbol": "A", "change_pct": 0.5, "entry": null}),
+            serde_json::json!({"symbol": "B", "change_pct": -3.0, "entry": 10.0}),
+            serde_json::json!({"symbol": "C", "change_pct": 1.0}),
+        ];
+        let names = |v: Vec<&Value>| {
+            v.iter()
+                .map(|r| r["symbol"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(sorted(&b, Sort::InPlay)), ["A", "B", "C"]);
+        assert_eq!(names(sorted(&b, Sort::Movers)), ["B", "C", "A"]);
+        assert_eq!(names(sorted(&b, Sort::Broke)), ["B"]);
+    }
+
+    #[test]
+    fn the_chosen_level_sets_the_lines_and_the_day_limit() {
+        let r = serde_json::json!({"level": 100.0, "stop": 99.0, "target": 120.0, "levels": [
+            {"level": "Safe", "stop": 99.0, "target": 140.0, "entry": null},
+            {"level": "Medium", "stop": 99.0, "target": 120.0, "entry": null},
+            {"level": "Aggressive", "stop": 99.0, "target": 110.0, "entry": null}]});
+        assert_eq!(at_level(&r, Level::Aggressive)["target"], 110.0);
+        assert_eq!(at_level(&r, Level::Safe)["target"], 140.0);
+        // An older answer without levels keeps its Medium lines.
+        let old = serde_json::json!({"target": 120.0});
+        assert_eq!(at_level(&old, Level::Safe)["target"], 120.0);
+        let lv = serde_json::json!([{"level": "Medium", "entry": 100.0, "result": -0.006},
+                                    {"level": "Safe", "entry": null, "result": null}]);
+        assert_eq!(
+            day_line(&lv, Level::Medium, 10_000.0),
+            "Medium on ₹10,000: stop for the day at −₹150 (−1.50%). Paper result now −₹60 (−0.60%), 40% of the limit used."
+        );
+        assert!(day_line(&lv, Level::Safe, 10_000.0).ends_with("Not in yet: nothing at risk."));
+        assert!(day_line(&serde_json::json!([]), Level::Safe, 1.0).ends_with("No trade today."));
+    }
+
+    #[test]
+    fn the_session_stage_follows_the_clock() {
+        assert_eq!(stage(540), 0);
+        assert_eq!(stage(557), 1);
+        assert_eq!(stage(600), 2);
+        assert_eq!(stage(930), 3);
     }
 
     #[test]

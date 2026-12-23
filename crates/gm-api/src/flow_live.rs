@@ -35,6 +35,10 @@ const FEED_SILENT: std::time::Duration = std::time::Duration::from_secs(60);
 const EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 /// With no streamed trade for this long, Yahoo's minutes move the trades.
 const QUIET_SECS: i64 = 120;
+/// Yahoo fetches in flight at once in the 09:20 scan.
+const SCAN_AT_ONCE: usize = 4;
+/// The 09:20 scan starts at this second of the minute (Yahoo's intraday cache is 30 s).
+const SCAN_FROM_SEC: i64 = 30;
 const LEVELS: [(&str, Level); 3] = [
     ("Safe", SAFE),
     ("Medium", MEDIUM),
@@ -45,7 +49,8 @@ pub const WARNING: &str = "Not a proven edge. On 2022–26 minutes this rule gai
 
 pub(crate) type Shared = Arc<RwLock<Live>>;
 
-/// One share on the board: its opening range and its Medium trade, moved by streamed trades.
+/// One share on the board: its opening range and one trade per risk level, moved by streamed
+/// trades.
 #[derive(Clone, Debug, serde::Serialize)]
 pub(crate) struct Row {
     pub symbol: String,
@@ -54,8 +59,10 @@ pub(crate) struct Row {
     /// Opening volume (09:16–09:19) as a multiple of its 14-session average.
     pub multiple: f64,
     pub pick: Option<Pick>,
-    pub ride: Option<Ride>,
-    /// Trade times (Unix seconds) of the fill and the exit, from streamed trades.
+    /// One trade per `LEVELS` entry (empty when not in play). They share the level, and the
+    /// stop (10% of the ATR) unless that is inside a level's floor; size and target differ.
+    pub rides: Vec<Ride>,
+    /// Trade times (Unix seconds) of the Medium fill and exit, from streamed trades.
     pub entered_at: Option<i64>,
     pub exited_at: Option<i64>,
     pub last_tick: Option<i64>,
@@ -63,14 +70,24 @@ pub(crate) struct Row {
 }
 
 impl Row {
-    /// A streamed trade: moves the trade and notes when it filled and when it ended.
+    fn medium(&self) -> Option<Ride> {
+        self.rides.get(1).copied()
+    }
+
+    /// A streamed trade: moves the trades and notes when Medium filled and when it ended. A fill
+    /// on the first price seen (already past the level when the board was set) is not timed: the
+    /// break happened before we were watching, so it can't be measured.
     fn tick(&mut self, price: f64, at: i64) {
+        let seen = self.last_tick.is_some();
         self.price = Some(price);
         self.last_tick = Some(at);
-        let Some(r) = self.ride.as_mut() else { return };
-        let (was_in, was_out) = (r.entry.is_some(), r.exit.is_some());
-        r.tick(price);
-        if !was_in && r.entry.is_some() {
+        let Some((was_in, was_out)) = self.medium().map(|r| (r.entry.is_some(), r.exit.is_some()))
+        else {
+            return;
+        };
+        self.rides.iter_mut().for_each(|r| r.tick(price));
+        let r = self.rides[1];
+        if !was_in && r.entry.is_some() && seen {
             self.entered_at = Some(at);
         }
         if !was_out && r.exit.is_some() {
@@ -80,7 +97,7 @@ impl Row {
 
     /// Stopped inside the minute it filled: what §28's bars can't tell.
     fn same_minute_stop(&self) -> Option<bool> {
-        let (r, e) = (self.ride?, self.entered_at?);
+        let (r, e) = (self.medium()?, self.entered_at?);
         Some(
             r.exit.is_some_and(|(_, x)| x == flow::Exit::Stop)
                 && self.exited_at.is_some_and(|x| x / 60 == e / 60),
@@ -184,7 +201,14 @@ fn board_row(
         range: (hi, lo),
         multiple: vol / s.open_volume,
         pick,
-        ride: pick.map(|p| Ride::new(&p, s.atr, &MEDIUM)),
+        rides: pick
+            .map(|p| {
+                LEVELS
+                    .iter()
+                    .map(|(_, l)| Ride::new(&p, s.atr, l))
+                    .collect()
+            })
+            .unwrap_or_default(),
         entered_at: None,
         exited_at: None,
         last_tick: None,
@@ -194,19 +218,69 @@ fn board_row(
     // not timed, so they never count as measured).
     let (later, _) = session(points, today, now_minute.min(SQUARE_OFF_BAR + 1));
     for k in later.iter().filter(|k| minute_of(k.t) >= flow::RANGE.end) {
-        if let Some(r) = row.ride.as_mut() {
-            r.minute(k);
-        }
+        row.rides.iter_mut().for_each(|r| r.minute(k));
         row.price = Some(k.close);
         row.last_tick = Some(k.end - 1);
     }
     Some(row)
 }
 
+fn points(m: Vec<upstox::Minute>) -> Vec<IntradayPoint> {
+    m.into_iter()
+        .map(|m| IntradayPoint {
+            t: m.t,
+            open: m.open,
+            high: m.high,
+            low: m.low,
+            close: m.close,
+            volume: m.volume as i64,
+        })
+        .collect()
+}
+
+/// Today's minutes for the 100 shares, a few at a time: Upstox's intraday candles, the same
+/// source as the warm-up's average and as §28's 2022–26 test (Yahoo's opening volume differed by
+/// up to 8% on thin shares on 23 Dec 2026); Yahoo's for any share Upstox didn't give the first
+/// five minutes of.
+async fn todays_minutes(state: &AppState, today: i64) -> Vec<(String, Vec<IntradayPoint>)> {
+    use futures_util::StreamExt as _;
+    let full =
+        |p: &[IntradayPoint]| session(p, today, flow::RANGE.end).0.len() == flow::RANGE.len();
+    let up = upstox::Upstox::from_env();
+    let keys = match &up {
+        Some(_) => crate::learner_live::instrument_keys()
+            .await
+            .unwrap_or_default(),
+        None => Default::default(),
+    };
+    let (up, keys) = (&up, &keys);
+    futures_util::stream::iter(crate::learner_live::shares())
+        .map(|name| async move {
+            let mut p = match (up, keys.get(&name)) {
+                (Some(u), Some(k)) => u.today(k, 1).await.map(points).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            if !full(&p) {
+                p = state
+                    .yahoo
+                    .intraday(&format!("{name}.NS"), "1d")
+                    .await
+                    .map(|d| d.points.clone())
+                    .unwrap_or_default();
+            }
+            (name, p)
+        })
+        .buffer_unordered(SCAN_AT_ONCE)
+        .collect()
+        .await
+}
+
 async fn choose(state: &AppState, today: i64) -> Result<(), String> {
     let mut found: Vec<(String, Pick, Setup)> = Vec::new();
     let mut board = Vec::new();
-    for name in crate::learner_live::shares() {
+    let minutes = todays_minutes(state, today).await;
+    let now_minute = minute_of(Utc::now().timestamp());
+    for (name, points) in minutes {
         let (warm_c, warm_v) = {
             let l = state.learner.read().expect("learner lock");
             (
@@ -215,16 +289,12 @@ async fn choose(state: &AppState, today: i64) -> Result<(), String> {
             )
         };
         let sym = format!("{name}.NS");
-        if let Ok(d) = state.yahoo.intraday(&sym, "1d").await {
-            let now_minute = minute_of(Utc::now().timestamp());
-            board.extend(board_row(
-                &sym, &warm_c, &warm_v, &d.points, today, now_minute,
-            ));
-            if let Some((p, s)) = share_pick(&warm_c, &warm_v, &d.points, today) {
-                found.push((sym, p, s));
-            }
+        board.extend(board_row(
+            &sym, &warm_c, &warm_v, &points, today, now_minute,
+        ));
+        if let Some((p, s)) = share_pick(&warm_c, &warm_v, &points, today) {
+            found.push((sym, p, s));
         }
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     }
     found.sort_by(|a, b| b.1.multiple.total_cmp(&a.1.multiple));
     board.sort_by(|a, b| b.multiple.total_cmp(&a.multiple));
@@ -337,7 +407,7 @@ fn record_breaks(state: &AppState, live: &Live) {
             f,
             "{}",
             json!({"day": day.map(|d| d.to_string()), "row": r, "same_minute_stop": r.same_minute_stop(),
-                   "result": r.ride.and_then(|x| x.result(gm_domain::asset::EQUITY_INTRADAY.rate))})
+                   "result": r.medium().and_then(|x| x.result(gm_domain::asset::EQUITY_INTRADAY.rate))})
         );
     }
 }
@@ -450,9 +520,11 @@ pub(crate) fn spawn(state: AppState) {
                 (l.day, l.closed)
             };
             if day != Some(today) {
-                // Wait for the learner's warm-up, and only on a trading day.
+                // Wait for the learner's warm-up, and only on a trading day. Not before 09:20:30:
+                // Yahoo's minutes are cached 30 s and its 09:19 bar settles a few seconds late.
                 let warm = state.learner.read().expect("learner lock").warm_day;
-                if warm != Some(today)
+                if (m == flow::RANGE.end && now % 60 < SCAN_FROM_SEC)
+                    || warm != Some(today)
                     || m > SQUARE_OFF_BAR
                     || !crate::learner_live::open_today(&state).await
                 {
@@ -494,8 +566,8 @@ pub(crate) fn spawn(state: AppState) {
                     l.rides.iter_mut().for_each(|r| r.close(p));
                 }
                 for r in l.board.iter_mut() {
-                    if let (Some(ride), Some(p)) = (r.ride.as_mut(), r.price) {
-                        ride.close(p);
+                    if let Some(p) = r.price {
+                        r.rides.iter_mut().for_each(|x| x.close(p));
                     }
                 }
                 l.closed = true;
@@ -507,6 +579,23 @@ pub(crate) fn spawn(state: AppState) {
             }
         }
     });
+}
+
+/// A trade's result after costs: final once closed, else marked at `price` while open.
+fn marked(r: &Ride, price: Option<f64>, cost: f64) -> Option<f64> {
+    match (r.entry, r.exit, price) {
+        (Some(e), None, Some(p)) => {
+            Some(r.size * ((if r.long { p / e - 1.0 } else { 1.0 - p / e }) - cost))
+        }
+        _ => r.result(cost),
+    }
+}
+
+/// Each level's trade as the app draws it.
+fn level_json(name: &str, r: &Ride, price: Option<f64>, cost: f64) -> Value {
+    let (stop, target) = r.planned();
+    json!({"level": name, "entry": r.entry, "stop": stop, "target": target, "size": r.size,
+           "exit": r.exit, "result": marked(r, price, cost)})
 }
 
 /// Each level's record: trades, mean, wins, days at +10%, and growth.
@@ -563,11 +652,12 @@ fn board(state: &AppState, l: &Live) -> Vec<Value> {
             let sym = format!("{name}.NS");
             let t = state.stream.last(&sym);
             let r = l.board.iter().find(|r| r.symbol == sym);
-            let ride = r.and_then(|r| r.ride);
+            let ride = r.and_then(Row::medium);
+            let price = t.as_ref().map(|t| t.price).or(r.and_then(|r| r.price));
             let change = t.as_ref().map_or(0.0, |t| t.change_pct);
             let v = json!({
                 "symbol": sym,
-                "price": t.as_ref().map(|t| t.price).or(r.and_then(|r| r.price)),
+                "price": price,
                 "change_pct": t.as_ref().map(|t| t.change_pct),
                 "at": t.as_ref().map(|t| t.tick_time),
                 "source": t.as_ref().map(|t| t.source.clone()),
@@ -583,6 +673,7 @@ fn board(state: &AppState, l: &Live) -> Vec<Value> {
                 "exited_at": r.and_then(|r| r.exited_at),
                 "same_minute_stop": r.and_then(Row::same_minute_stop),
                 "result": ride.and_then(|x| x.result(cost)),
+                "levels": r.map(|r| r.rides.iter().zip(LEVELS).map(|(x, (n, _))| level_json(n, x, price, cost)).collect::<Vec<_>>()),
             });
             let in_play = r
                 .and_then(|r| r.pick)
@@ -600,19 +691,11 @@ pub(crate) async fn route(State(state): State<AppState>) -> Json<Value> {
     let rows = recorded(&state);
     let cost = gm_domain::asset::EQUITY_INTRADAY.rate;
     let status = if off() { "off" } else { status(&l) };
+    // An open trade is marked at the last price.
     let levels: Vec<Value> = LEVELS
         .iter()
         .zip(&l.rides)
-        .map(|((n, _), r)| {
-            // An open trade marked at the last price.
-            let now = match (r.entry, r.exit, l.last_price) {
-                (Some(e), None, Some(p)) => {
-                    Some(r.size * ((if r.long { p / e - 1.0 } else { 1.0 - p / e }) - cost))
-                }
-                _ => r.result(cost),
-            };
-            json!({"level": n, "entry": r.entry, "stop": r.planned().0, "target": r.planned().1, "size": r.size, "exit": r.exit, "result": now})
-        })
+        .map(|((n, _), r)| level_json(n, r, l.last_price, cost))
         .collect();
     Json(json!({
         "rule": "The opening-range breakout on the share in play (Zarattini, Barbon & Aziz 2024): among 100 NSE shares, the one whose 09:16–09:19 volume is the largest multiple of its 14-session average; a stop order past its first five minutes' high (low, for a fall); stop 10% of the 14-day ATR; size from the level's risk; out at +10% of the account or at 15:14.",
@@ -638,6 +721,9 @@ pub(crate) fn health(state: &AppState) -> (Option<DateTime<Utc>>, String) {
     if off() {
         return (None, "Turned off (GM_FLOW_OFF=1).".into());
     }
+    let today = day_of(Utc::now().timestamp());
+    let warm = state.learner.read().expect("learner lock").warm_day == Some(today);
+    let token = std::env::var("GM_UPSTOX_TOKEN").is_ok_and(|t| !t.trim().is_empty());
     let l = state.flow.read().expect("flow lock");
     let days = recorded(state).len();
     let feed = match l.feed_at {
@@ -646,10 +732,16 @@ pub(crate) fn health(state: &AppState) -> (Option<DateTime<Utc>>, String) {
             l.feed_ticks,
             t.format("%H:%M:%S UTC")
         ),
-        None => String::new(),
+        None if token => " Upstox feed: starts at 09:00 IST on trading days.".into(),
+        None => " No Upstox feed (no token): Yahoo's stream only.".into(),
     };
     let note = if l.note.is_empty() {
-        format!("Waiting for 09:20 on a trading day; {days} days recorded.{feed}")
+        let warm = if warm {
+            "today's warm-up is done"
+        } else {
+            "today's warm-up not done yet"
+        };
+        format!("Waiting for 09:20:30 on a trading day ({warm}); {days} days recorded.{feed}")
     } else {
         format!("{} {days} days recorded.{feed}", l.note)
     };
@@ -726,7 +818,10 @@ mod tests {
             range: (100.0, 98.0),
             multiple: 2.0,
             pick: Some(pick),
-            ride: Some(Ride::new(&pick, 10.0, &MEDIUM)),
+            rides: LEVELS
+                .iter()
+                .map(|(_, l)| Ride::new(&pick, 10.0, l))
+                .collect(),
             entered_at: None,
             exited_at: None,
             last_tick: None,
@@ -740,14 +835,31 @@ mod tests {
         fast.tick(98.0, t0 + 30); // stopped at 09:31:40
         assert_eq!(fast.entered_at, Some(t0));
         assert_eq!(fast.same_minute_stop(), Some(true));
+        // Here the ATR stop is wider than every floor: every level filled and stopped together.
+        let r = &fast.rides;
+        assert!(
+            r.iter()
+                .all(|x| x.entry == r[0].entry && x.exit == r[0].exit)
+        );
+        // Safe risks less of the account, so it needs a longer move for +10%.
+        assert!(r[0].planned().0 == r[2].planned().0 && r[0].planned().1 > r[2].planned().1);
         let mut slow = row();
+        slow.tick(99.9, t0 - 5);
         slow.tick(100.2, t0);
         slow.tick(98.0, t0 + 120); // stopped at 09:33:10
         assert_eq!(slow.same_minute_stop(), Some(false));
         let mut held = row();
+        held.tick(99.9, t0 - 5);
         held.tick(100.2, t0);
         held.tick(101.0, t0 + 30);
         assert_eq!(held.same_minute_stop(), Some(false));
+        // Already past the level at the first price seen: filled, but the break came before we
+        // were watching, so it is not timed and not measured.
+        let mut late = row();
+        late.tick(100.2, t0);
+        late.tick(98.0, t0 + 30);
+        assert!(late.medium().unwrap().exit.is_some());
+        assert_eq!((late.entered_at, late.same_minute_stop()), (None, None));
     }
 
     #[test]
@@ -780,7 +892,7 @@ mod tests {
         let r = board_row("X.NS", &wc, &wv, &pts, today, 560).expect("a row");
         assert_eq!(r.range, (100.5, 99.5));
         assert!((r.multiple - 0.48).abs() < 1e-12);
-        assert!(r.pick.is_none() && r.ride.is_none());
+        assert!(r.pick.is_none() && r.rides.is_empty());
         // Four minutes only: no row.
         assert!(board_row("X.NS", &wc, &wv, &pts[..4], today, 560).is_none());
         // Started at 09:40 on a day that broke up at 09:25 and fell through the stop at 09:30:
@@ -805,7 +917,7 @@ mod tests {
             board_row("X.NS", &wc2, &wv2, w, today, 580)
         };
         let r = late(&day).expect("a row");
-        let ride = r.ride.expect("in play");
+        let ride = r.medium().expect("in play");
         assert!(ride.entry.is_some() && ride.exit.is_some(), "{ride:?}");
         assert_eq!((r.entered_at, r.same_minute_stop()), (None, None));
         assert_eq!(r.price, Some(90.0));
@@ -862,6 +974,71 @@ mod tests {
         assert_eq!(status(&l), "in");
         l.rides.iter_mut().for_each(|r| r.tick(90.0));
         assert_eq!(status(&l), "closed");
+    }
+
+    /// Before a session: today's minutes for all 100 shares from Upstox (needs
+    /// `GM_UPSTOX_TOKEN`) and from Yahoo, a few at a time, timed, with their opening volumes side
+    /// by side. `cargo test -p gm-api --lib -- --ignored live_flow_board_scan --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn live_flow_board_scan() {
+        use futures_util::StreamExt as _;
+        let y = gm_integrations::yahoo::YahooClient::new("https://query1.finance.yahoo.com");
+        let up = upstox::Upstox::from_env().expect("GM_UPSTOX_TOKEN");
+        let keys = crate::learner_live::instrument_keys().await.expect("keys");
+        let started = std::time::Instant::now();
+        let got: Vec<(String, Vec<IntradayPoint>, Vec<IntradayPoint>)> =
+            futures_util::stream::iter(crate::learner_live::shares())
+                .map(|n| {
+                    let (y, up, keys) = (&y, &up, &keys);
+                    async move {
+                        let u = up.today(&keys[n.as_str()], 1).await.map(points);
+                        let p = y.intraday(&format!("{n}.NS"), "1d").await;
+                        (
+                            n,
+                            u.unwrap_or_default(),
+                            p.map(|d| d.points.clone()).unwrap_or_default(),
+                        )
+                    }
+                })
+                .buffer_unordered(SCAN_AT_ONCE)
+                .collect()
+                .await;
+        let secs = started.elapsed().as_secs_f64();
+        let day = got
+            .iter()
+            .flat_map(|(_, u, _)| u.last().map(|x| day_of(x.t)))
+            .max()
+            .expect("some minutes");
+        let full =
+            |p: &[IntradayPoint]| session(p, day, flow::RANGE.end).0.len() == flow::RANGE.len();
+        let opening = |p: &[IntradayPoint]| -> f64 {
+            let (c, v) = session(p, day, flow::RANGE.end);
+            c.iter()
+                .zip(v)
+                .filter(|(k, _)| minute_of(k.t) >= flow::VOLUME_FROM)
+                .map(|(_, v)| v)
+                .sum()
+        };
+        let mut gaps: Vec<(f64, &str)> = got
+            .iter()
+            .filter(|(_, u, p)| full(u) && full(p))
+            .map(|(n, u, p)| (opening(p) / opening(u) - 1.0, n.as_str()))
+            .collect();
+        gaps.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        let (fu, fy) = (
+            got.iter().filter(|g| full(&g.1)).count(),
+            got.iter().filter(|g| full(&g.2)).count(),
+        );
+        println!(
+            "scan: {} shares in {secs:.1} s; all five opening minutes from Upstox {fu}, Yahoo {fy}",
+            got.len()
+        );
+        println!(
+            "Yahoo's opening volume against Upstox's, widest gaps: {:?}",
+            &gaps[..gaps.len().min(8)]
+        );
+        assert!(fu >= 90 && secs < 40.0);
     }
 
     #[test]

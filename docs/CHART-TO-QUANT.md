@@ -1543,3 +1543,7 @@ with numbers.
      the conservative reading with probability p and the path reading otherwise (seeded).
    - **Passes** only on the §26 bar: the ledger t, every year positive, and both ends of p's
      interval giving the same sign.
+   - **Data fixed before the first session (0.43, 23 Dec 2026; the test itself is unchanged):**
+     - today's ranges and opening volumes come from Upstox's minutes, the same source as round 3
+       and the warm-up. Yahoo's opening volume differed by up to 32% (FAILURES 10c);
+     - a fill on the first price seen after the 09:20:30 board is not timed and not logged.
