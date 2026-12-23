@@ -659,3 +659,14 @@ Every size and colour on screen is named in one file; a test (`screens_use_no_ba
 | `TESTED_DAYS` (`futures.rs`) | 63 sessions | Fact of the app | Ranges are tested on past days up to three months; longer tabs say "not tested" |
 | Label text | page or text colour, whichever reads better | Accessibility | At least 3:1 contrast in both themes (WCAG, bold text; `every_label_is_readable_in_both_themes`) |
 
+
+## Ride the flow, §28 (gm-api `bin/s28.rs`)
+| Constant | Value | Kind | Basis |
+|---|---|---|---|
+| `TARGET` (`bin/s28`) | 10% of the account | Judgement | The owner's target (CHART-TO-QUANT §28) |
+| `MEDIAN_SESSIONS` (`bin/s28`) | 20 sessions | Convention | About a month of trading for the normal volume and traded value |
+| `NOISE_SESSIONS` (`bin/s28`) | 60 sessions | Convention | About three months of opening dips for the noise stop |
+| `CAPACITY_SHARE` (`bin/s28`) | 1% of the median day's value | Judgement | A position small against the day's trading, so impact stays small |
+| `THIN_COST` (`bin/s28`) | 0.3% a round trip | Judgement | A thin share's wider spread; a sensitivity only, not a variant |
+| `CAPPED_COST` (`bin/s28`) | 0.065% a round trip | Derived | `EQUITY_INTRADAY` with brokerage at its ₹20 cap (orders ≥ ₹67,000); a sensitivity only |
+| `ATR_STOP`, `ATR_SESSIONS` (`bin/s28`) | 10% of the ATR, 14 sessions | Cited | Zarattini, Barbon & Aziz (2024), SSRN 4729284 |
