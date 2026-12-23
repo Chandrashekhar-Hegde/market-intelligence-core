@@ -119,6 +119,27 @@ Add an entry in the same PR as the fix.
   say there are too few days.
 - **Guard:** `illiquid_new_or_wild_listings_are_avoided_with_their_reason` (now with a recent-listing case).
 
+### 2f. "Loading…" for ever, and day trades nobody could open (24 Dec 2026, 0.44)
+- **What happened:**
+  - Live, Day trading and Experimental (three cards) said "Loading…" indefinitely whenever a
+    request failed.
+  - Day trading listed every rule's trades as plain sentences: no click, no chart, no stop
+    drawn. The owner: "it does not take us to stocks… the charts are not live."
+- **Root cause:**
+  - the screens dropped the error (`api::…().await.ok()`), so a failure looked like a request
+    that never finished;
+  - the trades were written as text when the live chart with its lines already existed on
+    Live.
+- **Found by:** the owner using the app; the screen audit of 23 Dec.
+- **Fix:**
+  - Live keeps the error: the last board stays, dimmed, under a fixed-height "Couldn't refresh:
+    …; trying again" line;
+  - the rules' paper trades are on Live, clickable, drawn on the live chart, and Day trading
+    points there.
+  - Day trading and Experimental still drop their errors; they move with the 0.44 fold after
+    the session.
+- **Guard:** `a_failed_refresh_keeps_the_last_board`, `paper_trades_read_as_rows_with_marks_lines_and_rupees`.
+
 ## 3. A model's words weren't checked against the facts
 
 ### 3a. Gemini put figures against the wrong market (14 Dec 2026, #361 and #367)

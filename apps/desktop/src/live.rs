@@ -23,6 +23,8 @@ const REFETCH_POLLS: u32 = 30;
 /// The other rules' paper trades are fetched again every this many polls (a minute, as the Day
 /// trading screen does; the server scans each share about once a minute).
 const TRADE_POLLS: u32 = 30;
+/// Private beta (owner, 27 Nov 2026): every buy or sell surface says this.
+pub const NOT_ADVICE: &str = "Private beta for the team: not advice from a SEBI-registered adviser, and the app never places orders.";
 /// Board rows shown.
 const ROWS: usize = 40;
 
@@ -888,6 +890,7 @@ impl Render for LiveView {
                     .text_color(muted)
                     .child(v["warning"].as_str().unwrap_or("").to_string()),
             )
+            .child(div().text_sm().text_color(muted).child(NOT_ADVICE))
             .children(
                 crate::experimental::flow_lines(v)
                     .into_iter()
@@ -1049,6 +1052,31 @@ mod tests {
             (1, "Out at close", false)
         );
         assert!(paper_trades(&serde_json::json!({})).is_empty());
+    }
+
+    /// FAILURES 2f: a failed refresh keeps the last board (shown dimmed) and says why, instead of
+    /// "Loading…" for ever.
+    #[gpui_kit::test]
+    async fn a_failed_refresh_keeps_the_last_board(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::settings::init(cx);
+        });
+        let live = cx.update(|cx| cx.new(super::LiveView::new));
+        cx.update(|cx| {
+            live.update(cx, |l, cx| {
+                l.got(Ok(serde_json::json!({"board": []})), cx);
+                l.got(Err("timed out".to_string()), cx);
+                assert!(l.flow.is_some(), "the last board stays");
+                assert_eq!(l.error.as_deref(), Some("timed out"));
+                l.got(Ok(serde_json::json!({"board": []})), cx);
+                assert!(
+                    l.error.is_none(),
+                    "and the warning goes when a refresh works"
+                );
+            })
+        });
     }
 
     #[test]
