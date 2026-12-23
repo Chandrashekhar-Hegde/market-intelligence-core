@@ -30,6 +30,7 @@ use crate::{api, explore, instrument, news, plan, today};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     Today,
+    Live,
     Instrument,
     Explore,
     Plan,
@@ -45,8 +46,9 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 11] = [
+    pub const ALL: [Screen; 12] = [
         Screen::Today,
+        Screen::Live,
         Screen::Instrument,
         Screen::Explore,
         Screen::Plan,
@@ -63,6 +65,7 @@ impl Screen {
     pub fn name(self) -> &'static str {
         match self {
             Screen::Today => "today",
+            Screen::Live => "live",
             Screen::Instrument => "instrument",
             Screen::Explore => "explore",
             Screen::Plan => "plan",
@@ -79,6 +82,7 @@ impl Screen {
     pub fn title(self) -> &'static str {
         match self {
             Screen::Today => "Today",
+            Screen::Live => "Live",
             Screen::Instrument => "Instrument",
             Screen::Explore => "Explore",
             Screen::Plan => "Plan",
@@ -97,6 +101,7 @@ impl Screen {
             // From the bundled set: the full set's icons load over HTTP and stay blank on the
             // desktop.
             Screen::Today => IconName::LayoutDashboard.into(),
+            Screen::Live => IconName::ChartPie.into(),
             Screen::Instrument => IconName::Search.into(),
             Screen::Explore => IconName::Globe.into(),
             Screen::Plan => IconName::Calendar.into(),
@@ -277,8 +282,10 @@ impl Shell {
 
         let daytrading = cx.new(crate::daytrading::DayTradingView::new);
         let my_trades = cx.new(|cx| crate::trades::MyTradesView::new(window, cx));
-        let views: [AnyView; 11] = [
+        let live = cx.new(crate::live::LiveView::new);
+        let views: [AnyView; 12] = [
             today.into(),
+            live.into(),
             instrument.clone().into(),
             explore.into(),
             plan.into(),

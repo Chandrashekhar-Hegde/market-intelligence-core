@@ -249,7 +249,7 @@ async fn warm(state: &AppState, today: i64) {
     );
 }
 
-async fn instrument_keys() -> anyhow::Result<HashMap<String, String>> {
+pub(crate) async fn instrument_keys() -> anyhow::Result<HashMap<String, String>> {
     // The CDN answers a client without a user agent with an HTML error page.
     let bytes = reqwest::Client::new()
         .get(gm_integrations::upstox::INSTRUMENTS)

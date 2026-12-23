@@ -1528,3 +1528,18 @@ with numbers.
          capped at L.
        - **Exit:** at the 15:14 close, or at the move worth +10% of the account.
      - **Variants:** 2 exits × 3 levels = 6.
+
+7. **Round 5: the breakout minute measured on real trades (registered 23 Dec 2026, before any
+   data).**
+   - **Why:** rounds 3–4 show the rule's sign is decided inside the breakout minute, and 1-minute
+     bars can't show which came first.
+   - **How:** from 0.42, each session, every one of the 100 shares gets its 09:15–09:19 range and
+     a Medium trade, moved by Upstox's live trades (`flow_live`'s board). Each fill is timed to
+     the second. `flow_breaks.jsonl` logs whether the stop was touched inside the fill's minute.
+     Only days whose board was set by 09:21 are logged.
+   - **The test (one variant, added to `tries.json` when it runs):** after 10 logged sessions,
+     the measured share p of same-minute stops, with its Wilson 95% interval, replaces the bar
+     path's guess in round 3's 2022–26 replay (`bin/s28 rescore`). For each fill, the replay takes
+     the conservative reading with probability p and the path reading otherwise (seeded).
+   - **Passes** only on the §26 bar: the ledger t, every year positive, and both ends of p's
+     interval giving the same sign.

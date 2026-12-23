@@ -675,3 +675,4 @@ Every size and colour on screen is named in one file; a test (`screens_use_no_ba
 | `RANGE`, `VOLUME_FROM` (`flow.rs`) | 09:15–09:19, volume from 09:16 | Cited / Measured | The 5-minute opening range (the paper); Yahoo reports the 09:15 minute with no volume, so live and history count from 09:16 |
 | `EVERY` (`flow_live.rs`) | 1 second | Measured | The stream sends about 1 trade a second for an NSE share (measured 25 Nov 2026) |
 | `QUIET_SECS` (`flow_live.rs`) | 120 seconds | Judgement | With no streamed trade for 2 minutes, Yahoo's minutes move the trades (some NSE shares never stream, seen 23 Dec 2026) |
+| `FEED_SILENT` (`flow_live.rs`) | 60 seconds | Judgement | Upstox's feed sends a frame every few seconds in NSE hours (measured 23 Dec 2026: 2,434 trades for 100 shares in about 4 minutes); a minute without one means the socket is dead, so it reconnects |

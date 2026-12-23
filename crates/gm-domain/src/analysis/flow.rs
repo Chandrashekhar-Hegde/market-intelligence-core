@@ -172,6 +172,15 @@ impl Ride {
     /// The price moves from `from` to `to`: continuously (inside a minute, on the bar's path), or
     /// as a jump (between trades, or a minute's open after the last close), where an order fills
     /// at the price it jumped to.
+    /// The stop and target it will have if it fills at its level (its own once filled).
+    pub fn planned(&self) -> (f64, f64) {
+        let mut c = *self;
+        if c.entry.is_none() {
+            c.fill(c.level);
+        }
+        (c.stop, c.target)
+    }
+
     fn step(&mut self, from: f64, to: f64, continuous: bool) {
         if self.exit.is_some() {
             return;
@@ -328,6 +337,21 @@ mod tests {
         assert_eq!(r.exit, Some((99.6, Exit::Stop)));
         let cost = 0.00126;
         assert!((r.result(cost).unwrap() - (-0.01 - 2.5 * cost)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_waiting_trade_plans_the_stop_and_target_of_a_fill_at_its_level() {
+        let pick = Pick {
+            long: true,
+            level: 100.0,
+            multiple: 2.0,
+        };
+        let mut r = Ride::new(&pick, 10.0, &crate::analysis::replay::MEDIUM);
+        let (stop, target) = r.planned();
+        assert!(stop < 100.0 && target > 100.0, "{stop} {target}");
+        r.tick(100.0);
+        assert_eq!(r.planned(), (r.stop, r.target));
+        assert_eq!((r.stop, r.target), (stop, target));
     }
 
     #[test]

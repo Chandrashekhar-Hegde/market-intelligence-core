@@ -4983,6 +4983,9 @@ mod tests {
         assert!(v["record"].as_array().unwrap().is_empty());
         assert_eq!(v["summary"].as_array().unwrap().len(), 3);
         assert_eq!(v["summary"][2]["trades"], 0);
+        // The board lists all 100 shares, with no price before any trade.
+        assert_eq!(v["board"].as_array().unwrap().len(), 100);
+        assert!(v["board"][0]["price"].is_null());
     }
 
     /// 0.29: the intraday route opens with SEBI's figures and carries the 60-session test;

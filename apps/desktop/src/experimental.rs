@@ -164,7 +164,7 @@ pub fn flow_lines(v: &serde_json::Value) -> Vec<String> {
                 money(p["level"].as_f64().unwrap_or(0.0)),
                 match s {
                     "watching" => "; it hasn't yet.",
-                    "closed" => "; the day is over.",
+                    "closed" => ". Its trades have ended for today.",
                     _ => ".",
                 }
             )

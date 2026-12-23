@@ -11,6 +11,7 @@ pub mod news;
 pub mod openfigi;
 pub mod universe;
 pub mod upstox;
+pub mod upstox_feed;
 pub mod us_listings;
 pub mod yahoo;
 pub mod yahoo_stream;

@@ -12,6 +12,7 @@ mod fmt;
 mod futures;
 mod guide;
 mod instrument;
+mod live;
 mod news;
 mod numbers;
 mod plan;

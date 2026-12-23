@@ -354,6 +354,8 @@ pub struct PriceChart {
     tools_open: bool,
     lines: Vec<Drawn>,
     drawing: Option<Drawn>,
+    /// Lines set by the screen (Live's range, level, stop and target): price, colour, label.
+    marks: Vec<(f64, gpui_kit::Hsla, String)>,
 }
 
 impl EventEmitter<WantIntraday> for PriceChart {}
@@ -376,6 +378,15 @@ impl PriceChart {
             tools_open: false,
             lines: Vec::new(),
             drawing: None,
+            marks: Vec::new(),
+        }
+    }
+
+    /// Labelled lines from the screen, drawn whatever the chart's own layers are.
+    pub fn set_marks(&mut self, marks: Vec<(f64, gpui_kit::Hsla, String)>, cx: &mut Context<Self>) {
+        if marks != self.marks {
+            self.marks = marks;
+            cx.notify();
         }
     }
 
@@ -904,6 +915,7 @@ impl Render for PriceChart {
             levels.push((hi, pal.up, format!("52-week high {}", fmt::price(hi))));
             levels.push((lo, pal.down, format!("52-week low {}", fmt::price(lo))));
         }
+        levels.extend(self.marks.iter().cloned());
         // Only the levels inside the prices on show are drawn.
         if let Some(g) = geo {
             levels.retain(|(p, _, _)| *p > g.lo && *p < g.hi);
