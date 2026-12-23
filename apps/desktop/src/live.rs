@@ -102,28 +102,28 @@ pub fn paper_trades(d: &Value) -> Vec<PaperTrade> {
         // The last session's rows are over whatever they say.
         done: r["done"] == true,
     };
-    let mut out: Vec<PaperTrade> = d["intraday"]["live"]
-        .as_object()
+    // Per market: today's trades if it has any, else its last session's (all over). A market
+    // that closed hours ago can still be in `live` while another has only its last session.
+    let (live, last) = (&d["intraday"]["live"], &d["intraday"]["last_session"]);
+    let markets: std::collections::BTreeSet<&String> = [live, last]
         .into_iter()
-        .flatten()
-        .flat_map(|(m, rows)| rows.as_array().into_iter().flatten().map(|r| read(m, r)))
+        .filter_map(|v| v.as_object())
+        .flat_map(|o| o.keys())
         .collect();
-    if out.is_empty() {
-        out = d["intraday"]["last_session"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .flat_map(|(m, s)| {
-                s["rows"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|r| PaperTrade {
-                        done: true,
-                        ..read(m, r)
-                    })
-            })
-            .collect();
+    let mut out: Vec<PaperTrade> = Vec::new();
+    for m in markets {
+        let today = live[m.as_str()].as_array().filter(|r| !r.is_empty());
+        let (rows, over) = match today {
+            Some(r) => (Some(r), false),
+            None => (last[m.as_str()]["rows"].as_array(), true),
+        };
+        out.extend(rows.into_iter().flatten().map(|r| {
+            let t = read(m, r);
+            PaperTrade {
+                done: t.done || over,
+                ..t
+            }
+        }));
     }
     out.sort_by_key(|t| t.market != "NSE");
     out
@@ -639,15 +639,19 @@ impl Render for LiveView {
                 "NSE's 100 most traded shares as they trade, and the opening-range breakout tried on paper.",
             ));
         // A fixed-height line, so the page never jumps when a refresh fails.
+        // One line: a browser's fetch error carries its whole stack.
         let status = div()
             .h(crate::tokens::STATUS_LINE_H)
+            .w_full()
+            .truncate()
             .text_sm()
             .text_color(muted)
-            .children(
-                self.error
-                    .as_ref()
-                    .map(|e| format!("Couldn't refresh: {e}; trying again.")),
-            );
+            .children(self.error.as_ref().map(|e| {
+                format!(
+                    "Couldn't refresh ({}); trying again.",
+                    e.lines().next().unwrap_or("").trim()
+                )
+            }));
         let Some(v) = self.flow.as_ref() else {
             return page
                 .child(status)
@@ -751,7 +755,8 @@ impl Render for LiveView {
             (p.up, p.down)
         };
         let widths = [
-            crate::tokens::COL_NUM_S,
+            // Wide enough for NSE's longest symbols (ULTRACEMCO, BAJAJFINSV) on one line.
+            crate::tokens::COL_NUM_L,
             crate::tokens::COL_ACTION,
             crate::tokens::COL_NUM_S,
             crate::tokens::COL_MONEY,
@@ -919,6 +924,7 @@ impl Render for LiveView {
             .when(on_breakout, |d| d.child(trades))
             .when(!on_breakout, |d| {
                 d.child(div().text_sm().text_color(muted).child(warning))
+                    .child(div().text_sm().text_color(muted).child(NOT_ADVICE))
             })
     }
 }
@@ -1052,6 +1058,16 @@ mod tests {
             (1, "Out at close", false)
         );
         assert!(paper_trades(&serde_json::json!({})).is_empty());
+        // Before NSE opens, the US session that just closed is still "live": NSE's last session
+        // still shows, first (seen on 24 Dec, 03:45 IST).
+        let mut mixed = closed.clone();
+        mixed["intraday"]["live"] = serde_json::json!({"US": [{"symbol": "NVDA", "rule": "R",
+            "side": "long", "entry": 1.0, "stop": 0.9, "so_far": 0.0, "done": true}]});
+        let m = paper_trades(&mixed);
+        assert_eq!(
+            m.iter().map(|t| t.symbol.as_str()).collect::<Vec<_>>(),
+            ["A.NS", "NVDA"]
+        );
     }
 
     /// FAILURES 2f: a failed refresh keeps the last board (shown dimmed) and says why, instead of

@@ -211,10 +211,8 @@ pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
     match tab {
         // 0.44: these rules' trades are on Live, clickable and drawn on the chart; listing them
         // here too would say the same thing twice.
-        "m5" | "m30" => (
-            ON_LIVE.to_string(),
-            if tab == "m5" { structure_live(d, "1h→5m") } else { Vec::new() },
-        ),
+        // The 1h→5m setups are on Experimental's structure card.
+        "m5" | "m30" => (ON_LIVE.to_string(), Vec::new()),
         "h1" => {
             let live = structure_live(d, "daily→1h");
             if !live.is_empty() {
@@ -400,10 +398,12 @@ impl Render for DayTradingView {
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
                     .when(matches!(tab, "m5" | "m30"), |c| {
                         c.child(
-                            Button::new("go-live")
-                                .label("Open Live")
-                                .primary()
-                                .on_click(cx.listener(|_, _, _, cx| cx.emit(GoLive))),
+                            h_flex().child(
+                                Button::new("go-live")
+                                    .label("Open Live")
+                                    .primary()
+                                    .on_click(cx.listener(|_, _, _, cx| cx.emit(GoLive))),
+                            ),
                         )
                     })
                     .children(lines.into_iter().take(20).map(|l| div().text_sm().child(l))),
