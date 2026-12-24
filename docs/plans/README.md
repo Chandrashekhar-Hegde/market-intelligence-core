@@ -37,6 +37,7 @@ explain the *why* and the *order*.
 | [Phase 0.34: live-judged intraday rules, slot-filled Brief leads, the band retest, no stagnant penny shares](phase-0.34.md) | 2026-12-17 | Shipped | #366–#370 |
 | [Phase 0.36: where the app stands, and the next batch](phase-0.36.md) | 2026-12-18 | In progress | this PR and after |
 | [Phase 0.37–0.41: zero to hero, intraday and swing, browser first](phase-0.37.md) | 2026-12-21 | In progress | #374–#385 |
+| [Phase 0.44: the UI against the owner's rules, old and new; day trades on Live](phase-0.44.md) | 2026-12-24 | In progress | PR 1 (Live); the fold after the session |
 
 Decision documents (`decision-*.md`) are added here by the research issues (#83, #85, #89, #65).
 

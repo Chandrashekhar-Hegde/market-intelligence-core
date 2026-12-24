@@ -196,52 +196,23 @@ pub fn test_rows(d: &serde_json::Value, tab: &str) -> Vec<[String; 7]> {
     out
 }
 
+/// Where the opening-range and VWAP rules' paper trades are now.
+pub const ON_LIVE: &str = "These rules' paper trades, today's or the last session's, are on Live: click one to see it on the chart with its entry and stop.";
+
+/// Opens Live (the shell listens).
+pub struct GoLive;
+
+impl gpui_kit::EventEmitter<GoLive> for DayTradingView {}
+
 /// The signals for a tab: today's while a market trades, otherwise the last session's with
 /// results. (heading, lines)
 pub fn signal_lines(d: &serde_json::Value, tab: &str) -> (String, Vec<String>) {
     let sign = |x: f64| format!("{:+.2}%", x * 100.0);
     match tab {
-        "m5" | "m30" => {
-            let want = |rule: &str| if tab == "m30" { rule.contains("30 minutes") } else { !rule.contains("30 minutes") };
-            let mut live: Vec<String> = d["intraday"]["live"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .flat_map(|(m, rows)| {
-                    rows.as_array().cloned().unwrap_or_default().into_iter().map(move |r| (m.clone(), r))
-                })
-                .filter(|(_, r)| want(r["rule"].as_str().unwrap_or("")))
-                .map(|(m, r)| crate::experimental::intraday_signal(&r, &m))
-                .collect();
-            if tab == "m5" {
-                live.extend(structure_live(d, "1h→5m"));
-            }
-            if !live.is_empty() {
-                return ("Today's signals".to_string(), live);
-            }
-            let mut lines = Vec::new();
-            let mut date = String::new();
-            for (market, s) in d["intraday"]["last_session"].as_object().into_iter().flatten() {
-                date = s["date"].as_str().unwrap_or("").to_string();
-                for r in s["rows"].as_array().into_iter().flatten().filter(|r| want(r["rule"].as_str().unwrap_or(""))) {
-                    lines.push(format!(
-                        "{market} · {} · {} · {}: in at {:.2}, stop {:.2}; ended {} after costs{}.",
-                        r["name"].as_str().or(r["symbol"].as_str()).unwrap_or(""),
-                        r["rule"].as_str().unwrap_or(""),
-                        if r["side"] == "long" { "buy" } else { "sell short" },
-                        r["entry"].as_f64().unwrap_or(0.0),
-                        r["stop"].as_f64().unwrap_or(0.0),
-                        sign(r["so_far"].as_f64().unwrap_or(0.0)),
-                        if r["stopped"] == true { ", stopped out" } else { "" }
-                    ));
-                }
-            }
-            if lines.is_empty() {
-                ("No session yet: signals appear here while NSE, the US or currencies trade.".to_string(), lines)
-            } else {
-                (format!("Markets closed. The last session ({date}):"), lines)
-            }
-        }
+        // 0.44: these rules' trades are on Live, clickable and drawn on the chart; listing them
+        // here too would say the same thing twice.
+        // The 1h→5m setups are on Experimental's structure card.
+        "m5" | "m30" => (ON_LIVE.to_string(), Vec::new()),
         "h1" => {
             let live = structure_live(d, "daily→1h");
             if !live.is_empty() {
@@ -425,6 +396,16 @@ impl Render for DayTradingView {
                 ui::card(cx)
                     .mt_2()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
+                    .when(matches!(tab, "m5" | "m30"), |c| {
+                        c.child(
+                            h_flex().child(
+                                Button::new("go-live")
+                                    .label("Open Live")
+                                    .primary()
+                                    .on_click(cx.listener(|_, _, _, cx| cx.emit(GoLive))),
+                            ),
+                        )
+                    })
                     .children(lines.into_iter().take(20).map(|l| div().text_sm().child(l))),
             )
             .children(record_line(d, tab).map(|l| div().text_sm().child(l)));
@@ -489,18 +470,8 @@ mod tests {
                 {"market": "US", "pair": "4h→15m", "target": 3, "management": "half at 1:1", "trades": 50, "mean": 0.0002, "win": 0.47, "t": 1.2, "passes": false, "beats_placebo_t": 2.4}]}},
         });
         let (head, lines) = super::signal_lines(&d, "m5");
-        assert_eq!(head, "Markets closed. The last session (2026-12-11):");
-        assert_eq!(
-            lines,
-            [
-                "NSE · Aye · Opening range, 15 minutes · buy: in at 100.00, stop 99.00; ended +0.40% after costs."
-            ]
-        );
-        let (_, thirty) = super::signal_lines(&d, "m30");
-        assert!(
-            thirty[0].contains("sell short") && thirty[0].ends_with("stopped out."),
-            "{thirty:?}"
-        );
+        assert_eq!(head, super::ON_LIVE);
+        assert!(lines.is_empty());
         let rows = super::test_rows(&d, "m5");
         assert_eq!(rows[0][5], "lost reliably");
         let mut d = d;

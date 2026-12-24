@@ -552,7 +552,8 @@ impl Render for TodayView {
                     .as_ref()
                     .and_then(record_line)
                     .map(|l| div().text_sm().text_color(muted).child(l)),
-            );
+            )
+            .child(div().text_xs().text_color(muted).child(crate::live::NOT_ADVICE));
         let items = match &self.items {
             None => {
                 return v_flex()

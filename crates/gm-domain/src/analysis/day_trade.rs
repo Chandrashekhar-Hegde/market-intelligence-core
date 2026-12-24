@@ -5,8 +5,8 @@
 //! 09:15, tested on NSE's daily files from 2015, two passed at the official open: buying gap-downs
 //! and shorting gap-ups. That open is the pre-open auction price, which is skewed. At a price you
 //! could get (Yahoo's 5-minute bars, 09:20), only the gap-down buy kept a profit after costs:
-//! +0.17% a trade with this stop over 55 sessions, t 0.9. Not a proven edge: a lean, recorded and
-//! scored every day.
+//! +0.14% a trade with this stop over 55 sessions, t 0.26 (`day_trade.json`, 7 Dec 2026). Not a
+//! proven edge: recorded and scored every day.
 use serde::{Deserialize, Serialize};
 
 use super::sizing::RISK_NORMAL;

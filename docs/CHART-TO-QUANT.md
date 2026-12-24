@@ -353,9 +353,10 @@ with numbers.
      faded since 2022.
 5. **References.** Lou, Polk & Skouras 2019 is quoted in METHODOLOGY; it goes into
    REFERENCES.md once its DOI is checked.
-6. **Result on NSE.** At a price you could get: +0.17% a trade at 09:20 with the stop over 55
-   sessions, t 0.9. Not a proven edge: a lean, labelled so, and every pick is scored after the
-   close.
+6. **Result on NSE.** At a price you could get (09:20, 1% stop; `day_trade.json` as of
+   7 Dec 2026): +0.14% a trade over 273 trades on 55 sessions, 33% made money, t 0.26 over days.
+   An earlier run quoted +0.17%, t 0.9 (corrected 24 Dec, 0.44). Not a proven edge: labelled so,
+   and every pick is scored after the close.
 
 ## 15. "Find penny shares that go up 10 or 20 times"
 
@@ -1219,6 +1220,10 @@ with numbers.
        hit honestly, on these shares at these times.
      - **No intraday trading rule earns its costs on NSE shares.** None will be shown as a
        signal.
+       - **Amended 24 Dec 2026 (0.44),** after the owner's 23 Dec direction ("every trading
+         solution is built on the Live screen… the trades drawn on them"). The rules' trades
+         are shown on Live only as **paper trades, with their record**, outlined and marked
+         "not a proven edge". They are never a call (principle 1).
      - **The swing stop stays as it is.**
      - **Phase F goes back to the owner** with these results (docs/plans/phase-0.37.md).
 
